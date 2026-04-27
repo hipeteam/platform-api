@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     app_port: int = 8000
     database_url: str = "sqlite:///./dev-tool-platform.db"
     google_drive_credentials_json: Optional[str] = None
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property
     def google_drive_credentials(self) -> Optional[Dict[str, Any]]:
