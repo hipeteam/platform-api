@@ -20,12 +20,14 @@ def create_app() -> FastAPI:
 
     # Create database tables and verify DB connection
     try:
+        print(f"[INFO] Connecting to database: {settings.database_url[:50]}...")
         Base.metadata.create_all(bind=engine)
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
         print("[INFO] Database connection established successfully")
     except Exception as e:
         print(f"[ERROR] Database startup failed: {e}")
+        print(f"[ERROR] DATABASE_URL: {settings.database_url}")
         raise
 
     # Get CORS origins from environment variable
