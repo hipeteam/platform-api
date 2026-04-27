@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -19,9 +20,13 @@ def create_app() -> FastAPI:
     # Create database tables
     Base.metadata.create_all(bind=engine)
 
+    # Get CORS origins from environment variable
+    cors_origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    origins_list = [origin.strip() for origin in cors_origins.split(",")]
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000", "https://dev-tool-platform.vercel.app"],
+        allow_origins=origins_list,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
