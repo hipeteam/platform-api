@@ -25,17 +25,9 @@ class VersionService:
     @staticmethod
     def get_latest_version(db: Session) -> Optional[Version]:
         version = db.query(Version).filter(Version.is_latest == True).first()
-        if version:
-            download_url = None
-            if version.download_url_override:
-                download_url = version.download_url_override
-            elif version.github_release_tag:
-                asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
-                download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/{version.github_release_tag}/{asset_name}"
-            else:
-                asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
-                download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version.version_number}/{asset_name}"
-            version.download_url = download_url
+        if version and not version.download_url:
+            asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
+            version.download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version.version_number}/{asset_name}"
         return version
 
     @staticmethod
@@ -114,11 +106,8 @@ class VersionService:
             raise ValueError("Version not found")
 
         download_url = None
-        if version.download_url_override:
-            download_url = version.download_url_override
-        elif version.github_release_tag:
-            asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
-            download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/{version.github_release_tag}/{asset_name}"
+        if version.download_url:
+            download_url = version.download_url
         else:
             asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
             download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version.version_number}/{asset_name}"
@@ -128,9 +117,6 @@ class VersionService:
             "version_number": version.version_number,
             "name": version.name,
             "download_url": download_url,
-            "checksum": version.checksum or "sha256:placeholder",
             "release_date": version.release_date.isoformat() if version.release_date else None,
             "changelog": version.changelog or [],
-            "file_size": version.file_size or "Unknown",
-            "google_drive_file_id": version.google_drive_file_id,
         }

@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     github_org: str = "conghiep1997"
     github_repo: str = "Backlog2Redmine"
     github_release_asset_pattern: str = "Backlog2Redmine-v{version}.zip"
+    
+    # Legacy field - no longer used but kept for backward compatibility
+    google_drive_file_id: Optional[str] = None
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

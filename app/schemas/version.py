@@ -9,10 +9,7 @@ class VersionBase(BaseModel):
     version_number: str
     description: Optional[str] = None
     changelog: Optional[list[str]] = None
-    download_url_override: Optional[str] = None
-    github_release_tag: Optional[str] = None
-    file_size: Optional[str] = None
-    checksum: Optional[str] = None
+    download_url: Optional[str] = None
 
 
 class VersionCreate(VersionBase):
@@ -26,12 +23,8 @@ class VersionUpdate(BaseModel):
     description: Optional[str] = None
     is_latest: Optional[bool] = None
     changelog: Optional[list[str]] = None
-    download_url_override: Optional[str] = None
-    github_release_tag: Optional[str] = None
-    file_size: Optional[str] = None
-    checksum: Optional[str] = None
-    release_date: Optional[datetime] = None
     download_url: Optional[str] = None
+    release_date: Optional[datetime] = None
 
 
 class VersionResponse(VersionBase):
@@ -40,7 +33,6 @@ class VersionResponse(VersionBase):
     release_date: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    download_url: Optional[str] = None
 
     class Config:
         from_attributes = True
