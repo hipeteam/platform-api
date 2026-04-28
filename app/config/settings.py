@@ -9,17 +9,10 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
     database_url: str = "sqlite:///./dev-tool-platform.db"
-    google_drive_credentials_json: Optional[str] = None
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
-
-    @property
-    def google_drive_credentials(self) -> Optional[Dict[str, Any]]:
-        if not self.google_drive_credentials_json:
-            return None
-        try:
-            return json.loads(self.google_drive_credentials_json)
-        except json.JSONDecodeError:
-            return None
+    github_org: str = "conghiep1997"
+    github_repo: str = "Backlog2Redmine"
+    github_release_asset_pattern: str = "Backlog2Redmine-v{version}.zip"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

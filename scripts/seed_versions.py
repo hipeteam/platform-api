@@ -14,16 +14,16 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.database.session import Base, SessionLocal, engine
 from app.models.version import Version
 
-GOOGLE_DRIVE_FOLDER_ID = "15PkcPaQGbbBwYGowpSXSJMK6TKzx4sqW"
+
 
 SEED_DATA = [
     {
         "name": "Backlog2Redmine v1.8.2",
         "version_number": "1.8.2",
         "description": "Performance improvements release",
-        "is_active": True,
-        "is_latest": False,
-        "google_drive_file_id": "1-GF12MMTaj4hoK57MnLmcwYCxM9HPy8H",
+        "is_latest": True,
+        "download_url_override": None,
+        "github_release_tag": "v1.8.2",
         "file_size": "1.2 MB",
         "checksum": "sha256:placeholder",
         "changelog": [
@@ -38,9 +38,9 @@ SEED_DATA = [
         "name": "Backlog2Redmine v1.8.1",
         "version_number": "1.8.1",
         "description": "AI model improvements",
-        "is_active": True,
         "is_latest": False,
-        "google_drive_file_id": "1EBrYnWvFf5MACjplZBSN20R_hEeYJ3kv/view?usp=drive_link",
+        "download_url_override": None,
+        "github_release_tag": "v1.8.1",
         "file_size": "1.2 MB",
         "checksum": "sha256:placeholder",
         "changelog": [
@@ -55,9 +55,9 @@ SEED_DATA = [
         "name": "Backlog2Redmine v1.8.0",
         "version_number": "1.8.0",
         "description": "Options UI overhaul",
-        "is_active": True,
         "is_latest": False,
-        "google_drive_file_id": "1mSNWjwzHu4ni3NpM7Jf802LyaLt24VhH",
+        "download_url_override": None,
+        "github_release_tag": "v1.8.0",
         "file_size": "1.15 MB",
         "checksum": "sha256:placeholder",
         "changelog": [
@@ -73,9 +73,9 @@ SEED_DATA = [
         "name": "Backlog2Redmine v1.6.0",
         "version_number": "1.6.0",
         "description": "UI polish and attachment deduplication",
-        "is_active": True,
         "is_latest": False,
-        "google_drive_file_id": "1pdstFCGtIeqUUU0xFvYwukX6zPiqnS9W",
+        "download_url_override": None,
+        "github_release_tag": "v1.6.0",
         "file_size": "1.06 MB",
         "checksum": "sha256:placeholder",
         "changelog": [
@@ -90,9 +90,9 @@ SEED_DATA = [
         "name": "Backlog2Redmine v1.5.0",
         "version_number": "1.5.0",
         "description": "Options quick access release",
-        "is_active": True,
         "is_latest": False,
-        "google_drive_file_id": "17q6aWBw3rZk8tBJ0jlCKHk2esdRcIjgN",
+        "download_url_override": None,
+        "github_release_tag": "v1.5.0",
         "file_size": "1.0 MB",
         "checksum": "sha256:placeholder",
         "changelog": [
@@ -105,9 +105,9 @@ SEED_DATA = [
         "name": "Backlog2Redmine v1.4.7",
         "version_number": "1.4.7",
         "description": "Redmine options consolidation",
-        "is_active": True,
         "is_latest": False,
-        "google_drive_file_id": "1v-00tZwyD3syQjI_rxvFKWk_-b4Y4vO4",
+        "download_url_override": None,
+        "github_release_tag": "v1.4.7",
         "file_size": "0.98 MB",
         "checksum": "sha256:placeholder",
         "changelog": [
@@ -120,9 +120,9 @@ SEED_DATA = [
         "name": "Backlog2Redmine v1.4.6",
         "version_number": "1.4.6",
         "description": "CI/CD Google Drive auth update",
-        "is_active": True,
         "is_latest": False,
-        "google_drive_file_id": "1SPsRVDR-EV4QOzL4rgOJh32TqCd7McMn",
+        "download_url_override": None,
+        "github_release_tag": "v1.4.6",
         "file_size": "0.97 MB",
         "checksum": "sha256:placeholder",
         "changelog": [

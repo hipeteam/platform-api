@@ -8,10 +8,9 @@ class VersionBase(BaseModel):
     name: str
     version_number: str
     description: Optional[str] = None
-    is_active: bool = True
     changelog: Optional[list[str]] = None
-    google_drive_file_id: Optional[str] = None
     download_url_override: Optional[str] = None
+    github_release_tag: Optional[str] = None
     file_size: Optional[str] = None
     checksum: Optional[str] = None
 
@@ -25,14 +24,14 @@ class VersionUpdate(BaseModel):
     name: Optional[str] = None
     version_number: Optional[str] = None
     description: Optional[str] = None
-    is_active: Optional[bool] = None
     is_latest: Optional[bool] = None
     changelog: Optional[list[str]] = None
-    google_drive_file_id: Optional[str] = None
     download_url_override: Optional[str] = None
+    github_release_tag: Optional[str] = None
     file_size: Optional[str] = None
     checksum: Optional[str] = None
     release_date: Optional[datetime] = None
+    download_url: Optional[str] = None
 
 
 class VersionResponse(VersionBase):
@@ -41,6 +40,7 @@ class VersionResponse(VersionBase):
     release_date: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    download_url: Optional[str] = None
 
     class Config:
         from_attributes = True

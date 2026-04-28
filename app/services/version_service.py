@@ -4,6 +4,7 @@ from typing import Optional
 from packaging import version as packaging_version
 from sqlalchemy.orm import Session
 
+from app.config.settings import settings
 from app.models.version import Version
 from app.schemas.version import (
     VersionComparisonResult,
@@ -23,7 +24,19 @@ class VersionService:
 
     @staticmethod
     def get_latest_version(db: Session) -> Optional[Version]:
-        return db.query(Version).filter(Version.is_latest == True).first()
+        version = db.query(Version).filter(Version.is_latest == True).first()
+        if version:
+            download_url = None
+            if version.download_url_override:
+                download_url = version.download_url_override
+            elif version.github_release_tag:
+                asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
+                download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/{version.github_release_tag}/{asset_name}"
+            else:
+                asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
+                download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version.version_number}/{asset_name}"
+            version.download_url = download_url
+        return version
 
     @staticmethod
     def create_version(db: Session, payload: VersionCreate) -> Version:
@@ -103,14 +116,12 @@ class VersionService:
         download_url = None
         if version.download_url_override:
             download_url = version.download_url_override
-        elif version.google_drive_file_id:
-            from app.services.google_drive_service import drive_service
-            download_url = drive_service.get_download_url(version.google_drive_file_id)
-            if not download_url:
-                # Fallback to shareable link
-                download_url = drive_service.get_shareable_link(version.google_drive_file_id)
+        elif version.github_release_tag:
+            asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
+            download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/{version.github_release_tag}/{asset_name}"
         else:
-            download_url = f"https://github.com/your-org/backlog2redmine/releases/download/v{version.version_number}/extension.zip"
+            asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
+            download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version.version_number}/{asset_name}"
 
         return {
             "version_id": version.id,
