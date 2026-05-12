@@ -5,11 +5,13 @@ from packaging import version as packaging_version
 from sqlalchemy.orm import Session
 
 from app.config.settings import settings
-from app.models.version import Version
+from app.models.version import Version, VersionChangelogItem
 from app.schemas.version import (
+    ChangelogItem,
     VersionComparisonResult,
     VersionCreate,
     VersionUpdate,
+    group_changelog,
 )
 
 
@@ -44,15 +46,28 @@ class VersionService:
                 existing_latest.is_latest = False
                 db.add(existing_latest)
 
-        version = Version(**payload.model_dump())
+        data = payload.model_dump(exclude={"changelog"})
+        version = Version(**data)
         db.add(version)
+        db.flush()
+
+        if payload.changelog:
+            for idx, item in enumerate(payload.changelog):
+                db.add(VersionChangelogItem(
+                    version_id=version.id,
+                    type=item.type,
+                    text=item.text,
+                    level=item.level,
+                    order_index=idx
+                ))
+
         db.commit()
         db.refresh(version)
         return version
 
     @staticmethod
     def update_version(db: Session, version: Version, payload: VersionUpdate) -> Version:
-        update_data = payload.model_dump(exclude_unset=True)
+        update_data = payload.model_dump(exclude_unset=True, exclude={"changelog"})
 
         if update_data.get("is_latest") and not version.is_latest:
             existing = db.query(Version).filter(Version.is_latest == True).first()
@@ -62,6 +77,18 @@ class VersionService:
 
         for key, value in update_data.items():
             setattr(version, key, value)
+
+        if payload.changelog is not None:
+            # Delete old items and add new ones
+            db.query(VersionChangelogItem).filter(VersionChangelogItem.version_id == version.id).delete()
+            for idx, item in enumerate(payload.changelog):
+                db.add(VersionChangelogItem(
+                    version_id=version.id,
+                    type=item.type,
+                    text=item.text,
+                    level=item.level,
+                    order_index=idx
+                ))
 
         db.commit()
         db.refresh(version)
@@ -95,7 +122,10 @@ class VersionService:
         except Exception:
             is_up_to_date = current_version_str == latest.version_number
 
-        changes = latest.changelog or []
+        changes = [
+            ChangelogItem(text=item.text, type=item.type, level=item.level)
+            for item in latest.changelog_items
+        ]
 
         return VersionComparisonResult(
             current_version=current_version_str,
@@ -111,6 +141,11 @@ class VersionService:
         if not version:
             raise ValueError("Version not found")
 
+        changelog = [
+            ChangelogItem(text=item.text, type=item.type, level=item.level)
+            for item in version.changelog_items
+        ]
+
         download_url = None
         if version.download_url:
             download_url = version.download_url
@@ -124,5 +159,6 @@ class VersionService:
             "name": version.name,
             "download_url": download_url,
             "release_date": version.release_date.isoformat() if version.release_date else None,
-            "changelog": version.changelog or [],
+            "changelog": changelog,
+            "changelog_grouped": group_changelog(changelog),
         }
