@@ -4,11 +4,16 @@ from typing import Optional
 from pydantic import BaseModel
 
 
+class ChangelogItem(BaseModel):
+    text: str
+    level: int = 0
+    type: Optional[str] = None  # Added, Fixed, Changed, etc.
+
 class VersionBase(BaseModel):
     name: str
     version_number: str
     description: Optional[str] = None
-    changelog: Optional[list[str]] = None
+    changelog: Optional[list[ChangelogItem]] = None
     download_url: Optional[str] = None
 
 
@@ -22,7 +27,7 @@ class VersionUpdate(BaseModel):
     version_number: Optional[str] = None
     description: Optional[str] = None
     is_latest: Optional[bool] = None
-    changelog: Optional[list[str]] = None
+    changelog: Optional[list[ChangelogItem]] = None
     download_url: Optional[str] = None
     release_date: Optional[datetime] = None
 
@@ -49,5 +54,5 @@ class VersionComparisonResult(BaseModel):
     current_version: str
     latest_version: str
     is_up_to_date: bool
-    changes: list[str]
+    changes: list[ChangelogItem]
     changes_count: int
