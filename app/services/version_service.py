@@ -32,11 +32,17 @@ class VersionService:
 
     @staticmethod
     def create_version(db: Session, payload: VersionCreate) -> Version:
+        # Check for existing version to support upsert (CICD push)
+        existing_version = db.query(Version).filter(Version.version_number == payload.version_number).first()
+        
+        if existing_version:
+            return VersionService.update_version(db, existing_version, VersionUpdate(**payload.model_dump()))
+
         if payload.is_latest:
-            existing = db.query(Version).filter(Version.is_latest == True).first()
-            if existing:
-                existing.is_latest = False
-                db.add(existing)
+            existing_latest = db.query(Version).filter(Version.is_latest == True).first()
+            if existing_latest:
+                existing_latest.is_latest = False
+                db.add(existing_latest)
 
         version = Version(**payload.model_dump())
         db.add(version)
