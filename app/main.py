@@ -44,6 +44,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins_list,
+        allow_origin_regex=r"https://dev-tool-fegit-.*\.web\.app",
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
