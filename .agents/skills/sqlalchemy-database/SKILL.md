@@ -1,22 +1,29 @@
-# SQLAlchemy Database Skill
+# SQLAlchemy Database
 
-## Purpose
-Rules for database modeling, migrations, and session management using SQLAlchemy 2.0.
+## Name
+sqlalchemy-database
 
-## Rules
-- Use SQLAlchemy 2.0 style (declarative base, mapped classes).
-- Place models in `app/models/` and database configuration in `app/database/`.
-- Use `Session` from `app.database.session.get_db` via `Depends`.
-- Always `commit()` changes and `refresh()` models after creation/update.
-- Use explicit relationships with `back_populates` where applicable.
-- Index frequently queried columns (e.g., `version_number`, `is_latest`).
-- Handle database connection errors gracefully in `main.py`.
-- Prefer bulk operations or `flush()` for performance in complex transactions.
+## Description
+Work on SQLAlchemy models, sessions, queries, and Alembic migrations.
+
+## When To Use
+- Changing `app/models/`, `app/database/`, `alembic/`, `migrate.py`, or DB scripts.
+- Adding fields, relationships, indexes, constraints, or seed data.
+- Debugging query behavior or transaction boundaries.
+
+## Concise Rules
+- Use `app.database.session.get_db` for request-scoped sessions.
+- Keep models in `app/models/` and import `Base` from `app.database.base` where existing models do.
+- Preserve `Version` and `VersionChangelogItem` relationship semantics and ordering.
+- Update Alembic migrations when model schema changes.
+- Keep `is_latest` changes atomic enough that only one latest version is expected.
+- Use ORM queries consistently with existing `VersionService` patterns.
+- Do not use `Base.metadata.create_all()` as a production migration substitute.
+- Avoid ad hoc SQL unless working on migration scripts.
 
 ## Validation Checklist
-- [ ] SQLAlchemy 2.0 syntax used correctly?
-- [ ] DB session managed via `Depends(get_db)`?
-- [ ] Commits and refreshes performed where needed?
-- [ ] Foreign keys and relationships defined correctly?
-- [ ] Queries are optimized and use indexes?
-- [ ] Migrations (Alembic) reflect model changes?
+- Model changes have matching migration changes.
+- Foreign keys, cascade rules, and indexes match access patterns.
+- Writes commit once per service operation and refresh returned models when needed.
+- SQLite local behavior and PostgreSQL deployment behavior are both considered.
+- No local `.db` files or generated cache files are treated as source.

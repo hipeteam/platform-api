@@ -17,6 +17,11 @@ from app.schemas.version import (
 
 class VersionService:
     @staticmethod
+    def build_download_url(version_number: str) -> str:
+        asset_name = settings.github_release_asset_pattern.replace("{version}", version_number)
+        return f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version_number}/{asset_name}"
+
+    @staticmethod
     def get_versions(db: Session) -> list[Version]:
         return db.query(Version).order_by(Version.created_at.desc()).all()
 
@@ -28,8 +33,7 @@ class VersionService:
     def get_latest_version(db: Session) -> Optional[Version]:
         version = db.query(Version).filter(Version.is_latest == True).first()
         if version and not version.download_url:
-            asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
-            version.download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version.version_number}/{asset_name}"
+            version.download_url = VersionService.build_download_url(version.version_number)
         return version
 
     @staticmethod
@@ -150,8 +154,7 @@ class VersionService:
         if version.download_url:
             download_url = version.download_url
         else:
-            asset_name = settings.github_release_asset_pattern.replace("{version}", version.version_number)
-            download_url = f"https://github.com/{settings.github_org}/{settings.github_repo}/releases/download/v{version.version_number}/{asset_name}"
+            download_url = VersionService.build_download_url(version.version_number)
 
         return {
             "version_id": version.id,

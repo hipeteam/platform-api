@@ -1,22 +1,30 @@
-# FastAPI Backend Skill
+# FastAPI Backend
 
-## Purpose
-Guidelines for developing and maintaining the FastAPI backend, ensuring idiomatic code and consistent patterns.
+## Name
+fastapi-backend
 
-## Rules
-- Use `APIRouter` for grouping endpoints by resource.
-- Define request/response models using Pydantic schemas in `app/schemas/`.
-- Keep business logic in `app/services/` (Service Layer).
-- Use `Depends` for dependency injection (e.g., database sessions).
-- Return standard HTTP exception types with clear detail messages.
-- Always include `response_model` in route decorators.
-- Follow Python 3.9+ type hinting conventions.
-- Keep `main.py` minimal; use it for app factory and global configuration.
+## Description
+Work on the FastAPI backend routes, app setup, and service-layer behavior.
+
+## When To Use
+- Changing `app/main.py`, `app/routes/`, or `app/services/`.
+- Adding or modifying API endpoints under `/api`.
+- Adjusting response models, status codes, or error handling.
+
+## Concise Rules
+- Keep `app/main.py` focused on app creation, middleware, CORS, startup checks, and router registration.
+- Keep route functions thin: validate input, call `VersionService`, raise `HTTPException` where needed.
+- Put business rules in `app/services/`, not route handlers.
+- Use `Depends(get_db)` for database access in routes.
+- Add `response_model` and explicit status codes for mutating routes.
+- Match existing synchronous FastAPI and SQLAlchemy session patterns.
+- Preserve the `/api/health` endpoint and `/api/versions` router contract unless the task requires a breaking change.
+- Do not auto-create database schema in production startup; rely on Alembic migrations.
 
 ## Validation Checklist
-- [ ] Business logic is in services, not routes?
-- [ ] Pydantic schemas used for all request/response data?
-- [ ] Route-level error handling uses `HTTPException`?
-- [ ] Type hints are complete and accurate?
-- [ ] `response_model` matches the actual return type?
-- [ ] Dependencies are properly injected using `Depends`?
+- Routes use Pydantic schemas from `app/schemas/`.
+- Errors use appropriate HTTP status codes and concise details.
+- Service methods stay testable without FastAPI request objects.
+- New endpoints are included through an `APIRouter`.
+- API contract changes are reflected in frontend API/types when relevant.
+- Startup behavior is safe for both development and production environments.

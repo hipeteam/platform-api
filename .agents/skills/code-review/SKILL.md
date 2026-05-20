@@ -1,22 +1,28 @@
-# Code Review Skill
+# Code Review
 
-## Purpose
-Validating changes against project conventions, architecture consistency, and security constraints.
+## Name
+code-review
 
-## Rules
-- Review changed files first to identify impact.
-- Check for adherence to the Service Layer pattern (Route -> Service -> Model).
-- Verify consistency with existing naming conventions (snake_case for Python).
-- Ensure no accidental deletion of critical security middlewares.
-- Detect anti-patterns: logic in routes, missing validation, unsafe SQL queries.
-- Confirm that new dependencies are added to `requirements.txt`.
-- Check for proper error handling and logging.
-- Verify that performance-heavy operations are optimized (e.g., bulk DB writes).
+## Description
+Review backend changes for correctness, architecture, security, and project rules.
+
+## When To Use
+- The user asks for review, audit, risk check, or pre-merge validation.
+- Backend files changed under `app/`, `alembic/`, `scripts/`, or config files.
+
+## Concise Rules
+- Review changed files first with `git diff` or focused file reads.
+- Validate against `backend/AGENTS.md`, relevant backend skills, and existing source patterns.
+- Load only relevant `.rules/*` files if a `.rules/` directory exists.
+- Avoid full repo scans unless changed-file analysis leaves a concrete gap.
+- Report risky refactors, architecture violations, security issues, and forbidden patterns.
+- Do not rewrite unrelated files during review.
+- Check for leaked secrets, unsafe CORS, full connection-string logging, and API contract breaks.
+- Flag production startup schema creation and integration code missing settings or dependencies.
 
 ## Validation Checklist
-- [ ] Matches project-wide coding style?
-- [ ] Architecture (Route/Service/Model) maintained?
-- [ ] No new security vulnerabilities introduced?
-- [ ] Efficient use of resources (DB/Memory)?
-- [ ] Tests/Linting passed (if applicable)?
-- [ ] No breaking changes to existing API contracts?
+- Findings are ordered by severity with file/line references.
+- Route, service, schema, and model boundaries remain consistent.
+- DB changes include migration impact.
+- Frontend compatibility is considered for API response changes.
+- Test or verification gaps are called out without inventing commands.

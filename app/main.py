@@ -1,13 +1,26 @@
-import os
+from urllib.parse import urlsplit, urlunsplit
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.config.settings import settings
 from app.database.session import Base, engine
-from app.models.version import Version
+from app.models import version as version_models  # noqa: F401
 from app.routes import versions
 from app.security import rate_limit_middleware
+
+
+def mask_database_url(database_url: str) -> str:
+    parsed = urlsplit(database_url)
+    if not parsed.scheme or not parsed.netloc:
+        return database_url
+
+    host = parsed.hostname or ""
+    port = f":{parsed.port}" if parsed.port else ""
+    username = parsed.username or ""
+    auth = f"{username}:***@" if username else ""
+    return urlunsplit((parsed.scheme, f"{auth}{host}{port}", parsed.path, "", ""))
 
 
 def create_app() -> FastAPI:
@@ -22,21 +35,21 @@ def create_app() -> FastAPI:
     # Apply middlewares
     app.middleware("http")(rate_limit_middleware)  # Rate limiting
 
-    # Create database tables and verify DB connection
+    # Verify DB connection. Development can auto-create local tables; production should use Alembic.
     try:
-        print(f"[INFO] Connecting to database: {settings.database_url[:50]}...")
-        Base.metadata.create_all(bind=engine)
+        print(f"[INFO] Connecting to database: {mask_database_url(settings.database_url)}")
+        if settings.app_env.lower() != "production":
+            Base.metadata.create_all(bind=engine)
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
         print("[INFO] Database connection established successfully")
     except Exception as e:
         print(f"[ERROR] Database startup failed: {e}")
-        print(f"[ERROR] DATABASE_URL: {settings.database_url}")
+        print(f"[ERROR] DATABASE_URL: {mask_database_url(settings.database_url)}")
         raise
 
     # Get CORS origins from environment variable
-    cors_origins = os.getenv("CORS_ORIGINS", 
-        "http://localhost:3000,http://127.0.0.1:3000,chrome-extension://kehffnbinemkckookpkmlkbnlfekmgni")
+    cors_origins = settings.cors_origins
     origins_list = [origin.strip() for origin in cors_origins.split(",") if origin.strip()]
     print(f"[INFO] CORS origins: {origins_list}")
 
@@ -44,7 +57,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins_list,
-        allow_origin_regex=r"https://dev-tool-fegit-.*\.web\.app",
+        allow_origin_regex=settings.cors_origin_regex,
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
