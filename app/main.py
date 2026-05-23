@@ -7,7 +7,7 @@ from sqlalchemy import text
 from app.config.settings import settings
 from app.database.session import Base, engine
 from app.models import version as version_models  # noqa: F401
-from app.routes import versions
+from app.routes import automation_playground, versions
 from app.security import rate_limit_middleware
 
 
@@ -75,6 +75,7 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(versions.router, prefix="/api")
+    app.include_router(automation_playground.router, prefix="/api")
 
     @app.get("/api/health")
     def health_check():
