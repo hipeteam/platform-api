@@ -112,8 +112,8 @@ USERS = [
 ]
 
 ORGANIZATIONS = [
-    Organization(id="org-001", name="SPlus QA Lab", plan="Enterprise", owner="Alice Tanaka"),
-    Organization(id="org-002", name="Couix Demo Org", plan="Team", owner="Bob Sato"),
+    Organization(id="org-001", name="QA Lab", plan="Enterprise", owner="Alice Tanaka"),
+    Organization(id="org-002", name="Demo Org", plan="Team", owner="Bob Sato"),
 ]
 
 PROJECTS = [
