@@ -31,7 +31,12 @@ class VersionService:
 
     @staticmethod
     def get_latest_version(db: Session) -> Optional[Version]:
-        version = db.query(Version).filter(Version.is_latest == True).first()
+        version = (
+            db.query(Version)
+            .filter(Version.is_latest.is_(True))
+            .order_by(Version.release_date.desc(), Version.created_at.desc(), Version.id.desc())
+            .first()
+        )
         if version and not version.download_url:
             version.download_url = VersionService.build_download_url(version.version_number)
         return version
@@ -45,10 +50,10 @@ class VersionService:
             return VersionService.update_version(db, existing_version, VersionUpdate(**payload.model_dump()))
 
         if payload.is_latest:
-            existing_latest = db.query(Version).filter(Version.is_latest == True).first()
-            if existing_latest:
-                existing_latest.is_latest = False
-                db.add(existing_latest)
+            db.query(Version).filter(Version.is_latest.is_(True)).update(
+                {Version.is_latest: False}, synchronize_session=False
+            )
+            db.flush()
 
         data = payload.model_dump(exclude={"changelog"})
         version = Version(**data)
@@ -74,10 +79,10 @@ class VersionService:
         update_data = payload.model_dump(exclude_unset=True, exclude={"changelog"})
 
         if update_data.get("is_latest") and not version.is_latest:
-            existing = db.query(Version).filter(Version.is_latest == True).first()
-            if existing and existing.id != version.id:
-                existing.is_latest = False
-                db.add(existing)
+            db.query(Version).filter(
+                Version.is_latest.is_(True), Version.id != version.id
+            ).update({Version.is_latest: False}, synchronize_session=False)
+            db.flush()
 
         for key, value in update_data.items():
             setattr(version, key, value)
@@ -103,7 +108,17 @@ class VersionService:
         version = db.query(Version).filter(Version.id == version_id).first()
         if not version:
             return False
+        was_latest = version.is_latest
         db.delete(version)
+        db.flush()
+        if was_latest:
+            next_latest = (
+                db.query(Version)
+                .order_by(Version.release_date.desc(), Version.created_at.desc(), Version.id.desc())
+                .first()
+            )
+            if next_latest:
+                next_latest.is_latest = True
         db.commit()
         return True
 

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
+from app.security import require_admin_api_key
 from app.schemas.version import (
     VersionComparisonResult,
     VersionCreate,
@@ -43,12 +44,21 @@ def get_download_info(version_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=str(e))
 
 
-@router.post("", response_model=VersionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=VersionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin_api_key)],
+)
 def create_version(payload: VersionCreate, db: Session = Depends(get_db)):
     return VersionService.create_version(db, payload)
 
 
-@router.put("/{version_id}", response_model=VersionResponse)
+@router.put(
+    "/{version_id}",
+    response_model=VersionResponse,
+    dependencies=[Depends(require_admin_api_key)],
+)
 def update_version(version_id: int, payload: VersionUpdate, db: Session = Depends(get_db)):
     version = VersionService.get_version(db, version_id)
     if not version:
@@ -56,7 +66,11 @@ def update_version(version_id: int, payload: VersionUpdate, db: Session = Depend
     return VersionService.update_version(db, version, payload)
 
 
-@router.delete("/{version_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{version_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_admin_api_key)],
+)
 def delete_version(version_id: int, db: Session = Depends(get_db)):
     success = VersionService.delete_version(db, version_id)
     if not success:

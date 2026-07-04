@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -7,6 +7,15 @@ from app.database.base import Base
 
 class Version(Base):
     __tablename__ = "versions"
+    __table_args__ = (
+        Index(
+            "uq_versions_single_latest",
+            "is_latest",
+            unique=True,
+            postgresql_where=text("is_latest = true"),
+            sqlite_where=text("is_latest = 1"),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False, index=True)

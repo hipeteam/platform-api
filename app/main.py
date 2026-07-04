@@ -24,12 +24,14 @@ def mask_database_url(database_url: str) -> str:
 
 
 def create_app() -> FastAPI:
+    is_production = settings.app_env.lower() == "production"
     app = FastAPI(
         title=settings.app_name,
         description="Dev Tool Platform API - Version Management",
         version="1.0.0",
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url=None if is_production else "/docs",
+        redoc_url=None if is_production else "/redoc",
+        openapi_url=None if is_production else "/openapi.json",
     )
 
     # Apply middlewares
@@ -38,7 +40,7 @@ def create_app() -> FastAPI:
     # Verify DB connection. Development can auto-create local tables; production should use Alembic.
     try:
         print(f"[INFO] Connecting to database: {mask_database_url(settings.database_url)}")
-        if settings.app_env.lower() != "production":
+        if not is_production:
             Base.metadata.create_all(bind=engine)
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
@@ -59,8 +61,8 @@ def create_app() -> FastAPI:
         allow_origins=origins_list,
         allow_origin_regex=settings.cors_origin_regex,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Requested-With"],
         expose_headers=["X-API-Version", "X-Request-ID"],
         max_age=600  # 10 minutes preflight cache
     )

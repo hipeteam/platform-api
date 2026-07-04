@@ -1,27 +1,66 @@
-from fastapi import Request, HTTPException
-from starlette.responses import Response
+import secrets
 import time
+from collections import deque
 
-# Simple IP-based rate limiter: memory only (production nên dùng redis)
-rate_limit = {}  # { ip: [timestamp1, timestamp2, ...] }
-MAX_REQUESTS = 40   # requests
-WINDOW = 60         # seconds
+from fastapi import HTTPException, Request, Security, status
+from fastapi.security import APIKeyHeader
+from starlette.responses import Response
+
+from app.config.settings import settings
+
+
+admin_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def require_admin_api_key(api_key: str | None = Security(admin_api_key_header)) -> None:
+    configured_key = settings.admin_api_key
+    if configured_key is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Admin API is not configured",
+        )
+
+    if api_key is None or not secrets.compare_digest(
+        api_key.encode("utf-8"),
+        configured_key.get_secret_value().encode("utf-8"),
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
+
+# Per-process protection. Use a shared store at the edge for multi-worker deployments.
+request_history: dict[str, deque[float]] = {}
+MAX_REQUESTS = 40
+WINDOW_SECONDS = 60
+MAX_TRACKED_CLIENTS = 10_000
+
 
 async def rate_limit_middleware(request: Request, call_next):
-    ip = request.client.host
-    now = time.time()
-    allowed = True
-    window_start = now - WINDOW
-    # Lấy lịch sử
-    if ip in rate_limit:
-        rate_limit[ip] = [ts for ts in rate_limit[ip] if ts > window_start]
-    else:
-        rate_limit[ip] = []
-    # Kiểm tra 
-    if len(rate_limit[ip]) >= MAX_REQUESTS:
-        allowed = False
-    else:
-        rate_limit[ip].append(now)
-    if not allowed:
-        return Response(content="429 Too Many Requests", status_code=429)
+    if request.method == "OPTIONS" or request.url.path == "/api/health":
+        return await call_next(request)
+
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    window_start = now - WINDOW_SECONDS
+    history = request_history.setdefault(client_ip, deque())
+
+    while history and history[0] <= window_start:
+        history.popleft()
+
+    if len(history) >= MAX_REQUESTS:
+        return Response(
+            content="Too Many Requests",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(WINDOW_SECONDS)},
+        )
+
+    history.append(now)
+    if len(request_history) > MAX_TRACKED_CLIENTS:
+        oldest_client = next((key for key in request_history if key != client_ip), None)
+        if oldest_client is not None:
+            request_history.pop(oldest_client, None)
+
     return await call_next(request)
