@@ -43,11 +43,17 @@ class VersionService:
 
     @staticmethod
     def create_version(db: Session, payload: VersionCreate) -> Version:
-        # Check for existing version to support upsert (CICD push)
+        # The public release endpoint only accepts metadata; canonical identity and
+        # download location are derived server-side so callers cannot inject links.
+        canonical_name = f"Backlog2Redmine v{payload.version_number}"
+        canonical_download_url = VersionService.build_download_url(payload.version_number)
         existing_version = db.query(Version).filter(Version.version_number == payload.version_number).first()
-        
+
         if existing_version:
-            return VersionService.update_version(db, existing_version, VersionUpdate(**payload.model_dump()))
+            update_payload = VersionUpdate(**payload.model_dump())
+            update_payload.name = canonical_name
+            update_payload.download_url = canonical_download_url
+            return VersionService.update_version(db, existing_version, update_payload)
 
         if payload.is_latest:
             db.query(Version).filter(Version.is_latest.is_(True)).update(
@@ -56,6 +62,8 @@ class VersionService:
             db.flush()
 
         data = payload.model_dump(exclude={"changelog"})
+        data["name"] = canonical_name
+        data["download_url"] = canonical_download_url
         version = Version(**data)
         db.add(version)
         db.flush()

@@ -46,22 +46,30 @@ def test_latest_version_is_unique_and_compare_works(client: TestClient) -> None:
     assert comparison.json()["latest_version"] == "1.1.0"
 
 
-def test_deleting_latest_promotes_previous_release(client: TestClient) -> None:
-    previous = client.post(
-        "/api/versions",
-        json=version_payload("2.0.0"),
-    ).json()
-    latest = client.post(
+def test_release_identity_and_download_url_are_canonical(client: TestClient) -> None:
+    payload = version_payload("2.0.0", is_latest=True)
+    payload["name"] = "Untrusted release name"
+    payload["download_url"] = "https://example.invalid/payload.zip"
+
+    response = client.post("/api/versions", json=payload)
+
+    assert response.status_code == 201
+    release = response.json()
+    assert release["name"] == "Backlog2Redmine v2.0.0"
+    assert release["download_url"].endswith("/v2.0.0/Backlog2Redmine-v2.0.0.zip")
+
+
+def test_version_update_and_delete_routes_are_not_public(client: TestClient) -> None:
+    release = client.post(
         "/api/versions",
         json=version_payload("2.1.0", is_latest=True),
     ).json()
 
-    response = client.delete(f"/api/versions/{latest['id']}")
-    assert response.status_code == 204
-    promoted = client.get("/api/versions/latest")
-    assert promoted.status_code == 200
-    assert promoted.json()["id"] == previous["id"]
+    update = client.put(f"/api/versions/{release['id']}", json={"description": "tampered"})
+    delete = client.delete(f"/api/versions/{release['id']}")
 
+    assert update.status_code == 405
+    assert delete.status_code == 405
 
 def test_invalid_version_payload_is_rejected(client: TestClient) -> None:
     response = client.post("/api/versions/compare", json={"current_version": "not a version"})
