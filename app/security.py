@@ -1,35 +1,9 @@
-import secrets
 import time
 from collections import deque
 
-from fastapi import HTTPException, Request, Security, status
-from fastapi.security import APIKeyHeader
+from fastapi import Request, status
 from starlette.responses import Response
 
-
-admin_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-
-
-def require_admin_api_key(
-    request: Request,
-    api_key: str | None = Security(admin_api_key_header),
-) -> None:
-    configured_key = request.app.state.settings.admin_api_key
-    if configured_key is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Admin API is not configured",
-        )
-
-    if api_key is None or not secrets.compare_digest(
-        api_key.encode("utf-8"),
-        configured_key.get_secret_value().encode("utf-8"),
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing API key",
-            headers={"WWW-Authenticate": "ApiKey"},
-        )
 
 
 # Per-process protection. Use a shared store at the edge for multi-worker deployments.

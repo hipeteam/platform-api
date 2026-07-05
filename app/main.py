@@ -68,7 +68,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         allow_origin_regex=app_settings.cors_origin_regex,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Requested-With"],
+        allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
         expose_headers=["X-API-Version", "X-Request-ID"],
         max_age=600,
     )

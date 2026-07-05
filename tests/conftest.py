@@ -2,7 +2,6 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -26,7 +25,6 @@ def client() -> Iterator[TestClient]:
         app_env="test",
         database_url="sqlite://",
         cors_origins="http://testserver",
-        admin_api_key=SecretStr("test-admin-key"),
     )
     app = create_app(app_settings=test_settings, db_engine=test_engine)
 

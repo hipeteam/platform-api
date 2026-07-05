@@ -1,8 +1,6 @@
 from fastapi.testclient import TestClient
 
 
-ADMIN_HEADERS = {"X-API-Key": "test-admin-key"}
-
 
 def version_payload(version: str, *, is_latest: bool = False) -> dict:
     return {
@@ -25,27 +23,14 @@ def test_health_readiness_and_security_headers(client: TestClient) -> None:
     assert readiness.json()["status"] == "ready"
 
 
-def test_version_writes_require_admin_api_key(client: TestClient) -> None:
-    missing = client.post("/api/versions", json=version_payload("1.0.0"))
-    invalid = client.post(
-        "/api/versions",
-        headers={"X-API-Key": "wrong-key"},
-        json=version_payload("1.0.0"),
-    )
-
-    assert missing.status_code == 401
-    assert invalid.status_code == 401
-
 
 def test_latest_version_is_unique_and_compare_works(client: TestClient) -> None:
     first = client.post(
         "/api/versions",
-        headers=ADMIN_HEADERS,
         json=version_payload("1.0.0", is_latest=True),
     )
     second = client.post(
         "/api/versions",
-        headers=ADMIN_HEADERS,
         json=version_payload("1.1.0", is_latest=True),
     )
 
@@ -64,16 +49,14 @@ def test_latest_version_is_unique_and_compare_works(client: TestClient) -> None:
 def test_deleting_latest_promotes_previous_release(client: TestClient) -> None:
     previous = client.post(
         "/api/versions",
-        headers=ADMIN_HEADERS,
         json=version_payload("2.0.0"),
     ).json()
     latest = client.post(
         "/api/versions",
-        headers=ADMIN_HEADERS,
         json=version_payload("2.1.0", is_latest=True),
     ).json()
 
-    response = client.delete(f"/api/versions/{latest['id']}", headers=ADMIN_HEADERS)
+    response = client.delete(f"/api/versions/{latest['id']}")
     assert response.status_code == 204
     promoted = client.get("/api/versions/latest")
     assert promoted.status_code == 200
