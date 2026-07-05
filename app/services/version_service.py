@@ -53,6 +53,10 @@ class VersionService:
             update_payload = VersionUpdate(**payload.model_dump())
             update_payload.name = canonical_name
             update_payload.download_url = canonical_download_url
+            # A CI retry may refresh metadata, but it must not rewrite the
+            # original publication date of an already registered release.
+            if existing_version.release_date is not None:
+                update_payload.release_date = existing_version.release_date
             return VersionService.update_version(db, existing_version, update_payload)
 
         if payload.is_latest:

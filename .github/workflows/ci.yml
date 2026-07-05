@@ -38,4 +38,4 @@ jobs:
           python -m pip install -r requirements-dev.txt
 
       - name: Run backend tests
-        run: python -m pytest -q -p no:cacheprovider
+        run: python -m pytest -q -p no:cacheprovider tests

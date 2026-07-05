@@ -59,6 +59,23 @@ def test_release_identity_and_download_url_are_canonical(client: TestClient) -> 
     assert release["download_url"].endswith("/v2.0.0/Backlog2Redmine-v2.0.0.zip")
 
 
+def test_reregistering_version_preserves_original_release_date(client: TestClient) -> None:
+    original = version_payload("2.0.1", is_latest=True)
+    original["release_date"] = "2026-07-04T09:30:00Z"
+    original["description"] = "Original release"
+    first = client.post("/api/versions", json=original)
+
+    rerun = version_payload("2.0.1", is_latest=True)
+    rerun["release_date"] = "2026-07-05T16:45:00Z"
+    rerun["description"] = "Metadata refreshed by CI"
+    second = client.post("/api/versions", json=rerun)
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["release_date"] == first.json()["release_date"]
+    assert second.json()["description"] == "Metadata refreshed by CI"
+
 def test_version_update_and_delete_routes_are_not_public(client: TestClient) -> None:
     release = client.post(
         "/api/versions",
