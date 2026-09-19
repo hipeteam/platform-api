@@ -6,10 +6,25 @@ def test_capital_flow_contract_and_request_id(client: TestClient) -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload['request_id'] == 'req-fixture-1'
+    assert response.headers['X-Request-ID'] == 'req-fixture-1'
     assert payload['warnings'][0].startswith('NON_PRODUCTION_FIXTURE')
     assert payload['insights'][0]['evidence_state'] in {'OBSERVED', 'DERIVED', 'INFERRED', 'HYPOTHESIS'}
     assert payload['sources'] == payload['evidence']
     assert payload['series'][0]['status'] == 'CURRENT'
+
+
+def test_capital_flow_generates_request_id_when_missing(client: TestClient) -> None:
+    response = client.get('/api/health')
+    assert response.status_code == 200
+    assert response.headers['X-Request-ID']
+
+
+def test_request_body_limit_returns_safe_error(client: TestClient) -> None:
+    client.app.state.settings.max_request_body_bytes = 10
+    response = client.post('/api/capital-flow/research', content='{"question":"too large"}', headers={'Content-Type': 'application/json'})
+    assert response.status_code == 413
+    assert response.json() == {'detail': 'Request body too large'}
+    assert 'traceback' not in response.text.lower()
 
 
 def test_capital_flow_filters_and_not_found(client: TestClient) -> None:

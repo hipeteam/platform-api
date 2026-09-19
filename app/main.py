@@ -1,14 +1,18 @@
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.config.settings import Settings, settings
 from app.database.session import Base, engine
 from app.models import version as version_models  # noqa: F401
+from app.models import capital_flow_persistence  # noqa: F401
 from app.routes import automation_playground, capital_flow, versions
 from app.security import rate_limit_middleware
 
@@ -72,10 +76,20 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         expose_headers=["X-API-Version", "X-Request-ID"],
         max_age=600,
     )
+    trusted_hosts = [host.strip() for host in app_settings.trusted_hosts.split(",") if host.strip()]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts)
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or str(uuid4())
+        request.state.request_id = request_id
+        content_length = request.headers.get("content-length")
+        if content_length and content_length.isdigit() and int(content_length) > app_settings.max_request_body_bytes:
+            response = JSONResponse({"detail": "Request body too large"}, status_code=413)
+            response.headers["X-Request-ID"] = request_id
+            return response
         response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = "default-src 'self'"

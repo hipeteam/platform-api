@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./dev-tool-platform.db"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     cors_origin_regex: Optional[str] = None
+    trusted_hosts: str = "localhost,127.0.0.1,testserver"
+    max_request_body_bytes: int = 1_000_000
     github_org: str = "conghiep1997"
     github_repo: str = "Backlog2Redmine"
     github_release_asset_pattern: str = "Backlog2Redmine-v{version}.zip"
@@ -18,6 +20,26 @@ class Settings(BaseSettings):
     
     # Legacy field - no longer used but kept for backward compatibility
     google_drive_file_id: Optional[str] = None
+    capital_flow_raw_storage_root: str = "./var/capital-flow-artifacts"
+    capital_flow_http_timeout_seconds: float = 20.0
+    capital_flow_http_max_bytes: int = 20_000_000
+    capital_flow_user_agent: str = "CapitalFlowRadar/1.0 (+https://localhost)"
+    bis_api_base_url: str = "https://stats.bis.org/api/v2"
+    bis_dataflow_id: str = "WS_LBS_D_PUB"
+    bis_dataflow_agency: str = "BIS"
+    bis_dataflow_version: str = "1.0"
+    bis_series_key: Optional[str] = "Q.S.L.B.TO1.A.5J.A.5A.H.VN.N"
+    imf_api_base_url: str = "https://data.imf.org"
+    imf_access_status: str = "AUTH_REQUIRED"
+    treasury_tic_data_url: Optional[str] = None
+    cftc_cot_data_url: Optional[str] = None
+    vietnam_fia_data_url: Optional[str] = None
+    capital_flow_read_source: str = "fixture"
+    ai_research_provider: str = "openai"
+    openai_api_key: Optional[str] = None
+    openai_research_model: str = "gpt-5"
+    ai_research_timeout_seconds: float = 20.0
+    ai_research_max_evidence_items: int = 10
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

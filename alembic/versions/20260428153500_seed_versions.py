@@ -8,6 +8,7 @@ Create Date: 2026-04-28 15:35:00.000000
 from alembic import op
 import sqlalchemy as sa
 from datetime import datetime
+import json
 
 # revision identifiers, used by Alembic.
 revision = '20260428153500_seed_versions'
@@ -119,16 +120,16 @@ def upgrade() -> None:
                 'description': version['description'],
                 'is_latest': version['is_latest'],
                 'release_date': version['release_date'],
-                'changelog': version['changelog'],
+                'changelog': json.dumps(version['changelog']),
                 'download_url': version['download_url']
             }
         )
     
-    print(f"  ✓ Seeded {len(versions_data)} versions")
+    print(f"Seeded {len(versions_data)} versions")
 
 
 def downgrade() -> None:
     # Delete all seeded data
     conn = op.get_bind()
     conn.execute(sa.text("DELETE FROM versions"))
-    print("  ✓ Deleted all seeded versions")
+    print("Deleted all seeded versions")

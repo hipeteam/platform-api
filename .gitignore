@@ -43,3 +43,9 @@ htmlcov/
 
 # Logs
 *.log
+# Capital Flow temporary/runtime output
+.database-e2e/
+.tmp-*/
+pytest-cache-files-*/
+var/
+*.db
