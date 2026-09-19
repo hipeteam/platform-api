@@ -39,3 +39,13 @@ jobs:
 
       - name: Run backend tests
         run: python -m pytest -q -p no:cacheprovider tests
+
+      - name: Verify Alembic upgrade and downgrade
+        env:
+          APP_ENV: test
+          DATABASE_URL: sqlite:///./ci-migrations.db
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade -1
+          python -m alembic upgrade head
+          python -m alembic current

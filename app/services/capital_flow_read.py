@@ -22,7 +22,8 @@ class CapitalFlowReadService:
         flows = []
         for o, src, ds, ser in rows:
             claim_id = self.evidence_id(src.key, ds.key, ser.series_key, o.observation_period_end)
-            flows.append(FlowRow(id=claim_id, label=ser.series_key, geography=o.country or ser.country or "Unknown", sector=o.instrument or "Unclassified", flow_type=o.concept_key, value=o.native_value, unit=o.native_unit, change=0, evidence_state="OBSERVED", evidence_quality="STRONG" if o.quality_status == "observed" else "LIMITED", claim_id=claim_id, concept_type=o.concept_key, frequency=o.frequency or ser.frequency, source=src.key, dataset=ds.key, series=ser.series_key, as_of=o.observation_period_end.isoformat(), retrieved_at=o.retrieved_at.isoformat(), method_version=o.method_version))
+            purpose = o.instrument or o.concept_key or "Unclassified purpose"
+            flows.append(FlowRow(id=claim_id, label=ser.series_key, geography=o.country or ser.country or "Unknown", sector=purpose, purpose=purpose, flow_type=o.concept_key, value=o.native_value, unit=o.native_unit, change=0, evidence_state="OBSERVED", evidence_quality="STRONG" if o.quality_status == "observed" else "LIMITED", claim_id=claim_id, concept_type=o.concept_key, frequency=o.frequency or ser.frequency, source=src.key, dataset=ds.key, series=ser.series_key, as_of=o.observation_period_end.isoformat(), retrieved_at=o.retrieved_at.isoformat(), method_version=o.method_version))
         as_of = max((o.observation_period_end for o, *_ in rows), default=datetime.now(timezone.utc)).isoformat()
         warnings = [] if rows else ["DATABASE_EMPTY: no persisted observations matched the request"]
         if rows and len(rows) < min(max(limit, 1), 500): warnings.append("PARTIAL_DATASET: fewer persisted observations matched the request than the requested page size")

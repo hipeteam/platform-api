@@ -10,7 +10,7 @@ from alembic import op
 from sqlalchemy import inspect
 
 revision = "20260704090000"
-down_revision = "20260428153500_seed_versions"
+down_revision = "20260428153000_create_versions_table"
 branch_labels = None
 depends_on = None
 
@@ -85,17 +85,20 @@ def upgrade() -> None:
             {"keep_id": latest_ids[0]},
         )
 
-    op.create_index(
-        "uq_versions_single_latest",
-        "versions",
-        ["is_latest"],
-        unique=True,
-        postgresql_where=sa.text("is_latest = true"),
-        sqlite_where=sa.text("is_latest = 1"),
-    )
+    if "uq_versions_single_latest" not in {index["name"] for index in inspect(bind).get_indexes("versions")}:
+        op.create_index(
+            "uq_versions_single_latest",
+            "versions",
+            ["is_latest"],
+            unique=True,
+            postgresql_where=sa.text("is_latest = true"),
+            sqlite_where=sa.text("is_latest = 1"),
+        )
 
 
 def downgrade() -> None:
-    op.drop_index("uq_versions_single_latest", table_name="versions")
-    op.drop_index("ix_version_changelog_items_version_id", table_name="version_changelog_items")
-    op.drop_table("version_changelog_items")
+    bind = op.get_bind()
+    if "uq_versions_single_latest" in {index["name"] for index in inspect(bind).get_indexes("versions")}: op.drop_index("uq_versions_single_latest", table_name="versions")
+    if inspect(bind).has_table("version_changelog_items"):
+        if "ix_version_changelog_items_version_id" in {index["name"] for index in inspect(bind).get_indexes("version_changelog_items")}: op.drop_index("ix_version_changelog_items_version_id", table_name="version_changelog_items")
+        op.drop_table("version_changelog_items")

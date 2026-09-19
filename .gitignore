@@ -48,4 +48,5 @@ htmlcov/
 .tmp-*/
 pytest-cache-files-*/
 var/
+var/versions-backup*.json
 *.db

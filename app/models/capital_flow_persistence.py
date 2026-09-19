@@ -157,7 +157,7 @@ class ClaimEvidence(Base):
 
 class ResearchRun(Base):
     __tablename__ = "research_runs"
-    id = Column(Integer, primary_key=True); run_id = Column(String(80), nullable=False, unique=True, index=True); question = Column(Text, nullable=False); provider = Column(String(100)); model = Column(String(150)); prompt_version = Column(String(100)); status = Column(String(30), nullable=False, default="queued"); started_at = Column(DateTime(timezone=True), nullable=False); completed_at = Column(DateTime(timezone=True)); error_category = Column(String(80)); cancellation_requested = Column(Boolean, nullable=False, default=False); retry_of_run_id = Column(String(80), ForeignKey("research_runs.run_id")); input_tokens = Column(Integer); output_tokens = Column(Integer); cost_amount = Column(Numeric(18, 8))
+    id = Column(Integer, primary_key=True); run_id = Column(String(80), nullable=False, unique=True); question = Column(Text, nullable=False); provider = Column(String(100)); model = Column(String(150)); prompt_version = Column(String(100)); status = Column(String(30), nullable=False, default="queued"); started_at = Column(DateTime(timezone=True), nullable=False); completed_at = Column(DateTime(timezone=True)); error_category = Column(String(80)); cancellation_requested = Column(Boolean, nullable=False, default=False); retry_of_run_id = Column(String(80), ForeignKey("research_runs.run_id")); input_tokens = Column(Integer); output_tokens = Column(Integer); cost_amount = Column(Numeric(18, 8))
 
 
 class ResearchClaim(Base):
