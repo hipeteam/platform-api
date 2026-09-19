@@ -13,7 +13,7 @@ CORS_ORIGINS=http://localhost
 # OPENAI_API_KEY=<secret>
 ```
 
-Run `docker compose up --build` from `backend/`. The backend applies Alembic migrations before starting. Readiness is available at `/api/ready`; health is `/api/health`.
+Run `docker compose up --build` from `backend/`. The backend applies Alembic migrations before starting. Readiness is available at `/api/ready`; health is `/api/health`. In production, readiness also verifies that `alembic_version` equals `20260919110000`; an un-migrated database returns HTTP 503 with `DATABASE_MIGRATION_REQUIRED`.
 
 For local seeded database E2E, run `python scripts/run_database_e2e.py` from `backend/`. It creates a temporary SQLite database, applies migrations, seeds recorded BIS/World Bank bytes through the persistence path, starts FastAPI and Vite in API mode, runs Chromium and 320px Playwright projects, then terminates processes and removes the temporary database/artifacts.
 
@@ -26,6 +26,6 @@ The scheduler command is intentionally one-shot. Run it from cron, Windows Task 
 - Never commit `.env`, API keys, or database passwords.
 - Back up the `postgres-data` volume and the `raw-artifacts` volume together; provenance must not be separated from its raw artifacts.
 - Retain raw artifacts and ingestion logs according to the organization’s retention policy; do not delete artifacts still referenced by observations or evidence.
-- Set `CAPITAL_FLOW_READ_SOURCE=database` in production. Production mode never falls back to fixtures.
+- Capital Flow API reads are database-backed by default. Production mode never falls back to fixtures; fixture mode is only explicitly enabled by tests.
 - Configure `OPENAI_API_KEY` only to activate research; without it the UI reports `CONFIGURATION_REQUIRED`.
 - PostgreSQL has not been executed in this environment; run the compose health checks before declaring deployment verified.

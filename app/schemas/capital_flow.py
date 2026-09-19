@@ -27,6 +27,8 @@ class FlowRow(BaseModel):
     geography: str
     sector: str
     purpose: str | None = None
+    direction: str | None = None
+    trend: str | None = None
     flow_type: str
     value: float
     unit: str

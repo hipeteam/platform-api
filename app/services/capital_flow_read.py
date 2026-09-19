@@ -19,11 +19,19 @@ class CapitalFlowReadService:
         if period_start: query = query.filter(Observation.observation_period_end >= period_start)
         if period_end: query = query.filter(Observation.observation_period_start <= period_end)
         rows = query.order_by(Observation.observation_period_end.desc(), Observation.id.desc()).offset(max(offset, 0)).limit(min(max(limit, 1), 500)).all()
+        previous_values = {}
+        for observation, _, _, series in rows:
+            previous = self.db.query(Observation.native_value).filter(Observation.series_id == series.id, Observation.observation_period_end < observation.observation_period_end).order_by(Observation.observation_period_end.desc()).first()
+            previous_values[observation.id] = previous[0] if previous else None
         flows = []
         for o, src, ds, ser in rows:
             claim_id = self.evidence_id(src.key, ds.key, ser.series_key, o.observation_period_end)
             purpose = o.instrument or o.concept_key or "Unclassified purpose"
-            flows.append(FlowRow(id=claim_id, label=ser.series_key, geography=o.country or ser.country or "Unknown", sector=purpose, purpose=purpose, flow_type=o.concept_key, value=o.native_value, unit=o.native_unit, change=0, evidence_state="OBSERVED", evidence_quality="STRONG" if o.quality_status == "observed" else "LIMITED", claim_id=claim_id, concept_type=o.concept_key, frequency=o.frequency or ser.frequency, source=src.key, dataset=ds.key, series=ser.series_key, as_of=o.observation_period_end.isoformat(), retrieved_at=o.retrieved_at.isoformat(), method_version=o.method_version))
+            previous = previous_values[o.id]
+            change = round(float((o.native_value - previous) * 100 / abs(previous)), 2) if previous not in (None, 0) else 0
+            trend = "UP" if change > 0 else "DOWN" if change < 0 else "FLAT"
+            direction = o.direction or ("INFLOW" if o.native_value > 0 else "OUTFLOW" if o.native_value < 0 else "FLAT")
+            flows.append(FlowRow(id=claim_id, label=ser.series_key, geography=o.country or ser.country or "Unknown", sector=purpose, purpose=purpose, direction=direction, trend=trend, flow_type=o.concept_key, value=o.native_value, unit=o.native_unit, change=change, evidence_state="OBSERVED", evidence_quality="STRONG" if o.quality_status == "observed" else "LIMITED", claim_id=claim_id, concept_type=o.concept_key, frequency=o.frequency or ser.frequency, source=src.key, dataset=ds.key, series=ser.series_key, as_of=o.observation_period_end.isoformat(), retrieved_at=o.retrieved_at.isoformat(), method_version=o.method_version))
         as_of = max((o.observation_period_end for o, *_ in rows), default=datetime.now(timezone.utc)).isoformat()
         warnings = [] if rows else ["DATABASE_EMPTY: no persisted observations matched the request"]
         if rows and len(rows) < min(max(limit, 1), 500): warnings.append("PARTIAL_DATASET: fewer persisted observations matched the request than the requested page size")

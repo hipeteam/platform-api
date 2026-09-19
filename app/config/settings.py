@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     cftc_cot_data_url: Optional[str] = None
     vietnam_fia_data_url: Optional[str] = None
     unctad_fdi_data_url: Optional[str] = None
-    capital_flow_read_source: str = "fixture"
+    # Runtime reads are database-backed by default. Tests may explicitly opt into fixtures.
+    capital_flow_read_source: str = "database"
     ai_research_provider: str = "openai"
     openai_api_key: Optional[str] = None
     openai_research_model: str = "gpt-5"

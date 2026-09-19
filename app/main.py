@@ -16,6 +16,8 @@ from app.models import capital_flow_persistence  # noqa: F401
 from app.routes import automation_playground, capital_flow, versions
 from app.security import rate_limit_middleware
 
+EXPECTED_ALEMBIC_HEAD = "20260919110000"
+
 
 def mask_database_url(database_url: str) -> str:
     parsed = urlsplit(database_url)
@@ -122,6 +124,10 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     def readiness_check():
         with db_engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+            if is_production:
+                version = connection.execute(text("SELECT version_num FROM alembic_version LIMIT 1")).scalar_one_or_none()
+                if version != EXPECTED_ALEMBIC_HEAD:
+                    return JSONResponse({"status": "not_ready", "reason": "DATABASE_MIGRATION_REQUIRED", "expected_revision": EXPECTED_ALEMBIC_HEAD, "current_revision": version}, status_code=503)
         return {"status": "ready", "service": app_settings.app_name}
 
     return app

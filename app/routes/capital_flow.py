@@ -10,8 +10,24 @@ from app.models.capital_flow_persistence import ResearchRun
 from app.services.capital_flow import get_evidence, get_radar, get_research
 from app.services.capital_flow_research import persist_research_run, production_research
 from app.services.capital_flow_mappings import theme_mapping
+from app.integrations.capital_flow.catalog import SOURCE_CATALOG
 
 router = APIRouter(prefix='/capital-flow', tags=['capital-flow'])
+
+@router.get('/sources')
+def sources() -> dict:
+    """Expose safe source activation metadata without credentials."""
+    return {"sources": [{
+        "key": key,
+        "title": value.get("title"),
+        "dataset": value.get("dataset"),
+        "frequency": value.get("frequency"),
+        "flow_stock": value.get("flow_stock"),
+        "status": value.get("status"),
+        "documentation": value.get("documentation"),
+        "official_data_url_configured": bool(value.get("official_data_url")),
+        "parser_version": value.get("parser_version"),
+    } for key, value in SOURCE_CATALOG.items()]}
 
 def _request_id(request: Request) -> str:
     return getattr(request.state, 'request_id', None) or request.headers.get('X-Request-ID') or str(uuid4())

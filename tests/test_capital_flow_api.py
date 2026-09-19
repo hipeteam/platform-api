@@ -47,3 +47,11 @@ def test_research_rejects_empty_questions_and_bounds_graph(client: TestClient) -
     assert client.post('/api/capital-flow/research', json={'question': ''}).status_code == 422
     assert client.get('/api/capital-flow/graph?limit=0').status_code == 422
     assert client.get('/api/capital-flow/graph?limit=101').status_code == 422
+
+def test_source_catalog_reports_activation_without_secrets(client: TestClient) -> None:
+    response = client.get('/api/capital-flow/sources')
+    assert response.status_code == 200
+    payload = response.json()['sources']
+    assert any(item['key'] == 'world_bank' and item['status'] == 'LIVE_VERIFIED' for item in payload)
+    assert any(item['key'] == 'imf' and item['status'] == 'AUTH_REQUIRED' for item in payload)
+    assert all('api_key' not in item and 'password' not in item for item in payload)
