@@ -29,11 +29,26 @@ def mask_database_url(database_url: str) -> str:
     return urlunsplit((parsed.scheme, f"{auth}{host}{port}", parsed.path, "", ""))
 
 
+def validate_production_settings(app_settings: Settings) -> None:
+    """Reject unsafe production defaults before the app starts serving traffic."""
+    if app_settings.app_env.lower() != "production":
+        return
+    if app_settings.capital_flow_read_source != "database":
+        raise RuntimeError("Production requires CAPITAL_FLOW_READ_SOURCE=database")
+    if app_settings.database_url.startswith(("sqlite:", "sqlite+")):
+        raise RuntimeError("Production requires a server database; SQLite is not supported")
+    if not app_settings.trusted_hosts or "*" in {host.strip() for host in app_settings.trusted_hosts.split(",") if host.strip()}:
+        raise RuntimeError("Production requires explicit TRUSTED_HOSTS")
+    if not app_settings.cors_origins or "*" in {origin.strip() for origin in app_settings.cors_origins.split(",") if origin.strip()}:
+        raise RuntimeError("Production requires explicit CORS_ORIGINS")
+
+
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
     is_production = app_settings.app_env.lower() == "production"
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        validate_production_settings(app_settings)
         print(f"[INFO] Connecting to database: {mask_database_url(app_settings.database_url)}")
         if not is_production:
             Base.metadata.create_all(bind=db_engine)

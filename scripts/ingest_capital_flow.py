@@ -7,10 +7,10 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.database.session import SessionLocal
-from app.integrations.capital_flow.connectors import BisConnector, CftcCotConnector, ImfConnector, TreasuryTicConnector, VietnamFiaConnector, WorldBankConnector
+from app.integrations.capital_flow.connectors import BisConnector, CftcCotConnector, ImfConnector, TreasuryTicConnector, UnctadFdiConnector, VietnamFiaConnector, WorldBankConnector
 from app.services.capital_flow_persistence import CapitalFlowPersistenceService
 
-CONNECTORS = {"imf": ImfConnector, "bis": BisConnector, "world_bank": WorldBankConnector, "world-bank": WorldBankConnector, "treasury_tic": TreasuryTicConnector, "cftc_cot": CftcCotConnector, "vietnam_fia": VietnamFiaConnector}
+CONNECTORS = {"imf": ImfConnector, "bis": BisConnector, "world_bank": WorldBankConnector, "world-bank": WorldBankConnector, "treasury_tic": TreasuryTicConnector, "cftc_cot": CftcCotConnector, "vietnam_fia": VietnamFiaConnector, "unctad_fdi": UnctadFdiConnector}
 
 def run(source: str, dry_run: bool = False, **filters) -> int:
     source = "world_bank" if source == "world-bank" else source
@@ -35,7 +35,7 @@ def run(source: str, dry_run: bool = False, **filters) -> int:
 
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument("--source", choices=[*CONNECTORS, "all"], required=True); parser.add_argument("--dry-run", action="store_true"); parser.add_argument("--country"); parser.add_argument("--start-period"); parser.add_argument("--end-period"); parser.add_argument("--dataset"); parser.add_argument("--series")
-    args = parser.parse_args(); sources = ["imf", "bis", "world_bank", "treasury_tic", "cftc_cot", "vietnam_fia"] if args.source == "all" else [args.source]
+    args = parser.parse_args(); sources = ["imf", "bis", "world_bank", "treasury_tic", "cftc_cot", "vietnam_fia", "unctad_fdi"] if args.source == "all" else [args.source]
     code = 0
     for source in sources: code = max(code, run(source, args.dry_run, country=args.country, start_period=args.start_period, end_period=args.end_period, dataset=args.dataset, series=args.series))
     return code

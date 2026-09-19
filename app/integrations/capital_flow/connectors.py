@@ -180,6 +180,14 @@ class VietnamFiaConnector(OfficialCsvConnector):
                 observations.append({"series_key": f"{row.get('series', self.dataset_key)}:{concept}", "concept_key": concept, "country": row.get("investor_country"), "frequency": "monthly", "native_unit": row.get("unit") or "reported currency", "native_value": raw_value, "observation_period_start": start, "observation_period_end": end, "revision_number": 0, "method_version": "vietnam-fia-csv-v1", "quality_status": "observed", "source_url": self.url})
         return ConnectorResult({"key": self.key, "name": self.name, "base_url": self.url}, {"key": self.dataset_key, "name": self.dataset_key}, observations=observations, validation_errors=errors, parser_version="vietnam-fia-csv-v1", retrieved_at=datetime.now(timezone.utc))
 
+
+class UnctadFdiConnector(OfficialCsvConnector):
+    """UNCTADstat public CSV export boundary for annual FDI data."""
+    key = "unctad_fdi"
+
+    def __init__(self, client=None):
+        super().__init__(self.key, "UN Trade and Development UNCTADstat", "unctadstat.unctad.org", "FDI flows and stock", settings.unctad_fdi_data_url, {"period": "period", "value": "value", "series": "series", "country": "country", "unit": "unit", "frequency": "annual", "concept": "foreign direct investment"}, client)
+
 class SdmxConnector:
     def __init__(self, key: str, host: str, name: str, dataset_key: str, concept_key: str, client: HttpClient | None = None):
         self.key, self.host, self.name, self.dataset_key, self.concept_key = key, host, name, dataset_key, concept_key; self.client = client or HttpClient({host})

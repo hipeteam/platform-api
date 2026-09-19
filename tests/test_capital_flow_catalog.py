@@ -7,3 +7,5 @@ def test_source_catalog_declares_semantics_and_official_data_boundary():
     assert required <= SOURCE_CATALOG["bis"].keys()
     assert SOURCE_CATALOG["cftc_cot"]["flow_stock"] == "positioning"
     assert SOURCE_CATALOG["vietnam_fia"]["status"] == "CONFIGURATION_REQUIRED"
+    assert SOURCE_CATALOG["unctad_fdi"]["frequency"] == "annual"
+    assert SOURCE_CATALOG["unctad_fdi"]["status"] == "CONFIGURATION_REQUIRED"

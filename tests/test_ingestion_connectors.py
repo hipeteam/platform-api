@@ -1,6 +1,6 @@
 import json
 import pytest
-from app.integrations.capital_flow.connectors import BisConnector, CftcCotConnector, ImfConnector, TreasuryTicConnector, VietnamFiaConnector, WorldBankConnector
+from app.integrations.capital_flow.connectors import BisConnector, CftcCotConnector, ImfConnector, TreasuryTicConnector, UnctadFdiConnector, VietnamFiaConnector, WorldBankConnector
 from app.integrations.capital_flow.http import HttpClient, LiveSourceError
 
 def test_imf_recorded_sdmx_sample():
@@ -54,6 +54,14 @@ def test_vietnam_fia_keeps_registered_and_implemented_fdi_separate():
     result = VietnamFiaConnector().parse(payload)
     assert {item["concept_key"] for item in result.observations} == {"registered FDI", "implemented FDI"}
     assert {item["series_key"] for item in result.observations} == {"FDI total:registered FDI", "FDI total:implemented FDI"}
+
+def test_unctad_fdi_parser_preserves_annual_flow_stock_semantics():
+    payload = b"period,country,series,value,unit\n2024,VNM,FDI inflows,123.4,USD million\n2024,VNM,FDI stock,987.6,USD million\n"
+    result = UnctadFdiConnector().parse(payload)
+    assert len(result.observations) == 2
+    assert result.observations[0]["frequency"] == "annual"
+    assert result.observations[0]["concept_key"] == "foreign direct investment"
+    assert result.observations[0]["native_value"] == "123.4"
 
 @pytest.mark.parametrize("connector_type", [TreasuryTicConnector, CftcCotConnector, VietnamFiaConnector])
 def test_official_file_connectors_require_explicit_machine_readable_url(connector_type):

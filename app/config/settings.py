@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     treasury_tic_data_url: Optional[str] = None
     cftc_cot_data_url: Optional[str] = None
     vietnam_fia_data_url: Optional[str] = None
+    unctad_fdi_data_url: Optional[str] = None
     capital_flow_read_source: str = "fixture"
     ai_research_provider: str = "openai"
     openai_api_key: Optional[str] = None
