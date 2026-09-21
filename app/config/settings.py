@@ -1,5 +1,6 @@
 from typing import Any, Dict, Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,6 +43,22 @@ class Settings(BaseSettings):
     openai_research_model: str = "gpt-5"
     ai_research_timeout_seconds: float = 20.0
     ai_research_max_evidence_items: int = 10
+    # AI Hub external identity verification. Production requires explicit values.
+    ai_hub_auth_issuer: Optional[str] = None
+    ai_hub_auth_audience: Optional[str] = None
+    ai_hub_auth_jwks_url: Optional[str] = None
+    ai_hub_auth_required: bool = True
+    ai_hub_auth_clock_skew_seconds: int = 30
+    # Local-only test login. Keep disabled unless explicitly enabled in development/test.
+    ai_hub_dev_admin_enabled: bool = False
+    ai_hub_dev_admin_username: str = "admin"
+    ai_hub_dev_admin_password: Optional[str] = None
+    ai_hub_dev_admin_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    ai_hub_dev_admin_workspace_name: str = "AI Hub Development"
+    ai_hub_dev_admin_workspace_slug: str = "ai-hub-development"
+    ai_hub_session_cookie_name: str = "ai_hub_session"
+    ai_hub_session_cookie_secure: bool = False
+    ai_hub_session_cookie_samesite: str = "lax"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

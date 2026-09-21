@@ -3,7 +3,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool, inspect, MetaData, Table, Column, String
 from app.config.settings import settings
 from app.database.session import Base
-from app.models import version, capital_flow_persistence  # noqa: F401
+from app.models import ai_hub, capital_flow_persistence, version  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))

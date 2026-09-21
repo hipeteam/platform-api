@@ -12,11 +12,14 @@ from sqlalchemy.engine import Engine
 from app.config.settings import Settings, settings
 from app.database.session import Base, engine
 from app.models import version as version_models  # noqa: F401
+from app.models import ai_hub  # noqa: F401
 from app.models import capital_flow_persistence  # noqa: F401
-from app.routes import automation_playground, capital_flow, versions
+from app.routes import ai_hub, capital_flow, gateway, versions
 from app.security import rate_limit_middleware
+from app.observability import configure_logging, record_event
+from app.services.ai_hub.security import DevAdminTokenVerifier
 
-EXPECTED_ALEMBIC_HEAD = "20260919110000"
+EXPECTED_ALEMBIC_HEAD = "20260921140000"
 
 
 def mask_database_url(database_url: str) -> str:
@@ -43,23 +46,26 @@ def validate_production_settings(app_settings: Settings) -> None:
         raise RuntimeError("Production requires explicit TRUSTED_HOSTS")
     if not app_settings.cors_origins or "*" in {origin.strip() for origin in app_settings.cors_origins.split(",") if origin.strip()}:
         raise RuntimeError("Production requires explicit CORS_ORIGINS")
+    if app_settings.ai_hub_dev_admin_enabled:
+        raise RuntimeError("Production cannot enable AI_HUB_DEV_ADMIN_ENABLED")
 
 
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
+    configure_logging()
     is_production = app_settings.app_env.lower() == "production"
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         validate_production_settings(app_settings)
-        print(f"[INFO] Connecting to database: {mask_database_url(app_settings.database_url)}")
+        record_event("database_connecting", status="STARTED")
         if not is_production:
             Base.metadata.create_all(bind=db_engine)
         try:
             with db_engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
-            print("[INFO] Database connection established successfully")
+            record_event("database_connected", status="READY")
         except Exception:
-            print(f"[ERROR] DATABASE_URL: {mask_database_url(app_settings.database_url)}")
+            record_event("database_connection_failed", status="FAILED")
             raise
         yield
 
@@ -73,6 +79,16 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         lifespan=lifespan,
     )
     app.state.settings = app_settings
+    if (
+        not is_production
+        and app_settings.ai_hub_dev_admin_enabled
+        and app_settings.ai_hub_dev_admin_password
+    ):
+        app.state.ai_hub_identity_verifier = DevAdminTokenVerifier(
+            app_settings.ai_hub_dev_admin_username,
+            app_settings.ai_hub_dev_admin_password,
+            app_settings.ai_hub_dev_admin_token_ttl_seconds,
+        )
 
     app.middleware("http")(rate_limit_middleware)
 
@@ -81,7 +97,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         for origin in app_settings.cors_origins.split(",")
         if origin.strip()
     ]
-    print(f"[INFO] CORS origins: {origins_list}")
+    record_event("cors_configured", status="READY")
 
     app.add_middleware(
         CORSMiddleware,
@@ -113,8 +129,9 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         return response
 
     app.include_router(versions.router, prefix="/api")
-    app.include_router(automation_playground.router, prefix="/api")
     app.include_router(capital_flow.router, prefix="/api")
+    app.include_router(ai_hub.router, prefix="/api")
+    app.include_router(gateway.router)
 
     @app.get("/api/health")
     def health_check():

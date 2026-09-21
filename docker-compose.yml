@@ -23,6 +23,10 @@ services:
       AI_RESEARCH_PROVIDER: ${AI_RESEARCH_PROVIDER:-openai}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_RESEARCH_MODEL: ${OPENAI_RESEARCH_MODEL:-gpt-5}
+      AI_HUB_AUTH_ISSUER: ${AI_HUB_AUTH_ISSUER:?set AI_HUB_AUTH_ISSUER in .env}
+      AI_HUB_AUTH_AUDIENCE: ${AI_HUB_AUTH_AUDIENCE:?set AI_HUB_AUTH_AUDIENCE in .env}
+      AI_HUB_AUTH_JWKS_URL: ${AI_HUB_AUTH_JWKS_URL:?set AI_HUB_AUTH_JWKS_URL in .env}
+      AI_HUB_AUTH_REQUIRED: "true"
       CAPITAL_FLOW_RAW_STORAGE_ROOT: /var/lib/capital-flow-artifacts
     volumes:
       - raw-artifacts:/var/lib/capital-flow-artifacts
