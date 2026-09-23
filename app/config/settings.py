@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     trusted_hosts: str = "localhost,127.0.0.1,testserver"
     max_request_body_bytes: int = 1_000_000
     github_org: str = "conghiep1997"
-    github_repo: str = "Backlog2Redmine"
+    github_repo: str = "b2r"
     github_release_asset_pattern: str = "Backlog2Redmine-v{version}.zip"
     google_drive_credentials: Optional[Dict[str, Any]] = None
     
