@@ -108,10 +108,16 @@ class EvidenceDetail(BaseModel):
 class ResearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
 
+class ResearchClaim(BaseModel):
+    id: str
+    text: str
+    citation_ids: list[str] = Field(default_factory=list)
+    evidence_state: EvidenceState | None = None
+
 class ResearchResponse(BaseModel):
     question: str
     status: Literal['QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'CONFIGURATION_REQUIRED']
-    claims: list[dict]
+    claims: list[ResearchClaim]
     citations: list[EvidenceRef]
     contradictions: list[str]
     hypotheses: list[str]

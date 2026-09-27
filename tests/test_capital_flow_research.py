@@ -28,4 +28,4 @@ def test_research_accepts_only_existing_citations():
 
     result = production_research("What changed?", "req-3", evidence=evidence, app_settings=Settings(openai_api_key="test-secret"), transport=transport)
     assert result.status == "COMPLETED"
-    assert result.claims[0]["citation_ids"] == ["evidence-1"]
+    assert result.claims[0].citation_ids == ["evidence-1"]

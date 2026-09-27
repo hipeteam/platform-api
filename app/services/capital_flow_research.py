@@ -35,10 +35,10 @@ def persist_research_run(db, question: str, run_id: str, result: ResearchRespons
     if result.status == "COMPLETED":
         evidence_by_id = {item.claim_id: item for item in result.citations}
         for claim in result.claims:
-            persisted_claim = ResearchClaim(research_run_id=run.id, claim_id=claim["id"], claim_text=claim["text"], claim_type="observed", limitations="AI-generated summary; consult cited evidence.")
+            persisted_claim = ResearchClaim(research_run_id=run.id, claim_id=claim.id, claim_text=claim.text, claim_type="observed", limitations="AI-generated summary; consult cited evidence.")
             db.add(persisted_claim)
             db.flush()
-            for citation_id in claim.get("citation_ids", []):
+            for citation_id in claim.citation_ids:
                 ref = evidence_by_id[citation_id]
                 document_id = None
                 if ref.source_document_id.startswith("evidence-document:"):
