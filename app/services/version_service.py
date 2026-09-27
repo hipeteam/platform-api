@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from packaging import version as packaging_version
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config.settings import settings
 from app.models.version import Version, VersionChangelogItem
@@ -23,7 +23,8 @@ class VersionService:
 
     @staticmethod
     def get_versions(db: Session) -> list[Version]:
-        return db.query(Version).order_by(Version.created_at.desc()).all()
+        versions = db.query(Version).options(selectinload(Version.changelog_items)).all()
+        return sorted(versions, key=lambda release: packaging_version.Version(release.version_number), reverse=True)
 
     @staticmethod
     def get_version(db: Session, version_id: int) -> Optional[Version]:
@@ -49,8 +50,12 @@ class VersionService:
         canonical_download_url = VersionService.build_download_url(payload.version_number)
         existing_version = db.query(Version).filter(Version.version_number == payload.version_number).first()
 
+        latest = VersionService.get_latest_version(db)
+        if payload.is_latest and latest and packaging_version.Version(latest.version_number) > packaging_version.Version(payload.version_number):
+            payload = payload.model_copy(update={"is_latest": False})
+
         if existing_version:
-            update_payload = VersionUpdate(**payload.model_dump())
+            update_payload = VersionUpdate(**payload.model_dump(exclude_unset=True))
             update_payload.name = canonical_name
             update_payload.download_url = canonical_download_url
             # A CI retry may refresh metadata, but it must not rewrite the

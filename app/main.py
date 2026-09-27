@@ -72,7 +72,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app = FastAPI(
         title=app_settings.app_name,
         description="Dev Tool Platform API - Version Management",
-        version="1.0.0",
+        version="1.0.1",
         docs_url=None if is_production else "/docs",
         redoc_url=None if is_production else "/redoc",
         openapi_url=None if is_production else "/openapi.json",

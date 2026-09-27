@@ -1,3 +1,8 @@
+---
+name: fastapi-backend
+description: Maintain FastAPI routes, application setup and service-layer behavior.
+---
+
 # FastAPI Backend
 
 ## Name
@@ -28,3 +33,10 @@ Work on the FastAPI backend routes, app setup, and service-layer behavior.
 - New endpoints are included through an `APIRouter`.
 - API contract changes are reflected in frontend API/types when relevant.
 - Startup behavior is safe for both development and production environments.
+
+## Review invariants
+
+- Release registration retries must preserve omitted fields and publication dates. Build update payloads with `exclude_unset=True`.
+- An older registration must not demote a newer latest release. Preserve the database single-latest constraint; concurrent writers still require transaction-level conflict handling.
+- Use parsed version ordering for release lists and eager-load changelogs used by list serialization.
+- Keep release API contracts synchronized with the frontend; avoid changing public endpoint authentication without planning the CI migration.
