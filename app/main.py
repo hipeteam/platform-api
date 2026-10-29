@@ -19,7 +19,7 @@ from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import DevAdminTokenVerifier
 
-EXPECTED_ALEMBIC_HEAD = "20260921140000"
+EXPECTED_ALEMBIC_HEAD = "20261029090000"
 
 
 def mask_database_url(database_url: str) -> str:

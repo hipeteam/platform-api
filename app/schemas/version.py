@@ -40,6 +40,7 @@ def group_changelog(items: list[ChangelogItem]) -> Dict[str, ChangelogGroup]:
 class VersionBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    product_slug: str = Field(default="backlog2redmine", max_length=100)
     name: str = Field(min_length=1, max_length=100)
     version_number: str = Field(min_length=1, max_length=50)
     description: Optional[str] = Field(default=None, max_length=20_000)
@@ -65,6 +66,7 @@ class VersionCreate(VersionBase):
 class VersionUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    product_slug: Optional[str] = Field(default=None, max_length=100)
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     version_number: Optional[str] = Field(default=None, min_length=1, max_length=50)
     description: Optional[str] = Field(default=None, max_length=20_000)
@@ -113,6 +115,7 @@ class UserVersionReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     current_version: str = Field(min_length=1, max_length=50)
+    product_slug: str = Field(default="backlog2redmine", max_length=100)
     user_id: Optional[str] = Field(default=None, max_length=200)
     extension_id: Optional[str] = Field(default=None, max_length=200)
     browser: Optional[str] = Field(default=None, max_length=100)

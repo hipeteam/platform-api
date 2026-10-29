@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -14,13 +16,13 @@ router = APIRouter(prefix="/versions", tags=["versions"])
 
 
 @router.get("", response_model=list[VersionResponse])
-def list_versions(db: Session = Depends(get_db)):
-    return VersionService.get_versions(db)
+def list_versions(product: Optional[str] = None, db: Session = Depends(get_db)):
+    return VersionService.get_versions(db, product_slug=product)
 
 
 @router.get("/latest", response_model=VersionResponse)
-def get_latest_version(db: Session = Depends(get_db)):
-    version = VersionService.get_latest_version(db)
+def get_latest_version(product: Optional[str] = "backlog2redmine", db: Session = Depends(get_db)):
+    version = VersionService.get_latest_version(db, product_slug=product or "backlog2redmine")
     if not version:
         raise HTTPException(status_code=404, detail="No latest version found")
     return version
@@ -51,7 +53,8 @@ def create_version(payload: VersionCreate, db: Session = Depends(get_db)):
     return VersionService.create_version(db, payload)
 
 
-
 @router.post("/compare", response_model=VersionComparisonResult)
 def compare_version(report: UserVersionReport, db: Session = Depends(get_db)):
-    return VersionService.compare_with_latest(db, report.current_version)
+    return VersionService.compare_with_latest(
+        db, report.current_version, product_slug=report.product_slug
+    )

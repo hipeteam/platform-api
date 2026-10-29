@@ -9,18 +9,26 @@ class Version(Base):
     __tablename__ = "versions"
     __table_args__ = (
         Index(
-            "uq_versions_single_latest",
+            "uq_versions_product_single_latest",
+            "product_slug",
             "is_latest",
             unique=True,
             postgresql_where=text("is_latest = true"),
             sqlite_where=text("is_latest = 1"),
         ),
+        Index(
+            "uq_versions_product_version_number",
+            "product_slug",
+            "version_number",
+            unique=True,
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
+    product_slug = Column(String(100), nullable=False, default="backlog2redmine", server_default="backlog2redmine", index=True)
     name = Column(String(100), nullable=False, index=True)
     description = Column(Text, nullable=True)
-    version_number = Column(String(50), nullable=False, unique=True, index=True)
+    version_number = Column(String(50), nullable=False, index=True)
     is_latest = Column(Boolean, default=False, index=True)
     release_date = Column(DateTime(timezone=True), nullable=True)
     download_url = Column(String(500), nullable=True)
