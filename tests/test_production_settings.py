@@ -46,3 +46,9 @@ def test_cors_middleware_outermost_and_allows_cloud_hosts():
     resp_preview = client.get("/api/health", headers={"host": "any-cloud-host.onrender.com", "origin": "https://preview-deploy.vercel.app"})
     assert resp_preview.status_code == 200
     assert resp_preview.headers.get("access-control-allow-origin") == "https://preview-deploy.vercel.app"
+
+
+def test_database_url_normalizes_legacy_postgres_prefix():
+    s = Settings(_env_file=None, database_url="postgres://user:pass@host:5432/db")
+    assert s.database_url == "postgresql://user:pass@host:5432/db"
+

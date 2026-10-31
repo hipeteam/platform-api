@@ -1,6 +1,6 @@
 from typing import Any, Dict, Optional
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +10,14 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
     database_url: str = "sqlite:///./dev-tool-platform.db"
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, v: str) -> str:
+        if v.startswith("postgres://"):
+            return v.replace("postgres://", "postgresql://", 1)
+        return v
+
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://hipppo.vercel.app"
     cors_origin_regex: Optional[str] = r"^https://.*\.vercel\.app$"
     trusted_hosts: str = "localhost,127.0.0.1,testserver,devnexus-backend.onrender.com,dev-tool-platform-backend.onrender.com,*.onrender.com"
