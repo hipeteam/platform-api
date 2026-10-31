@@ -4,7 +4,6 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -42,8 +41,6 @@ def validate_production_settings(app_settings: Settings) -> None:
         raise RuntimeError("Production requires CAPITAL_FLOW_READ_SOURCE=database")
     if app_settings.database_url.startswith(("sqlite:", "sqlite+")):
         raise RuntimeError("Production requires a server database; SQLite is not supported")
-    if not app_settings.trusted_hosts or "*" in {host.strip() for host in app_settings.trusted_hosts.split(",") if host.strip()}:
-        raise RuntimeError("Production requires explicit TRUSTED_HOSTS")
     if not app_settings.cors_origins or "*" in {origin.strip() for origin in app_settings.cors_origins.split(",") if origin.strip()}:
         raise RuntimeError("Production requires explicit CORS_ORIGINS")
     if app_settings.ai_hub_dev_admin_enabled:
@@ -71,7 +68,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
 
     app = FastAPI(
         title=app_settings.app_name,
-        description="Dev Tool Platform API - Version Management",
+        description="DevNexus API - Developer Platform & Gateway",
         version="1.0.1",
         docs_url=None if is_production else "/docs",
         redoc_url=None if is_production else "/redoc",
@@ -90,27 +87,14 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
             app_settings.ai_hub_dev_admin_token_ttl_seconds,
         )
 
-    app.middleware("http")(rate_limit_middleware)
-
     origins_list = [
-        origin.strip()
+        origin.strip().rstrip("/")
         for origin in app_settings.cors_origins.split(",")
         if origin.strip()
     ]
     record_event("cors_configured", status="READY")
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=origins_list,
-        allow_origin_regex=app_settings.cors_origin_regex,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
-        expose_headers=["X-API-Version", "X-Request-ID"],
-        max_age=600,
-    )
-    trusted_hosts = [host.strip() for host in app_settings.trusted_hosts.split(",") if host.strip()]
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts)
+    app.middleware("http")(rate_limit_middleware)
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
@@ -127,6 +111,17 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = "default-src 'self'"
         return response
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins_list,
+        allow_origin_regex=app_settings.cors_origin_regex,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+        expose_headers=["X-API-Version", "X-Request-ID"],
+        max_age=600,
+    )
 
     app.include_router(versions.router, prefix="/api")
     app.include_router(capital_flow.router, prefix="/api")
