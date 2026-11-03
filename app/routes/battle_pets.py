@@ -1,6 +1,13 @@
 """Battle Pet World API Routes: Instant Starter Selection, PvE Combat, Evolution, and Social Visit/Mischief."""
 
+import base64
+import hashlib
+import hmac
+import json
+import os
 import random
+import time
+import uuid
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -99,6 +106,19 @@ class SocialInteractionRequest(BaseModel):
     action_type: str  # cheer, challenge, prank
 
 
+class RealtimeTicketRequest(BaseModel):
+    guest_id: str
+    room_id: str = "lobby"
+
+
+class RealtimeTicketResponse(BaseModel):
+    ticket: str
+    ws_url: str
+    guest_id: str
+    room_id: str
+    expires_at: int
+
+
 class SocialInteractionResponse(BaseModel):
     success: bool
     message: str
@@ -159,6 +179,9 @@ def map_creature_response(c: PlayerCreature) -> CreatureResponse:
 @router.get("/starters", response_model=List[BattleSpeciesResponse])
 async def list_starter_creatures(db: Session = Depends(get_db)):
     """List 5 battle starter choices for instant onboarding."""
+    if db.query(BattleSpeciesCatalog).count() == 0:
+        from scripts.seed_battle_species import seed_battle_species
+        seed_battle_species(db)
     starters = db.query(BattleSpeciesCatalog).filter(BattleSpeciesCatalog.is_starter == True).all()
     return [
         BattleSpeciesResponse(
@@ -437,3 +460,33 @@ async def social_interact(payload: SocialInteractionRequest, db: Session = Depen
         )
     
     return SocialInteractionResponse(success=True, message="Interaction completed.", coins_delta=0)
+
+
+@router.post("/realtime/ticket", response_model=RealtimeTicketResponse)
+async def generate_realtime_connection_ticket(payload: RealtimeTicketRequest):
+    """Generate an HMAC connection ticket for Anima Arena realtime multiplayer WebSocket."""
+    secret = os.environ.get("TICKET_SECRET", "dev_local_ticket_secret_placeholder_32chars")
+    ws_url = os.environ.get("REALTIME_WS_URL", "ws://127.0.0.1:3001/ws")
+    expires_at = int(time.time() * 1000) + 60000
+
+    ticket_data = {
+        "ticketId": str(uuid.uuid4()),
+        "playerId": payload.guest_id,
+        "roomId": payload.room_id,
+        "expiresAt": expires_at,
+        "nonce": str(uuid.uuid4()),
+    }
+
+    raw_json = json.dumps(ticket_data, separators=(",", ":"))
+    encoded_payload = base64.urlsafe_b64encode(raw_json.encode("utf-8")).decode("utf-8").rstrip("=")
+    signature = hmac.new(secret.encode("utf-8"), encoded_payload.encode("utf-8"), hashlib.sha256).digest()
+    encoded_sig = base64.urlsafe_b64encode(signature).decode("utf-8").rstrip("=")
+    signed_ticket = f"{encoded_payload}.{encoded_sig}"
+
+    return RealtimeTicketResponse(
+        ticket=signed_ticket,
+        ws_url=ws_url,
+        guest_id=payload.guest_id,
+        room_id=payload.room_id,
+        expires_at=expires_at,
+    )

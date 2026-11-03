@@ -10,8 +10,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BACKEND = ROOT / "backend"
-FRONTEND = ROOT / "platform-frontend"
+BACKEND = ROOT / "dev-backend" if (ROOT / "dev-backend").exists() else ROOT / "backend"
+FRONTEND = ROOT / "dev-frontend" if (ROOT / "dev-frontend").exists() else ROOT / "platform-frontend"
 
 
 def wait_for(url: str, timeout: float = 30) -> None:

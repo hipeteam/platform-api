@@ -4,7 +4,7 @@ from app.main import app
 
 client = TestClient(app)
 
-def test_battle_pets_flow():
+def test_battle_pets_flow(client):
     # 1. Starters list
     res = client.get("/api/battle-pets/starters")
     assert res.status_code == 200
@@ -58,3 +58,15 @@ def test_battle_pets_flow():
     )
     assert res.status_code == 200
     assert res.json()["success"] is True
+
+    # 7. Realtime Connection Ticket Generation
+    res = client.post(
+        "/api/battle-pets/realtime/ticket",
+        json={"guest_id": test_guest, "room_id": "pvp_lobby"},
+    )
+    assert res.status_code == 200
+    ticket_payload = res.json()
+    assert "ticket" in ticket_payload
+    assert "." in ticket_payload["ticket"]
+    assert ticket_payload["guest_id"] == test_guest
+    assert ticket_payload["room_id"] == "pvp_lobby"

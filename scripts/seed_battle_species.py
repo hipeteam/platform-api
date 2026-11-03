@@ -1,5 +1,7 @@
 """Seed initial 15 Battle Creatures with elements, combat roles, skills and evolution paths."""
 
+from typing import Optional
+from sqlalchemy.orm import Session
 from app.database.session import SessionLocal
 from app.models.battle_pet import BattleSpeciesCatalog, ElementType, CombatRole
 
@@ -284,8 +286,13 @@ INITIAL_BATTLE_SPECIES = [
     ),
 ]
 
-def seed_battle_species():
-    db = SessionLocal()
+def seed_battle_species(db: Optional[Session] = None):
+    should_close = False
+    if db is None:
+        db = SessionLocal()
+    else:
+        pass
+
     for sp in INITIAL_BATTLE_SPECIES:
         existing = db.query(BattleSpeciesCatalog).filter(BattleSpeciesCatalog.id == sp.id).first()
         if not existing:
