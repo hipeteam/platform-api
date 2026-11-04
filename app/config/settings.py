@@ -15,7 +15,9 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_database_url(cls, v: str) -> str:
         if v.startswith("postgres://"):
-            return v.replace("postgres://", "postgresql://", 1)
+            v = v.replace("postgres://", "postgresql://", 1)
+        if v.startswith("postgresql://") and not v.startswith("postgresql+"):
+            v = v.replace("postgresql://", "postgresql+psycopg://", 1)
         return v
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://hipppo.vercel.app"

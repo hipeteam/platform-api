@@ -50,5 +50,5 @@ def test_cors_middleware_outermost_and_allows_cloud_hosts():
 
 def test_database_url_normalizes_legacy_postgres_prefix():
     s = Settings(_env_file=None, database_url="postgres://user:pass@host:5432/db")
-    assert s.database_url == "postgresql://user:pass@host:5432/db"
+    assert s.database_url == "postgresql+psycopg://user:pass@host:5432/db"
 
