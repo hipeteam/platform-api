@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.database.session import Base, SessionLocal, engine
-from app.models.version import Version
+from app.models.version import Version, VersionChangelogItem
 
 
 
@@ -144,7 +144,25 @@ def seed_database():
 
         print("[INFO] Inserting seed versions from changelog...")
         for data in SEED_DATA:
-            version = Version(**data)
+            raw_changelog = data.get("changelog", [])
+            version_fields = {
+                "name": data["name"],
+                "version_number": data["version_number"],
+                "description": data.get("description"),
+                "is_latest": data.get("is_latest", False),
+                "download_url": data.get("download_url_override"),
+                "product_slug": data.get("product_slug", "backlog2redmine"),
+            }
+            version = Version(**version_fields)
+            for idx, item in enumerate(raw_changelog):
+                version.changelog_items.append(
+                    VersionChangelogItem(
+                        text=item,
+                        order_index=idx,
+                        level=0,
+                        type="General",
+                    )
+                )
             db.add(version)
             print(f"   [OK] Added {data['name']}")
 
