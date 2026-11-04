@@ -1,7 +1,7 @@
 """Virtual Pet Simulation Engine: Deterministic decay formulas, mood computation and evolution rules."""
 
-from datetime import datetime, timezone
-from typing import Dict, Tuple
+from datetime import datetime
+from typing import Tuple
 
 from app.models.love_pet import PetMood, PetStage, UserPet
 

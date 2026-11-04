@@ -11,11 +11,12 @@ from sqlalchemy.engine import Engine
 from app.config.settings import Settings, settings
 from app.database.session import Base, engine
 from app.models import version as version_models  # noqa: F401
-from app.models import ai_hub  # noqa: F401
-from app.models import capital_flow_persistence  # noqa: F401
-from app.models import love_pet  # noqa: F401
-from app.models import battle_pet  # noqa: F401
-from app.routes import ai_hub, battle_pets, capital_flow, gateway, love_lab, pet_world, versions
+from app.models import ai_hub as ai_hub_models  # noqa: F401
+from app.models import capital_flow_persistence as capital_flow_models  # noqa: F401
+from app.models import love_pet as love_pet_models  # noqa: F401
+from app.models import battle_pet as battle_pet_models  # noqa: F401
+from app.models import slither_arena as slither_arena_models  # noqa: F401
+from app.routes import ai_hub, battle_pets, capital_flow, gateway, love_lab, pet_world, versions, slither_arena
 from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import DevAdminTokenVerifier
@@ -132,6 +133,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.include_router(love_lab.router, prefix="/api")
     app.include_router(pet_world.router, prefix="/api")
     app.include_router(battle_pets.router, prefix="/api")
+    app.include_router(slither_arena.router, prefix="/api")
 
     @app.get("/api/health")
     def health_check():

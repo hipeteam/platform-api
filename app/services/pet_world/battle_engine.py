@@ -1,8 +1,8 @@
 """Server-authoritative Turn-based Combat Simulation Engine and Elemental Advantage."""
 
 import random
-from typing import Any, Dict, List, Tuple
-from app.models.battle_pet import ElementType, PlayerCreature, BattleSpeciesCatalog
+from typing import Dict, List, Tuple
+from app.models.battle_pet import PlayerCreature
 
 # Elemental Advantage matrix: 1.3x damage if advantage, 0.8x if disadvantage
 ELEMENT_ADVANTAGES: Dict[str, str] = {

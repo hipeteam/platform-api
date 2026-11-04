@@ -14,7 +14,6 @@ from app.models.love_pet import (
     PetStage,
     UserPet,
     UserPetActionLog,
-    UserPetInventory,
 )
 from app.services.pet_world.engine import (
     check_and_apply_evolution,
@@ -79,8 +78,7 @@ class ActionResponse(BaseModel):
 # -----------------------------------------------------------------------------
 
 def ensure_initial_species(db: Session):
-    species_count = db.query(PetSpeciesCatalog).count()
-    if species_count == 0:
+    if db.query(PetSpeciesCatalog.id).first() is None:
         catalog = [
             PetSpeciesCatalog(
                 id="cat_tuxedo",
@@ -119,7 +117,7 @@ def ensure_initial_species(db: Session):
 # -----------------------------------------------------------------------------
 
 @router.get("/species", response_model=List[SpeciesResponse])
-async def list_available_species(db: Session = Depends(get_db)):
+def list_available_species(db: Session = Depends(get_db)):
     """List all adoption center species."""
     ensure_initial_species(db)
     items = db.query(PetSpeciesCatalog).filter(PetSpeciesCatalog.is_active == True).all()
@@ -136,7 +134,7 @@ async def list_available_species(db: Session = Depends(get_db)):
 
 
 @router.get("/collection", response_model=List[PetStatsResponse])
-async def get_pet_collection(user_id: str = "default_caretaker", db: Session = Depends(get_db)):
+def get_pet_collection(user_id: str = "default_caretaker", db: Session = Depends(get_db)):
     """List all pets owned by this player/guest."""
     pets = db.query(UserPet).filter(UserPet.user_id == user_id).order_by(UserPet.adopted_at.desc()).all()
     res = []
@@ -165,7 +163,7 @@ async def get_pet_collection(user_id: str = "default_caretaker", db: Session = D
 
 
 @router.post("/switch-active/{pet_id}", response_model=PetStatsResponse)
-async def switch_active_pet(pet_id: str, user_id: str = "default_caretaker", db: Session = Depends(get_db)):
+def switch_active_pet(pet_id: str, user_id: str = "default_caretaker", db: Session = Depends(get_db)):
     """Switch current companion to another pet in collection."""
     target_pet = db.query(UserPet).filter(UserPet.id == pet_id, UserPet.user_id == user_id).first()
     if not target_pet:
@@ -193,7 +191,7 @@ async def switch_active_pet(pet_id: str, user_id: str = "default_caretaker", db:
 
 
 @router.get("/my-pet", response_model=Optional[PetStatsResponse])
-async def get_my_pet(user_id: str = "default_caretaker", pet_id: Optional[str] = None, db: Session = Depends(get_db)):
+def get_my_pet(user_id: str = "default_caretaker", pet_id: Optional[str] = None, db: Session = Depends(get_db)):
     """Get currently active pet with refreshed deterministic simulation stats."""
     query = db.query(UserPet).filter(UserPet.user_id == user_id)
     if pet_id:
@@ -226,7 +224,7 @@ async def get_my_pet(user_id: str = "default_caretaker", pet_id: Optional[str] =
 
 
 @router.post("/adopt", response_model=PetStatsResponse)
-async def adopt_pet(payload: AdoptPetRequest, user_id: str = "default_caretaker", db: Session = Depends(get_db)):
+def adopt_pet(payload: AdoptPetRequest, user_id: str = "default_caretaker", db: Session = Depends(get_db)):
     """Adopt a new companion."""
     ensure_initial_species(db)
     # Allow adopting multiple pets to build a collection
@@ -275,7 +273,7 @@ async def adopt_pet(payload: AdoptPetRequest, user_id: str = "default_caretaker"
 
 
 @router.post("/action", response_model=ActionResponse)
-async def perform_pet_action(
+def perform_pet_action(
     payload: PetActionRequest,
     user_id: str = "default_caretaker",
     db: Session = Depends(get_db),
@@ -298,7 +296,7 @@ async def perform_pet_action(
             return ActionResponse(
                 success=False,
                 message=f"{pet.name} is already completely full!",
-                pet=await get_my_pet(user_id, db),
+                pet=get_my_pet(user_id=user_id, pet_id=pet.id, db=db),
             )
         pet.hunger = clamp(pet.hunger + 30.0)
         pet.happiness = clamp(pet.happiness + 10.0)
@@ -311,7 +309,7 @@ async def perform_pet_action(
             return ActionResponse(
                 success=False,
                 message=f"{pet.name} is too exhausted to play right now. Let them rest! 💤",
-                pet=await get_my_pet(user_id, db),
+                pet=get_my_pet(user_id=user_id, pet_id=pet.id, db=db),
             )
         pet.happiness = clamp(pet.happiness + 25.0)
         pet.energy = clamp(pet.energy - 15.0)
@@ -362,7 +360,7 @@ async def perform_pet_action(
     db.commit()
     db.refresh(pet)
 
-    refreshed = await get_my_pet(user_id=user_id, pet_id=pet.id, db=db)
+    refreshed = get_my_pet(user_id=user_id, pet_id=pet.id, db=db)
     return ActionResponse(
         success=True,
         message=msg,

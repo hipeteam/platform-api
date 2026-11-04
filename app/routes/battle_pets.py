@@ -17,8 +17,6 @@ from app.database.session import get_db
 from app.models.battle_pet import (
     BattleRecord,
     BattleSpeciesCatalog,
-    ElementType,
-    CombatRole,
     PlayerCreature,
     SocialPlayerProfile,
 )
@@ -177,9 +175,9 @@ def map_creature_response(c: PlayerCreature) -> CreatureResponse:
 # -----------------------------------------------------------------------------
 
 @router.get("/starters", response_model=List[BattleSpeciesResponse])
-async def list_starter_creatures(db: Session = Depends(get_db)):
+def list_starter_creatures(db: Session = Depends(get_db)):
     """List 5 battle starter choices for instant onboarding."""
-    if db.query(BattleSpeciesCatalog).count() == 0:
+    if db.query(BattleSpeciesCatalog.id).first() is None:
         from scripts.seed_battle_species import seed_battle_species
         seed_battle_species(db)
     starters = db.query(BattleSpeciesCatalog).filter(BattleSpeciesCatalog.is_starter == True).all()
@@ -204,7 +202,7 @@ async def list_starter_creatures(db: Session = Depends(get_db)):
 
 
 @router.get("/catalog", response_model=List[BattleSpeciesResponse])
-async def list_full_creature_catalog(db: Session = Depends(get_db)):
+def list_full_creature_catalog(db: Session = Depends(get_db)):
     """List all 15+ available species across all elements and combat roles."""
     species = db.query(BattleSpeciesCatalog).all()
     return [
@@ -228,14 +226,14 @@ async def list_full_creature_catalog(db: Session = Depends(get_db)):
 
 
 @router.get("/my-creatures", response_model=List[CreatureResponse])
-async def get_my_creatures(guest_id: str, db: Session = Depends(get_db)):
+def get_my_creatures(guest_id: str, db: Session = Depends(get_db)):
     """Get active team and collection of creatures for this guest player."""
     creatures = db.query(PlayerCreature).filter(PlayerCreature.guest_id == guest_id).all()
     return [map_creature_response(c) for c in creatures]
 
 
 @router.post("/adopt-starter", response_model=CreatureResponse)
-async def adopt_starter(payload: StarterAdoptionRequest, db: Session = Depends(get_db)):
+def adopt_starter(payload: StarterAdoptionRequest, db: Session = Depends(get_db)):
     """Instant starter selection for new players. Zero friction."""
     sp = db.query(BattleSpeciesCatalog).filter(BattleSpeciesCatalog.id == payload.species_id).first()
     if not sp:
@@ -272,7 +270,7 @@ async def adopt_starter(payload: StarterAdoptionRequest, db: Session = Depends(g
 
 
 @router.post("/train/{creature_id}", response_model=CreatureResponse)
-async def train_creature(creature_id: str, guest_id: str, db: Session = Depends(get_db)):
+def train_creature(creature_id: str, guest_id: str, db: Session = Depends(get_db)):
     """Train creature to increase XP, bond and stats."""
     c = db.query(PlayerCreature).filter(PlayerCreature.id == creature_id, PlayerCreature.guest_id == guest_id).first()
     if not c:
@@ -296,7 +294,7 @@ async def train_creature(creature_id: str, guest_id: str, db: Session = Depends(
 
 
 @router.post("/evolve/{creature_id}", response_model=CreatureResponse)
-async def evolve_creature(creature_id: str, guest_id: str, db: Session = Depends(get_db)):
+def evolve_creature(creature_id: str, guest_id: str, db: Session = Depends(get_db)):
     """Evolve creature into next tier if requirements met."""
     c = db.query(PlayerCreature).filter(PlayerCreature.id == creature_id, PlayerCreature.guest_id == guest_id).first()
     if not c:
@@ -325,7 +323,7 @@ async def evolve_creature(creature_id: str, guest_id: str, db: Session = Depends
 
 
 @router.post("/battle/pve", response_model=BattleResultResponse)
-async def start_pve_battle(payload: StartBattleRequest, db: Session = Depends(get_db)):
+def start_pve_battle(payload: StartBattleRequest, db: Session = Depends(get_db)):
     """Server-authoritative PvE combat simulation against wild opponents."""
     query = db.query(PlayerCreature).filter(PlayerCreature.guest_id == payload.guest_id)
     if payload.creature_id:
@@ -391,7 +389,7 @@ async def start_pve_battle(payload: StartBattleRequest, db: Session = Depends(ge
 
 
 @router.get("/social/tamers", response_model=List[SocialPlayerCard])
-async def list_other_tamers(exclude_guest_id: str = "", db: Session = Depends(get_db)):
+def list_other_tamers(exclude_guest_id: str = "", db: Session = Depends(get_db)):
     """Discover other player tamers for visiting, friendly mischief and raid challenges."""
     profiles = db.query(SocialPlayerProfile).filter(SocialPlayerProfile.guest_id != exclude_guest_id).limit(10).all()
     # If no other tamers exist yet, provide dynamic NPC tamers
@@ -426,7 +424,7 @@ async def list_other_tamers(exclude_guest_id: str = "", db: Session = Depends(ge
 
 
 @router.post("/social/interact", response_model=SocialInteractionResponse)
-async def social_interact(payload: SocialInteractionRequest, db: Session = Depends(get_db)):
+def social_interact(payload: SocialInteractionRequest, db: Session = Depends(get_db)):
     """Perform visit, cheer, playful mischief, or friendly raid against another tamer."""
     actor = ensure_player_profile(payload.guest_id, db)
     
@@ -463,7 +461,7 @@ async def social_interact(payload: SocialInteractionRequest, db: Session = Depen
 
 
 @router.post("/realtime/ticket", response_model=RealtimeTicketResponse)
-async def generate_realtime_connection_ticket(payload: RealtimeTicketRequest):
+def generate_realtime_connection_ticket(payload: RealtimeTicketRequest):
     """Generate an HMAC connection ticket for Anima Arena realtime multiplayer WebSocket."""
     secret = os.environ.get("TICKET_SECRET", "dev_local_ticket_secret_placeholder_32chars")
     ws_url = os.environ.get("REALTIME_WS_URL", "ws://127.0.0.1:3001/ws")

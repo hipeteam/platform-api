@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_
-from app.models.capital_flow_persistence import Observation, DataSource, Dataset, Series, RawArtifact, EvidenceDocument, ObservationVersion, CalculationResult, Relationship, Entity
+from app.models.capital_flow_persistence import Observation, DataSource, Dataset, Series, RawArtifact, EvidenceDocument
 from app.schemas.capital_flow import EvidenceRef, RadarResponse, FlowRow
 
 class CapitalFlowReadService:

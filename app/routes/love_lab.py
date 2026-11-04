@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.models.love_pet import (
     LoveExperience,
-    LoveExperienceAsset,
     LoveExperienceStatus,
     LoveExperienceType,
 )
@@ -90,7 +89,7 @@ class PublicExperienceResponse(BaseModel):
 # -----------------------------------------------------------------------------
 
 @router.post("/unlock", response_model=UnlockResponse)
-async def unlock_love_lab(payload: UnlockRequest, response: Response):
+def unlock_love_lab(payload: UnlockRequest, response: Response):
     """Verify password (defaults to 1997) and set signed HttpOnly session cookie."""
     if not verify_love_lab_password(payload.password):
         raise HTTPException(
@@ -114,14 +113,14 @@ async def unlock_love_lab(payload: UnlockRequest, response: Response):
 
 
 @router.post("/lock")
-async def lock_love_lab(response: Response):
+def lock_love_lab(response: Response):
     """End the Love Lab session."""
     response.delete_cookie(LOVE_LAB_COOKIE_NAME)
     return {"authenticated": False, "message": "Love Lab locked."}
 
 
 @router.get("/session", response_model=SessionCheckResponse)
-async def check_session(request: Request):
+def check_session(request: Request):
     """Check if current client has a valid Love Lab session."""
     token = request.cookies.get(LOVE_LAB_COOKIE_NAME)
     if not token:
@@ -137,9 +136,9 @@ async def check_session(request: Request):
 # -----------------------------------------------------------------------------
 
 @router.get("/experiences", response_model=List[ExperienceSummary], dependencies=[Depends(require_love_lab_session)])
-async def list_experiences(db: Session = Depends(get_db)):
+def list_experiences(limit: int = 100, db: Session = Depends(get_db)):
     """List all created experiences for the studio creator."""
-    items = db.query(LoveExperience).order_by(LoveExperience.created_at.desc()).all()
+    items = db.query(LoveExperience).order_by(LoveExperience.created_at.desc()).limit(limit).all()
     return [
         ExperienceSummary(
             id=item.id,
@@ -158,7 +157,7 @@ async def list_experiences(db: Session = Depends(get_db)):
 
 
 @router.post("/experiences", response_model=ExperienceSummary, dependencies=[Depends(require_love_lab_session)])
-async def create_experience(payload: ExperienceCreatePayload, db: Session = Depends(get_db)):
+def create_experience(payload: ExperienceCreatePayload, db: Session = Depends(get_db)):
     """Create a new experience draft with a cryptographically secure random slug."""
     random_slug = secrets.token_urlsafe(12)
     exp = LoveExperience(
@@ -197,7 +196,7 @@ async def create_experience(payload: ExperienceCreatePayload, db: Session = Depe
 
 
 @router.put("/experiences/{experience_id}", response_model=ExperienceSummary, dependencies=[Depends(require_love_lab_session)])
-async def update_experience(experience_id: str, payload: ExperienceUpdatePayload, db: Session = Depends(get_db)):
+def update_experience(experience_id: str, payload: ExperienceUpdatePayload, db: Session = Depends(get_db)):
     """Update experience content, theme or publish status."""
     exp = db.query(LoveExperience).filter(LoveExperience.id == experience_id).first()
     if not exp:
@@ -233,7 +232,7 @@ async def update_experience(experience_id: str, payload: ExperienceUpdatePayload
 # -----------------------------------------------------------------------------
 
 @router.get("/public/{slug}", response_model=PublicExperienceResponse)
-async def get_public_experience(slug: str, db: Session = Depends(get_db)):
+def get_public_experience(slug: str, db: Session = Depends(get_db)):
     """View an experience by its secret unguessable slug."""
     exp = db.query(LoveExperience).filter(LoveExperience.slug == slug).first()
     if not exp:
@@ -255,7 +254,7 @@ async def get_public_experience(slug: str, db: Session = Depends(get_db)):
 
 
 @router.post("/public/{slug}/accept")
-async def record_public_acceptance(slug: str, db: Session = Depends(get_db)):
+def record_public_acceptance(slug: str, db: Session = Depends(get_db)):
     """Record when the recipient happily clicks YES!"""
     from datetime import datetime
     exp = db.query(LoveExperience).filter(LoveExperience.slug == slug).first()
