@@ -14,12 +14,13 @@ from app.models import version as version_models  # noqa: F401
 from app.models import ai_hub  # noqa: F401
 from app.models import capital_flow_persistence  # noqa: F401
 from app.models import love_pet  # noqa: F401
+from app.models import battle_pet  # noqa: F401
 from app.routes import ai_hub, battle_pets, capital_flow, gateway, love_lab, pet_world, versions
 from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import DevAdminTokenVerifier
 
-EXPECTED_ALEMBIC_HEAD = "20261029090000"
+EXPECTED_ALEMBIC_HEAD = "20261103144000"
 
 
 def mask_database_url(database_url: str) -> str:
