@@ -1,10 +1,9 @@
+import os
 import pytest
-from fastapi.testclient import TestClient
-from app.main import app
+from app.services.love_lab.security import get_expected_love_lab_password, verify_love_lab_password
 
-client = TestClient(app)
 
-def test_love_lab_unlock_flow():
+def test_love_lab_unlock_flow(client):
     # 1. Unlocked check should be false without cookie
     res = client.get("/api/love-lab/session")
     assert res.status_code == 200
@@ -55,7 +54,14 @@ def test_love_lab_unlock_flow():
     assert res.json()["success"] is True
 
 
-def test_virtual_pet_flow():
+def test_love_lab_env_password_override(monkeypatch):
+    monkeypatch.setenv("LOVE_LAB_ACCESS_PASSWORD", "custom_secret_pass_123")
+    assert get_expected_love_lab_password() == "custom_secret_pass_123"
+    assert verify_love_lab_password("custom_secret_pass_123") is True
+    assert verify_love_lab_password("1997") is False
+
+
+def test_virtual_pet_flow(client):
     import uuid
     random_user = f"test_user_{uuid.uuid4().hex[:8]}"
 

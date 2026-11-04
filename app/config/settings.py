@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     ai_hub_session_cookie_secure: bool = False
     ai_hub_session_cookie_samesite: str = "lax"
 
+    # Love Lab (Xưởng tình yêu) access credentials
+    love_lab_access_password: str = "1997"
+    love_lab_secret_salt: str = "devnexus_love_lab_secret_salt_2026"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 

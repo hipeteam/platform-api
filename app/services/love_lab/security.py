@@ -7,24 +7,35 @@ import time
 from typing import Optional
 from fastapi import HTTPException, Request, Response, status
 
+from app.config.settings import settings
+
 LOVE_LAB_PASSWORD_ENV_VAR = "LOVE_LAB_ACCESS_PASSWORD"
 DEFAULT_LOVE_LAB_PASSWORD = "1997"
 LOVE_LAB_COOKIE_NAME = "devnexus_love_lab_session"
-SECRET_SALT = os.getenv("LOVE_LAB_SECRET_SALT", "devnexus_love_lab_secret_salt_2026")
+DEFAULT_SECRET_SALT = "devnexus_love_lab_secret_salt_2026"
 SESSION_TTL_SECONDS = 86400  # 24 hours
 
 
+def get_secret_salt() -> str:
+    """Retrieve secret salt from OS environment or loaded settings."""
+    return os.getenv("LOVE_LAB_SECRET_SALT") or getattr(settings, "love_lab_secret_salt", DEFAULT_SECRET_SALT)
+
+
 def get_expected_love_lab_password() -> str:
-    """Read password from server environment. Defaults strictly to '1997'."""
-    return os.getenv(LOVE_LAB_PASSWORD_ENV_VAR, DEFAULT_LOVE_LAB_PASSWORD)
+    """Read password from server environment or application settings. Defaults strictly to '1997'."""
+    env_val = os.getenv(LOVE_LAB_PASSWORD_ENV_VAR)
+    if env_val:
+        return env_val
+    return getattr(settings, "love_lab_access_password", DEFAULT_LOVE_LAB_PASSWORD)
 
 
 def generate_session_token(subject: str = "creator") -> str:
     """Create a signed, tamper-proof session token."""
     expires_at = int(time.time()) + SESSION_TTL_SECONDS
     payload = f"{subject}:{expires_at}"
+    salt = get_secret_salt()
     signature = hmac.new(
-        SECRET_SALT.encode("utf-8"),
+        salt.encode("utf-8"),
         payload.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
@@ -46,8 +57,9 @@ def verify_session_token(token: Optional[str]) -> bool:
     if time.time() > expires_at:
         return False
     payload = f"{subject}:{expires_at}"
+    salt = get_secret_salt()
     expected_sig = hmac.new(
-        SECRET_SALT.encode("utf-8"),
+        salt.encode("utf-8"),
         payload.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
