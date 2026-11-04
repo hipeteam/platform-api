@@ -286,32 +286,55 @@ INITIAL_BATTLE_SPECIES = [
     ),
 ]
 
+
 def seed_battle_species(db: Optional[Session] = None):
     should_close = False
     if db is None:
         db = SessionLocal()
-    else:
-        pass
+        should_close = True
 
-    for sp in INITIAL_BATTLE_SPECIES:
-        existing = db.query(BattleSpeciesCatalog).filter(BattleSpeciesCatalog.id == sp.id).first()
-        if not existing:
-            db.add(sp)
-        else:
-            existing.name = sp.name
-            existing.title = sp.title
-            existing.description = sp.description
-            existing.element = sp.element
-            existing.role = sp.role
-            existing.is_starter = sp.is_starter
-            existing.base_hp = sp.base_hp
-            existing.base_atk = sp.base_atk
-            existing.base_def = sp.base_def
-            existing.base_spd = sp.base_spd
-            existing.skills = sp.skills
-            existing.evolution_line = sp.evolution_line
-    db.commit()
-    print(f"Successfully seeded {len(INITIAL_BATTLE_SPECIES)} Battle Pet Species.")
+    try:
+        for sp in INITIAL_BATTLE_SPECIES:
+            existing = db.query(BattleSpeciesCatalog).filter(BattleSpeciesCatalog.id == sp.id).first()
+            if not existing:
+                db.add(
+                    BattleSpeciesCatalog(
+                        id=sp.id,
+                        name=sp.name,
+                        title=sp.title,
+                        description=sp.description,
+                        element=sp.element,
+                        role=sp.role,
+                        is_starter=sp.is_starter,
+                        base_hp=sp.base_hp,
+                        base_atk=sp.base_atk,
+                        base_def=sp.base_def,
+                        base_spd=sp.base_spd,
+                        base_crit_rate=sp.base_crit_rate,
+                        skills=sp.skills,
+                        evolution_line=sp.evolution_line,
+                        asset_bundle_id=sp.asset_bundle_id,
+                    )
+                )
+            else:
+                existing.name = sp.name
+                existing.title = sp.title
+                existing.description = sp.description
+                existing.element = sp.element
+                existing.role = sp.role
+                existing.is_starter = sp.is_starter
+                existing.base_hp = sp.base_hp
+                existing.base_atk = sp.base_atk
+                existing.base_def = sp.base_def
+                existing.base_spd = sp.base_spd
+                existing.skills = sp.skills
+                existing.evolution_line = sp.evolution_line
+        db.commit()
+        print(f"Successfully seeded {len(INITIAL_BATTLE_SPECIES)} Battle Pet Species.")
+    finally:
+        if should_close:
+            db.close()
+
 
 if __name__ == "__main__":
     seed_battle_species()

@@ -1,9 +1,3 @@
-import pytest
-from fastapi.testclient import TestClient
-from app.main import app
-
-client = TestClient(app)
-
 def test_battle_pets_flow(client):
     # 1. Starters list
     res = client.get("/api/battle-pets/starters")
