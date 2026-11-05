@@ -1,3 +1,5 @@
+import asyncio
+import json
 """Slither Arena online multiplayer leaderboards and career progression routes."""
 
 from datetime import datetime, timezone
@@ -345,18 +347,28 @@ class SlitherConnectionManager:
     async def broadcast(self, room_id: str, message: dict, sender_id: Optional[str] = None):
         if room_id not in self.rooms:
             return
-        dead_connections = []
-        for pid, ws in list(self.rooms[room_id].items()):
-            if pid == sender_id:
-                continue
-            try:
-                await ws.send_json(message)
-            except Exception:
-                dead_connections.append(pid)
 
-        for pid in dead_connections:
-            if pid in self.rooms.get(room_id, {}):
-                del self.rooms[room_id][pid]
+        room = self.rooms[room_id]
+        targets = [(pid, ws) for pid, ws in list(room.items()) if pid != sender_id]
+        if not targets:
+            return
+
+        # Serialize once to eliminate redundant json.dumps overhead for every connected peer
+        raw_json = json.dumps(message)
+
+        async def _safe_send(pid: str, ws: WebSocket):
+            try:
+                await ws.send_text(raw_json)
+                return None
+            except Exception:
+                return pid
+
+        # Concurrent non-blocking broadcast eliminates head-of-line blocking from high-ping players
+        results = await asyncio.gather(*[_safe_send(pid, ws) for pid, ws in targets], return_exceptions=True)
+
+        for res in results:
+            if isinstance(res, str) and res in room:
+                del room[res]
 
 
 manager = SlitherConnectionManager()
