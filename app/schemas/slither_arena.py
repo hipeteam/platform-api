@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 
 
 class MatchScoreSubmissionRequest(BaseModel):
+    player_id: str = Field(..., min_length=1, max_length=80)
+    match_receipt: str = Field(..., min_length=32, max_length=64)
     player_name: str = Field(..., min_length=1, max_length=60)
     score: int = Field(..., ge=0, le=500000)
     kills: int = Field(..., ge=0, le=500)

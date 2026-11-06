@@ -1,21 +1,26 @@
 """Battle Pet World API Routes: Instant Starter Selection, PvE Combat, Evolution, and Social Visit/Mischief."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import random
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.database.session import get_db
+from app.database.session import SessionLocal, get_db
 from app.models.battle_pet import (
     BattleRecord,
+    BattlePvpMatch,
+    BattlePvpRating,
     BattleSpeciesCatalog,
     PlayerCreature,
     SocialPlayerProfile,
@@ -23,6 +28,14 @@ from app.models.battle_pet import (
 from app.services.pet_world.battle_engine import simulate_full_pve_battle
 
 router = APIRouter(prefix="/battle-pets", tags=["Battle Pet World"])
+logger = logging.getLogger(__name__)
+
+try:
+    _beast_catalog_path = Path(__file__).resolve().parents[1] / "data" / "anima_beast_pvp_catalog.json"
+    PVP_BEAST_CATALOG = {item["id"]: item for item in json.loads(_beast_catalog_path.read_text(encoding="utf-8"))}
+except (OSError, ValueError, KeyError, TypeError):
+    logger.exception("Unable to load canonical PvP beast catalog")
+    PVP_BEAST_CATALOG = {}
 
 
 # -----------------------------------------------------------------------------
@@ -228,7 +241,12 @@ def list_full_creature_catalog(db: Session = Depends(get_db)):
 @router.get("/my-creatures", response_model=List[CreatureResponse])
 def get_my_creatures(guest_id: str, db: Session = Depends(get_db)):
     """Get active team and collection of creatures for this guest player."""
-    creatures = db.query(PlayerCreature).filter(PlayerCreature.guest_id == guest_id).all()
+    creatures = (
+        db.query(PlayerCreature)
+        .options(selectinload(PlayerCreature.species))
+        .filter(PlayerCreature.guest_id == guest_id)
+        .all()
+    )
     return [map_creature_response(c) for c in creatures]
 
 
@@ -464,7 +482,7 @@ def social_interact(payload: SocialInteractionRequest, db: Session = Depends(get
 def generate_realtime_connection_ticket(payload: RealtimeTicketRequest):
     """Generate an HMAC connection ticket for Anima Arena realtime multiplayer WebSocket."""
     secret = os.environ.get("TICKET_SECRET", "dev_local_ticket_secret_placeholder_32chars")
-    ws_url = os.environ.get("REALTIME_WS_URL", "ws://127.0.0.1:3001/ws")
+    ws_url = os.environ.get("REALTIME_WS_URL", "/api/battle-pets/ws/pvp/lobby")
     expires_at = int(time.time() * 1000) + 60000
 
     ticket_data = {
@@ -488,3 +506,701 @@ def generate_realtime_connection_ticket(payload: RealtimeTicketRequest):
         room_id=payload.room_id,
         expires_at=expires_at,
     )
+
+
+# =============================================================================
+# REALTIME 3v3 MULTIPLAYER PVP WEBSOCKET HUB & MATCHMAKING
+# =============================================================================
+
+class BattlePetConnectionManager:
+    """Manages active WebSocket connections, matchmaking queue, and 3v3 live duels."""
+
+    def __init__(self):
+        self.active_connections: Dict[str, WebSocket] = {}
+        self.player_sockets: Dict[str, str] = {}
+        self.socket_guest_ids: Dict[int, str] = {}
+        self.session_sockets: Dict[str, WebSocket] = {}
+        self.socket_sessions: Dict[int, str] = {}
+        self.presence: Dict[str, Dict[str, Any]] = {}
+        self.challenges: Dict[str, Dict[str, Any]] = {}
+        self.rooms: Dict[str, Dict[str, WebSocket]] = {}
+        self.queue: List[Dict[str, Any]] = []
+        self.room_states: Dict[str, Dict[str, Any]] = {}
+
+    async def schedule_turn_timeout(self, room_id: str, turn_id: int, timeout_seconds: int = 15):
+        await asyncio.sleep(timeout_seconds)
+        state = self.room_states.get(room_id)
+        if not state or state.get("finished") or state.get("current_turn") != turn_id:
+            return
+        players = state.get("players", {})
+        missing = [session_id for session_id in players if session_id not in state.get("actions", {})]
+        if len(missing) == 2:
+            await self._finish_match(room_id, None, "both_players_timed_out")
+            return
+        if len(missing) == 1:
+            winner_id = next(session_id for session_id in players if session_id != missing[0])
+            await self._finish_match(room_id, winner_id, "turn_timeout")
+
+    @staticmethod
+    def _normalize_pet(raw_pet: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(raw_pet, dict):
+            return None
+
+        def bounded_int(value: Any, default: int, low: int, high: int) -> int:
+            try:
+                return max(low, min(high, int(value)))
+            except (TypeError, ValueError, OverflowError):
+                return default
+        species_id = str(raw_pet.get("speciesId") or "")[:80]
+        species = PVP_BEAST_CATALOG.get(species_id)
+        if not species:
+            return None
+        stats = species["baseStats"]
+        level = bounded_int(raw_pet.get("level"), 1, 1, 100)
+        stars = bounded_int(raw_pet.get("stars"), 1, 1, 5)
+        bond = bounded_int(raw_pet.get("bond"), 0, 0, 100)
+        growth = (1 + (level - 1) * 0.04) * (1 + (stars - 1) * 0.15) * (1 + (bond / 100) * 0.10)
+        shiny_multiplier = 1.15 if raw_pet.get("isShiny") is True else 1.0
+        hp_multiplier = growth * shiny_multiplier * (1.25 if raw_pet.get("equippedRune") == "vitality" else 1.0)
+        skills = [
+            {"id": skill["id"], "name": skill["name"], "power": bounded_int(skill.get("power"), 0, 0, 200),
+             "element": skill.get("element", species["element"]), "type": skill.get("category", "physical"),
+             "energyCost": bounded_int(skill.get("energyCost"), 0, 0, 3), "effectType": skill.get("effectType"),
+             "effectChance": skill.get("effectChance", 0), "effectDuration": skill.get("effectDuration", 0)}
+            for skill in species.get("skills", []) if isinstance(skill, dict) and skill.get("id")
+        ]
+        if not skills:
+            return None
+        stat_multiplier = growth * shiny_multiplier
+        max_hp = max(1, min(100000, round(stats["hp"] * hp_multiplier)))
+        return {
+            "petId": str(raw_pet.get("petId") or "pet_unknown")[:100],
+            "level": level,
+            "stars": stars,
+            "bond": bond,
+            "isShiny": bool(raw_pet.get("isShiny") is True),
+            "equippedRune": raw_pet.get("equippedRune") if raw_pet.get("equippedRune") == "vitality" else None,
+            "speciesId": species_id,
+            "name": species["name"],
+            "element": str(species["element"])[:30],
+            "maxHp": max_hp,
+            "currentHp": max_hp,
+            "atk": max(1, min(10000, round(stats["atk"] * stat_multiplier))),
+            "def": max(0, min(10000, round(stats["def"] * stat_multiplier))),
+            "spd": max(1, min(10000, round(stats["spd"] + level * 2))),
+            "skills": skills,
+        }
+
+    def _new_room_state(self, room_id: str, players: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        normalized = {}
+        for session_id, player in players.items():
+            pet = self._normalize_pet(player.get("pet"))
+            if not pet:
+                return None
+            normalized[session_id] = {
+                "sessionId": session_id,
+                "guestId": player.get("guest_id", ""),
+                "nickname": player.get("nickname", "Huấn luyện viên"),
+                "rating": 1000,
+                "pet": pet,
+                "hp": pet["currentHp"],
+            }
+        db = SessionLocal()
+        try:
+            for player in normalized.values():
+                guest_id = str(player.get("guestId") or "")[:64]
+                if guest_id:
+                    rating_row = db.query(BattlePvpRating).filter(BattlePvpRating.guest_id == guest_id).first()
+                    if not rating_row:
+                        rating_row = BattlePvpRating(guest_id=guest_id, rating=1000)
+                        db.add(rating_row)
+                        db.flush()
+                    player["rating"] = rating_row.rating
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Unable to load persistent PvP ratings")
+            return None
+        finally:
+            db.close()
+        return {"room_id": room_id, "players": normalized, "current_turn": 1, "actions": {},
+                "turn_deadline": int(time.time() * 1000) + 15000,
+                "started_at": int(time.time() * 1000), "finished": False, "combat_log": []}
+
+    async def _finish_match(self, room_id: str, winner_id: Optional[str], reason: str = "knockout"):
+        room_state = self.room_states.get(room_id)
+        room = self.rooms.get(room_id, {})
+        if not room_state or room_state.get("finished"):
+            return
+        room_state["finished"] = True
+        players = room_state.get("players", {})
+        player_ids = list(players)
+        if len(player_ids) != 2:
+            return
+        settled_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        match_id = f"match_{uuid.uuid4().hex[:12]}"
+        rating_changes = []
+        db = SessionLocal()
+        try:
+            ratings = {}
+            for session_id in player_ids:
+                player = players[session_id]
+                guest_id = str(player.get("guestId") or "")[:64]
+                if not guest_id:
+                    raise ValueError("PvP player is missing a stable guest identity")
+                rating = db.query(BattlePvpRating).filter(BattlePvpRating.guest_id == guest_id).first()
+                if not rating:
+                    rating = BattlePvpRating(guest_id=guest_id, rating=1000, wins=0, losses=0, streak=0)
+                    db.add(rating)
+                    db.flush()
+                ratings[session_id] = rating
+            for session_id in player_ids:
+                opponent_id = next(item for item in player_ids if item != session_id)
+                rating = ratings[session_id]
+                opponent_rating = ratings[opponent_id].rating
+                expected = 1 / (1 + (10 ** ((opponent_rating - rating.rating) / 400)))
+                score = 0.5 if winner_id is None else (1.0 if session_id == winner_id else 0.0)
+                previous = rating.rating
+                delta = round(24 * (score - expected))
+                rating.rating = max(800, previous + delta)
+                if winner_id is None:
+                    rating.streak = 0
+                elif session_id == winner_id:
+                    rating.wins += 1
+                    rating.streak = max(1, rating.streak + 1)
+                else:
+                    rating.losses += 1
+                    rating.streak = 0
+                rating_changes.append({
+                    "playerId": session_id, "guestId": rating.guest_id,
+                    "previousRating": previous, "newRating": rating.rating,
+                    "delta": rating.rating - previous, "wins": rating.wins,
+                    "losses": rating.losses, "streak": rating.streak,
+                })
+            record = BattlePvpMatch(
+                id=match_id, room_id=room_id,
+                player_a_guest_id=ratings[player_ids[0]].guest_id,
+                player_b_guest_id=ratings[player_ids[1]].guest_id,
+                winner_guest_id=ratings[winner_id].guest_id if winner_id else None,
+                status="DRAW" if winner_id is None else "FINISHED",
+                turns_total=max(0, int(room_state.get("current_turn", 1)) - 1),
+                rating_changes=rating_changes, combat_log=room_state.get("combat_log", []),
+            )
+            db.add(record)
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Unable to persist PvP settlement for room %s", room_id)
+            failure = {"matchId": match_id, "roomId": room_id, "status": "ANNULLED",
+                       "annulmentReason": "settlement_unavailable", "ratingChanges": [],
+                       "rewards": [], "settledAt": settled_at}
+            for ws in list(room.values()):
+                try:
+                    await ws.send_json({"type": "MATCH_FINISHED", "data": failure})
+                except Exception:
+                    pass
+            self.rooms.pop(room_id, None)
+            self.room_states.pop(room_id, None)
+            return
+        finally:
+            db.close()
+        match_result = {
+            "matchId": match_id, "roomId": room_id, "status": "DRAW" if winner_id is None else "FINISHED",
+            "winnerId": winner_id, "turnsTotal": max(0, int(room_state.get("current_turn", 1)) - 1),
+            "ratingChanges": rating_changes, "rewards": [], "settledAt": settled_at, "reason": reason,
+        }
+        for change in rating_changes:
+            peer = self.presence.get(change["playerId"])
+            if peer:
+                peer["rating"] = change["newRating"]
+                peer["lastSeen"] = int(time.time() * 1000)
+                await self._broadcast_presence({"type": "PRESENCE_UPDATE", "data": peer})
+        for ws in list(room.values()):
+            try:
+                await ws.send_json({"type": "MATCH_FINISHED", "data": match_result})
+            except Exception:
+                pass
+        self.rooms.pop(room_id, None)
+        self.room_states.pop(room_id, None)
+
+    async def submit_duel_action(self, room_id: str, session_id: str, turn_id: int, skill_id: str, target_id: str):
+        state = self.room_states.get(room_id)
+        room = self.rooms.get(room_id, {})
+        if not state or state.get("finished") or session_id not in state.get("players", {}):
+            return False, "match_unavailable"
+        if turn_id != state["current_turn"]:
+            return False, "invalid_turn"
+        players = state["players"]
+        opponent_id = next((sid for sid in players if sid != session_id), None)
+        actor = players[session_id]
+        opponent = players.get(opponent_id)
+        if not opponent or target_id != opponent["pet"]["petId"]:
+            return False, "invalid_target"
+        if not any(skill["id"] == skill_id for skill in actor["pet"]["skills"]):
+            return False, "invalid_skill"
+        actions = state["actions"]
+        if session_id in actions:
+            return False, "duplicate_action"
+        actions[session_id] = {"skillId": skill_id, "targetId": target_id}
+        sender = room.get(session_id)
+        if sender:
+            try:
+                await sender.send_json({"type": "ACTION_ACCEPTED", "data": {"roomId": room_id, "turnId": turn_id}})
+            except Exception:
+                pass
+        if len(actions) < len(players):
+            return True, None
+
+        events = []
+        for attacker_id, target_player_id in ((session_id, opponent_id), (opponent_id, session_id)):
+            attacker = players[attacker_id]
+            target = players[target_player_id]
+            action = actions[attacker_id]
+            skill = next(skill for skill in attacker["pet"]["skills"] if skill["id"] == action["skillId"])
+            seed = f"{room_id}:{turn_id}:{attacker_id}:{action['skillId']}"
+            roll = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+            raw_damage = skill["power"] * (attacker["pet"]["atk"] / 50) * (0.9 + roll * 0.25)
+            damage = max(1, min(100000, round(raw_damage * 100 / (100 + target["pet"]["def"]))))
+            target["hp"] = max(0, target["hp"] - damage)
+            events.append({"actorId": attacker_id, "skillId": action["skillId"], "damageDealt": damage,
+                           "targetHpRemaining": target["hp"], "isCrit": False})
+        is_finished = any(player["hp"] <= 0 for player in players.values())
+        alive = [sid for sid, player in players.items() if player["hp"] > 0]
+        winner_id = alive[0] if is_finished and alive else None
+        state["actions"] = {}
+        state["current_turn"] += 1
+        state["turn_deadline"] = int(time.time() * 1000) + 15000
+        state["combat_log"].extend(events)
+        await self.broadcast_to_room(room_id, {"type": "PVP_TURN_RESOLVED", "data": {
+            "roomId": room_id, "turn": turn_id, "events": events, "isFinished": is_finished,
+            "result": None,
+        }})
+        if is_finished:
+            await self._finish_match(room_id, winner_id)
+        else:
+            asyncio.create_task(self.schedule_turn_timeout(room_id, state["current_turn"]))
+        return True, None
+
+    async def connect(self, websocket: WebSocket, guest_id: str, player_name: str, room_id: str = "lobby"):
+        await websocket.accept()
+        hex_id = uuid.uuid4().hex[:8]
+        socket_id = f"sock_{hex_id}"
+        self.active_connections[socket_id] = websocket
+        self.player_sockets[guest_id] = socket_id
+        self.socket_guest_ids[id(websocket)] = guest_id
+
+        if room_id != "lobby":
+            if room_id not in self.rooms:
+                self.rooms[room_id] = {}
+            self.rooms[room_id][guest_id] = websocket
+
+        await websocket.send_json({
+            "type": "CONNECTION_ESTABLISHED",
+            "data": {
+                "socketId": socket_id,
+                "guestId": guest_id,
+                "roomId": room_id,
+                "onlineCount": len(self.active_connections),
+                "timestamp": int(time.time() * 1000),
+            }
+        })
+        return socket_id
+
+    async def disconnect(self, guest_id: str, websocket: Optional[WebSocket] = None):
+        socket_key = id(websocket) if websocket is not None else None
+        if socket_key is not None:
+            socket_id = next((sid for sid, ws in self.active_connections.items() if ws is websocket), None)
+            if socket_id:
+                self.active_connections.pop(socket_id, None)
+            if self.player_sockets.get(guest_id) == socket_id:
+                self.player_sockets.pop(guest_id, None)
+            self.socket_guest_ids.pop(socket_key, None)
+            session_id = self.socket_sessions.pop(socket_key, None)
+            if session_id and self.session_sockets.get(session_id) is websocket:
+                self.session_sockets.pop(session_id, None)
+                self.presence.pop(session_id, None)
+                await self._broadcast_presence({"type": "PRESENCE_LEFT", "data": {"sessionId": session_id}})
+            self.queue = [p for p in self.queue if p.get("socket") is not websocket]
+        else:
+            socket_id = self.player_sockets.pop(guest_id, None)
+            if socket_id:
+                self.active_connections.pop(socket_id, None)
+            self.queue = [p for p in self.queue if p["player_id"] != guest_id]
+
+        for room_id, room in list(self.rooms.items()):
+            disconnected = [pid for pid, ws in room.items() if (ws is websocket if websocket is not None else pid == guest_id)]
+            for pid in disconnected:
+                del room[pid]
+            if disconnected:
+                await self.broadcast_to_room(room_id, {
+                    "type": "OPPONENT_DISCONNECTED",
+                    "data": {"disconnectedPlayerId": guest_id, "graceSeconds": 30},
+                })
+            if not room:
+                del self.rooms[room_id]
+                self.room_states.pop(room_id, None)
+
+    async def _broadcast_presence(self, envelope: Dict[str, Any], exclude: Optional[WebSocket] = None):
+        message = json.dumps(envelope)
+        for socket in list(self.session_sockets.values()):
+            if socket is exclude:
+                continue
+            try:
+                await socket.send_text(message)
+            except Exception:
+                continue
+
+    async def update_presence(self, websocket: WebSocket, data: Dict[str, Any]):
+        session_id = str(data.get("sessionId") or "")[:80]
+        if not session_id:
+            return
+        guest_id = str(data.get("guestId") or self.socket_guest_ids.get(id(websocket), ""))[:80]
+        previous_session = self.socket_sessions.get(id(websocket))
+        if previous_session and previous_session != session_id:
+            if self.session_sockets.get(previous_session) is websocket:
+                self.session_sockets.pop(previous_session, None)
+                self.presence.pop(previous_session, None)
+        is_new_connection = self.session_sockets.get(session_id) is not websocket
+        now_ms = int(time.time() * 1000)
+        self.presence = {
+            sid: peer for sid, peer in self.presence.items()
+            if now_ms - int(peer.get("lastSeen", 0)) <= 10000
+        }
+        try:
+            rating = int(data.get("rating", 1000))
+        except (TypeError, ValueError):
+            rating = 1000
+        old_peer = self.presence.get(session_id, {})
+        peer = {
+            "sessionId": session_id,
+            "guestId": guest_id,
+            "displayName": str(data.get("displayName") or "Huấn luyện viên")[:40],
+            "rating": max(0, min(100000, rating)),
+            "petName": str(data.get("petName") or "")[:60],
+            "lastSeen": now_ms,
+        }
+        if not is_new_connection:
+            peer["rating"] = int(old_peer.get("rating", 1000))
+        self.socket_sessions[id(websocket)] = session_id
+        self.session_sockets[session_id] = websocket
+        self.presence[session_id] = peer
+        if is_new_connection:
+            await websocket.send_json({
+                "type": "PRESENCE_LIST",
+                "data": {"players": [p for sid, p in self.presence.items() if sid != session_id]},
+            })
+            db = SessionLocal()
+            try:
+                rating = db.query(BattlePvpRating).filter(BattlePvpRating.guest_id == guest_id).first()
+                if not rating:
+                    rating = BattlePvpRating(guest_id=guest_id, rating=1000, wins=0, losses=0, streak=0)
+                    db.add(rating)
+                    db.commit()
+                peer["rating"] = rating.rating
+                await websocket.send_json({"type": "PVP_PROFILE", "data": {
+                    "rating": rating.rating, "wins": rating.wins,
+                    "losses": rating.losses, "streak": rating.streak,
+                }})
+            except Exception:
+                db.rollback()
+                logger.exception("Unable to send PvP profile")
+            finally:
+                db.close()
+        presence_changed = any(old_peer.get(key) != peer[key] for key in ("guestId", "displayName", "rating", "petName"))
+        if presence_changed:
+            await self._broadcast_presence({"type": "PRESENCE_UPDATE", "data": peer}, exclude=websocket)
+
+    async def send_to_session(self, session_id: str, envelope: Dict[str, Any]) -> bool:
+        websocket = self.session_sockets.get(session_id)
+        if websocket is None:
+            return False
+        try:
+            await websocket.send_json(envelope)
+            return True
+        except Exception:
+            return False
+
+    async def add_to_queue(self, player_id: str, nickname: str, rating: int, team: List[Dict[str, Any]], socket: WebSocket, pet: Optional[Dict[str, Any]] = None, guest_id: str = ""):
+        self.queue = [p for p in self.queue if p["player_id"] != player_id]
+        peer = self.presence.get(player_id, {})
+        guest_id = str(peer.get("guestId") or guest_id)[:64]
+        nickname = str(peer.get("displayName") or nickname or f"Tamer_{player_id[:6]}")[:40]
+        chosen_pet = pet or (team[0] if team else None)
+        player_entry = {
+            "player_id": player_id,
+            "guest_id": guest_id,
+            "nickname": nickname or f"Tamer_{player_id[:6]}",
+            "rating": rating or 1000,
+            "team": team,
+            "pet": chosen_pet,
+            "joined_at": time.time(),
+            "socket": socket,
+        }
+
+        if len(self.queue) >= 1:
+            opponent = self.queue.pop(0)
+            if guest_id and opponent.get("guest_id") == guest_id:
+                self.queue.append(opponent)
+                await socket.send_json({"type": "QUEUE_REJECTED", "data": {"reason": "same_player"}})
+                return
+            hex_rm = uuid.uuid4().hex[:8]
+            room_id = f"pvp_3v3_{hex_rm}"
+
+            self.rooms[room_id] = {
+                player_id: socket,
+                opponent["player_id"]: opponent["socket"],
+            }
+            self.room_states[room_id] = self._new_room_state(room_id, {
+                player_id: player_entry, opponent["player_id"]: opponent,
+            })
+            room_state = self.room_states[room_id]
+            if not room_state:
+                self.room_states.pop(room_id, None)
+                self.rooms.pop(room_id, None)
+                rejection = {"type": "QUEUE_REJECTED", "data": {"reason": "invalid_beast_or_persistence"}}
+                await socket.send_json(rejection)
+                await opponent["socket"].send_json(rejection)
+                return
+
+            match_msg_for_p1 = {
+                "type": "MATCH_FOUND",
+                "data": {
+                    "roomId": room_id,
+                    "side": "player",
+                    "opponent": {
+                        "playerId": opponent["player_id"],
+                        "guestId": opponent.get("guest_id", ""),
+                        "nickname": opponent["nickname"],
+                        "rating": room_state["players"][opponent["player_id"]]["rating"],
+                        "team": opponent["team"],
+                        "pet": room_state["players"][opponent["player_id"]]["pet"],
+                    },
+                    "yourTeam": team,
+                    "yourPet": room_state["players"][player_id]["pet"],
+                }
+            }
+            match_msg_for_p2 = {
+                "type": "MATCH_FOUND",
+                "data": {
+                    "roomId": room_id,
+                    "side": "opp",
+                    "opponent": {
+                        "playerId": player_id,
+                        "guestId": guest_id,
+                        "nickname": player_entry["nickname"],
+                        "rating": room_state["players"][player_id]["rating"],
+                        "team": team,
+                        "pet": room_state["players"][player_id]["pet"],
+                    },
+                    "yourTeam": opponent["team"],
+                    "yourPet": room_state["players"][opponent["player_id"]]["pet"],
+                }
+            }
+
+            await socket.send_json(match_msg_for_p1)
+            await opponent["socket"].send_json(match_msg_for_p2)
+            asyncio.create_task(self.schedule_turn_timeout(room_id, 1))
+        else:
+            self.queue.append(player_entry)
+            await socket.send_json({
+                "type": "QUEUE_JOINED",
+                "data": {
+                    "playerId": player_id,
+                    "queuePosition": len(self.queue),
+                    "timestamp": int(time.time() * 1000),
+                }
+            })
+
+    async def remove_from_queue(self, player_id: str, socket: WebSocket):
+        self.queue = [p for p in self.queue if p["player_id"] != player_id]
+        await socket.send_json({"type": "QUEUE_LEFT", "data": {"playerId": player_id}})
+
+    async def broadcast_to_room(self, room_id: str, message: dict, sender_id: Optional[str] = None):
+        if room_id not in self.rooms:
+            return
+        raw = json.dumps(message)
+        for pid, ws in list(self.rooms[room_id].items()):
+            if pid != sender_id:
+                try:
+                    await ws.send_text(raw)
+                except Exception:
+                    pass
+
+
+pet_pvp_manager = BattlePetConnectionManager()
+
+
+@router.websocket("/ws/pvp/{room_id}")
+async def battle_pets_websocket_pvp(
+    websocket: WebSocket,
+    room_id: str = "lobby",
+    guest_id: Optional[str] = None,
+    player_name: Optional[str] = None,
+):
+    hex_guest = uuid.uuid4().hex[:8]
+    gid = guest_id or f"guest_{hex_guest}"
+    pname = player_name or "Tamer Chiến Binh"
+    await pet_pvp_manager.connect(websocket, gid, pname, room_id)
+    try:
+        while True:
+            data = await websocket.receive_json()
+            msg_type = data.get("type")
+            msg_data = data.get("data")
+            if not isinstance(msg_data, dict):
+                msg_data = data
+
+            if msg_type == "PING":
+                await websocket.send_json({"type": "PONG", "timestamp": int(time.time() * 1000)})
+            elif msg_type == "QUEUE_JOIN":
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket)) or str(msg_data.get("sessionId") or gid)[:80]
+                await pet_pvp_manager.add_to_queue(
+                    player_id=session_id,
+                    nickname=msg_data.get("nickname") or data.get("playerId") or pname,
+                    rating=msg_data.get("rating", 1000),
+                    team=msg_data.get("team", []),
+                    socket=websocket,
+                    pet=msg_data.get("pet") or data.get("pet"),
+                    guest_id=gid,
+                )
+            elif msg_type == "QUEUE_LEAVE":
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket), gid)
+                await pet_pvp_manager.remove_from_queue(session_id, websocket)
+            elif msg_type == "PRESENCE_UPDATE":
+                await pet_pvp_manager.update_presence(websocket, msg_data)
+            elif msg_type == "CHALLENGE_CREATE":
+                challenge = msg_data.get("challenge") or data.get("challenge")
+                if isinstance(challenge, dict):
+                    from_session = pet_pvp_manager.socket_sessions.get(id(websocket), "")
+                    to_session = str(challenge.get("toSessionId") or "")[:80]
+                    challenge_id = str(challenge.get("id") or "")[:100]
+                    if from_session and to_session and challenge_id and to_session != from_session:
+                        inviter_peer = pet_pvp_manager.presence.get(from_session, {})
+                        target_peer = pet_pvp_manager.presence.get(to_session, {})
+                        challenge = {
+                            **challenge,
+                            "fromSessionId": from_session,
+                            "fromGuestId": inviter_peer.get("guestId", ""),
+                            "fromName": inviter_peer.get("displayName", "Huấn luyện viên"),
+                            "fromRating": inviter_peer.get("rating", 1000),
+                            "toSessionId": to_session,
+                            "toGuestId": target_peer.get("guestId", ""),
+                            "status": "pending",
+                        }
+                        pet_pvp_manager.challenges[challenge_id] = challenge
+                        delivered = await pet_pvp_manager.send_to_session(
+                            to_session,
+                            {"type": "CHALLENGE_RECEIVED", "data": {"challenge": challenge}},
+                        )
+                        if not delivered:
+                            await websocket.send_json({"type": "CHALLENGE_TARGET_OFFLINE", "data": {"challengeId": challenge_id}})
+            elif msg_type in ("CHALLENGE_DECLINE", "CHALLENGE_CANCEL"):
+                challenge_id = str(msg_data.get("challengeId") or "")[:100]
+                challenge = pet_pvp_manager.challenges.get(challenge_id)
+                actor_session = pet_pvp_manager.socket_sessions.get(id(websocket), "")
+                if challenge and actor_session in (challenge.get("fromSessionId"), challenge.get("toSessionId")):
+                    status_name = "declined" if msg_type == "CHALLENGE_DECLINE" else "cancelled"
+                    challenge["status"] = status_name
+                    recipient = challenge.get("fromSessionId") if actor_session == challenge.get("toSessionId") else challenge.get("toSessionId")
+                    await pet_pvp_manager.send_to_session(
+                        str(recipient),
+                        {"type": "CHALLENGE_DECLINED" if status_name == "declined" else "CHALLENGE_CANCELLED", "data": {"challengeId": challenge_id}},
+                    )
+            elif msg_type == "CHALLENGE_ACCEPT":
+                challenge_id = str(msg_data.get("challengeId") or "")[:100]
+                challenge = pet_pvp_manager.challenges.get(challenge_id)
+                accepter_session = pet_pvp_manager.socket_sessions.get(id(websocket), "")
+                if challenge and challenge.get("status") == "pending" and accepter_session == challenge.get("toSessionId"):
+                    inviter_session = str(challenge.get("fromSessionId") or "")
+                    inviter_socket = pet_pvp_manager.session_sockets.get(inviter_session)
+                    if inviter_socket:
+                        inviter_peer = pet_pvp_manager.presence.get(inviter_session, {})
+                        accepter_peer = pet_pvp_manager.presence.get(accepter_session, {})
+                        inviter_guest_id = str(inviter_peer.get("guestId") or challenge.get("fromGuestId") or "")
+                        accepter_guest_id = str(accepter_peer.get("guestId") or gid or "")
+                        if inviter_guest_id and inviter_guest_id == accepter_guest_id:
+                            challenge["status"] = "declined"
+                            rejection = {"type": "CHALLENGE_REJECTED", "data": {
+                                "challengeId": challenge_id, "reason": "same_player",
+                            }}
+                            await websocket.send_json(rejection)
+                            await inviter_socket.send_json(rejection)
+                            continue
+                        room_id = f"invite_{challenge_id}"
+                        pet_pvp_manager.rooms[room_id] = {inviter_session: inviter_socket, accepter_session: websocket}
+                        challenge["status"] = "accepted"
+                        accepter_pet = msg_data.get("pet") or data.get("pet")
+                        pet_pvp_manager.room_states[room_id] = pet_pvp_manager._new_room_state(room_id, {
+                            inviter_session: {"guest_id": inviter_peer.get("guestId", challenge.get("fromGuestId", "")),
+                                              "nickname": challenge.get("fromName", "Huấn luyện viên"),
+                                              "rating": challenge.get("fromRating", 1000), "pet": challenge.get("pet")},
+                            accepter_session: {"guest_id": accepter_peer.get("guestId", gid),
+                                               "nickname": accepter_peer.get("displayName", pname),
+                                               "rating": msg_data.get("rating", 1000), "pet": accepter_pet},
+                        })
+                        room_state = pet_pvp_manager.room_states[room_id]
+                        if not room_state:
+                            pet_pvp_manager.room_states.pop(room_id, None)
+                            pet_pvp_manager.rooms.pop(room_id, None)
+                            await websocket.send_json({"type": "CHALLENGE_REJECTED", "data": {
+                                "challengeId": challenge_id, "reason": "invalid_beast_or_persistence",
+                            }})
+                            await inviter_socket.send_json({"type": "CHALLENGE_REJECTED", "data": {
+                                "challengeId": challenge_id, "reason": "invalid_beast_or_persistence",
+                            }})
+                            challenge["status"] = "pending"
+                            continue
+                        inviter_match = {
+                            "type": "MATCH_FOUND",
+                            "data": {"roomId": room_id, "ticket": "invite_server", "opponent": {
+                                "playerId": accepter_session,
+                                "guestId": pet_pvp_manager.presence.get(accepter_session, {}).get("guestId", ""),
+                                "rating": room_state["players"][accepter_session]["rating"],
+                                "nickname": pet_pvp_manager.presence.get(accepter_session, {}).get("displayName", "Đối thủ"),
+                                "pet": room_state["players"][accepter_session]["pet"],
+                            }, "yourPet": room_state["players"][inviter_session]["pet"]},
+                        }
+                        accepter_match = {
+                            "type": "MATCH_FOUND",
+                            "data": {"roomId": room_id, "ticket": "invite_server", "opponent": {
+                                "playerId": inviter_session,
+                                "guestId": challenge.get("fromGuestId", ""),
+                                "rating": room_state["players"][inviter_session]["rating"],
+                                "nickname": challenge.get("fromName", "Đối thủ"),
+                                "pet": room_state["players"][inviter_session]["pet"],
+                            }, "yourPet": room_state["players"][accepter_session]["pet"]},
+                        }
+                        await inviter_socket.send_json(inviter_match)
+                        await websocket.send_json(accepter_match)
+                        asyncio.create_task(pet_pvp_manager.schedule_turn_timeout(room_id, 1))
+                    else:
+                        await websocket.send_json({"type": "CHALLENGE_TARGET_OFFLINE", "data": {"challengeId": challenge_id}})
+            elif msg_type == "ACTION_SUBMIT":
+                target_room = msg_data.get("roomId", room_id)
+                sender_session = pet_pvp_manager.socket_sessions.get(id(websocket), gid)
+                room = pet_pvp_manager.rooms.get(target_room, {})
+                if websocket not in room.values():
+                    await websocket.send_json({"type": "ACTION_REJECTED", "data": {"reason": "not_in_room", "roomId": target_room}})
+                    continue
+                try:
+                    turn_id = int(msg_data.get("turnId", 0))
+                except (TypeError, ValueError):
+                    turn_id = 0
+                accepted, reason = await pet_pvp_manager.submit_duel_action(
+                    target_room, sender_session, turn_id,
+                    str(msg_data.get("skillId") or "")[:80],
+                    str(msg_data.get("targetId") or "")[:100],
+                )
+                if not accepted:
+                    await websocket.send_json({"type": "ACTION_REJECTED", "data": {"reason": reason, "roomId": target_room, "turnId": turn_id}})
+            elif msg_type == "SURRENDER":
+                target_room = msg_data.get("roomId", room_id)
+                sender_session = pet_pvp_manager.socket_sessions.get(id(websocket), "")
+                room_state = pet_pvp_manager.room_states.get(target_room, {})
+                players = room_state.get("players", {})
+                if sender_session in players and websocket in pet_pvp_manager.rooms.get(target_room, {}).values():
+                    winner_id = next((sid for sid in players if sid != sender_session), "")
+                    await pet_pvp_manager._finish_match(target_room, winner_id, "surrender")
+    except WebSocketDisconnect:
+        await pet_pvp_manager.disconnect(gid, websocket)
+    except Exception:
+        await pet_pvp_manager.disconnect(gid, websocket)
