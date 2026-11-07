@@ -53,7 +53,7 @@ def test_guest_progress_binds_once_and_downloads_on_another_login(client: TestCl
         json={
             "base_revision": 1,
             "snapshot": {
-                "season": "newbie-2026-11-07",
+                "season": "newbie-2026-11-07-r2",
                 "beasts": [{"instanceId": "beast-1", "speciesId": "gale_falcon", "level": 65, "stars": 5}],
                 "resources": {"gems": 900000, "gold": 900},
             },

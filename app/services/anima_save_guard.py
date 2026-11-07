@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 SPECIES_ID = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
-CURRENT_SEASON = "newbie-2026-11-07"
+CURRENT_SEASON = "newbie-2026-11-07-r2"
 MAX_BEASTS = 120
 MAX_LEVEL = 65
 MAX_STARS = 5
