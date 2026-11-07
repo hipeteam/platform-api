@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+import time
 """Slither Arena online multiplayer leaderboards and career progression routes."""
 
 from datetime import datetime, timezone
@@ -88,28 +89,31 @@ def submit_match_record(
     db: Session = Depends(get_db),
 ):
     """Submits a completed match result to the central database, verifies records, and updates career progression."""
-    receipt = manager.consume_match_receipt(payload.match_receipt, payload.player_id)
-    if not receipt:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Match has no valid server receipt or was already submitted")
-    clean_name = str(receipt["player_name"]).strip()
-    if not clean_name:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Player name cannot be empty")
-    receipt = authority.take_receipt(payload.player_id, clean_name, payload.match_receipt)
-    if receipt is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Biên nhận chết không hợp lệ.")
-    payload = payload.model_copy(update={
-        "score": receipt.score,
-        "kills": receipt.kills,
-        "max_length": receipt.length,
-        "was_top1": receipt.was_top1,
-    })
-
-    score = int(receipt["score"])
-    kills = int(receipt["kills"])
-    max_length = int(receipt["max_length"])
-    skin_id = str(receipt["skin_id"])
-    match_duration_seconds = int(receipt["match_duration_seconds"])
-    was_top1 = bool(receipt["was_top1"])
+    match_receipt = manager.consume_match_receipt(payload.match_receipt, payload.player_id)
+    authority_receipt = None
+    if match_receipt is None:
+        authority_receipt = authority.take_receipt(payload.player_id, payload.player_name, payload.match_receipt)
+        if authority_receipt is None:
+            status_code = status.HTTP_403_FORBIDDEN if payload.match_receipt in authority.receipts else status.HTTP_409_CONFLICT
+            raise HTTPException(status_code=status_code, detail="Match has no valid server receipt or was already submitted")
+        clean_name = authority_receipt.player_name
+        score = authority_receipt.score
+        kills = authority_receipt.kills
+        max_length = authority_receipt.length
+        skin_id = "gold"
+        match_duration_seconds = 0
+        was_top1 = authority_receipt.was_top1
+    else:
+        clean_name = str(match_receipt["player_name"]).strip()
+        if not clean_name:
+            manager.release_match_receipt(payload.match_receipt)
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Player name cannot be empty")
+        score = int(match_receipt["score"])
+        kills = int(match_receipt["kills"])
+        max_length = int(match_receipt["max_length"])
+        skin_id = str(match_receipt["skin_id"])
+        match_duration_seconds = int(match_receipt["match_duration_seconds"])
+        was_top1 = bool(match_receipt["was_top1"])
 
     now = datetime.now(timezone.utc)
 
@@ -197,10 +201,12 @@ def submit_match_record(
         db.commit()
     except Exception:
         db.rollback()
-        manager.release_match_receipt(payload.match_receipt)
+        if match_receipt is not None:
+            manager.release_match_receipt(payload.match_receipt)
         raise
     db.refresh(career)
-    manager.mark_match_receipt_used(payload.match_receipt)
+    if match_receipt is not None:
+        manager.mark_match_receipt_used(payload.match_receipt)
 
     rank_info = calculate_rank(career.highest_score, career.total_kills)
 
