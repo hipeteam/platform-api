@@ -754,12 +754,9 @@ async def slither_websocket_endpoint(
                 for event in events:
                     await manager.emit_death(room_id, event)
             elif msg_type == "SNAKE_DIED":
-                msg_data["id"] = pid
-                await manager.broadcast(
-                    room_id,
-                    {"type": "SNAKE_DIED", "data": msg_data},
-                    sender_id=pid,
-                )
+                event = authority.apply_client_death(pid, msg_data if isinstance(msg_data, dict) else {})
+                if event is not None:
+                    await manager.emit_death(room_id, event)
             elif msg_type == "PING":
                 await websocket.send_json({"type": "PONG"})
     except WebSocketDisconnect:
