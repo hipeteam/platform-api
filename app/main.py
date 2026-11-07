@@ -16,12 +16,13 @@ from app.models import capital_flow_persistence as capital_flow_models  # noqa: 
 from app.models import love_pet as love_pet_models  # noqa: F401
 from app.models import battle_pet as battle_pet_models  # noqa: F401
 from app.models import slither_arena as slither_arena_models  # noqa: F401
-from app.routes import ai_hub, battle_pets, capital_flow, gateway, love_lab, pet_world, versions, slither_arena
+from app.models import anima_account as anima_account_models  # noqa: F401
+from app.routes import ai_hub, anima_accounts, battle_pets, capital_flow, gateway, love_lab, pet_world, versions, slither_arena
 from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import DevAdminTokenVerifier
 
-EXPECTED_ALEMBIC_HEAD = "20261103144000"
+EXPECTED_ALEMBIC_HEAD = "20261106193000"
 
 
 def mask_database_url(database_url: str) -> str:
@@ -134,6 +135,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.include_router(pet_world.router, prefix="/api")
     app.include_router(battle_pets.router, prefix="/api")
     app.include_router(slither_arena.router, prefix="/api")
+    app.include_router(anima_accounts.router, prefix="/api")
 
     @app.get("/api/health")
     def health_check():

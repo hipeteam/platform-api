@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.slither_arena import SlitherPlayerCareer, SlitherScoreRecord
+from app.services.slither_authority import DeathEvent, SlitherAuthority
 from app.schemas.slither_arena import (
     LeaderboardEntry,
     MatchScoreSubmissionRequest,
@@ -87,6 +88,15 @@ def submit_match_record(
     clean_name = payload.player_name.strip()
     if not clean_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Player name cannot be empty")
+    receipt = authority.take_receipt(payload.player_id, clean_name, payload.match_receipt)
+    if receipt is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Biên nhận chết không hợp lệ.")
+    payload = payload.model_copy(update={
+        "score": receipt.score,
+        "kills": receipt.kills,
+        "max_length": receipt.length,
+        "was_top1": receipt.was_top1,
+    })
 
     now = datetime.now(timezone.utc)
 
@@ -268,6 +278,9 @@ def get_player_career(
 # REALTIME MULTIPLAYER WEBSOCKET HUB (DEFAULT-ARENA)
 # =============================================================================
 
+authority = SlitherAuthority()
+
+
 class SlitherConnectionManager:
     """Manages active WebSocket connections across multiplayer rooms."""
 
@@ -295,6 +308,7 @@ class SlitherConnectionManager:
             "skinId": skin_id,
             "room_id": room_id,
         }
+        authority.connect(player_id, player_name, skin_id, room_id)
 
         active_count = len(self.rooms[room_id])
         # Welcome message
@@ -329,6 +343,7 @@ class SlitherConnectionManager:
 
         if player_id in self.player_states:
             del self.player_states[player_id]
+        authority.disconnect(player_id)
 
         active_count = len(self.rooms.get(room_id, {}))
         await self.broadcast(
@@ -358,8 +373,35 @@ class SlitherConnectionManager:
             if pid in self.rooms.get(room_id, {}):
                 del self.rooms[room_id][pid]
 
+    async def emit_death(self, room_id: str, event: DeathEvent):
+        message = event.as_message()
+        receipt = {
+            "type": "MATCH_RECEIPT",
+            "data": {"receipt": event.receipt, "score": event.score, "kills": event.kills},
+        }
+        victim = self.rooms.get(room_id, {}).get(event.victim_id)
+        if victim is not None:
+            try:
+                await victim.send_json(message)
+                await victim.send_json(receipt)
+            except Exception:
+                pass
+        await self.broadcast(room_id, message, sender_id=event.victim_id)
+
 
 manager = SlitherConnectionManager()
+
+
+def _snapshot_accepted(session: Any, payload: dict) -> bool:
+    if session is None or not session.alive or session.x is None or session.y is None:
+        return False
+    try:
+        return (
+            abs(session.x - float(payload.get("x"))) < 0.001
+            and abs(session.y - float(payload.get("y"))) < 0.001
+        )
+    except (TypeError, ValueError):
+        return False
 
 
 @router.get("/online")
@@ -394,19 +436,26 @@ async def slither_websocket_endpoint(
             msg_data = data.get("data", {})
 
             if msg_type == "SYNC_POSITION":
-                msg_data["id"] = pid
-                await manager.broadcast(
-                    room_id,
-                    {"type": "SYNC_POSITION", "data": msg_data},
-                    sender_id=pid,
-                )
+                others = [other_id for other_id in manager.rooms.get(room_id, {}) if other_id != pid]
+                payload = msg_data if isinstance(msg_data, dict) else {}
+                events = authority.apply_snapshot(pid, payload, others)
+                session = authority.sessions.get(pid)
+                accepted = _snapshot_accepted(session, payload)
+                if accepted and session is not None:
+                    payload["id"] = pid
+                    payload["score"] = session.score
+                    payload["kills"] = session.kills
+                    await manager.broadcast(
+                        room_id,
+                        {"type": "SYNC_POSITION", "data": payload},
+                        sender_id=pid,
+                    )
+                for event in events:
+                    await manager.emit_death(room_id, event)
             elif msg_type == "SNAKE_DIED":
-                msg_data["id"] = pid
-                await manager.broadcast(
-                    room_id,
-                    {"type": "SNAKE_DIED", "data": msg_data},
-                    sender_id=pid,
-                )
+                event = authority.apply_client_death(pid, msg_data if isinstance(msg_data, dict) else {})
+                if event is not None:
+                    await manager.emit_death(room_id, event)
             elif msg_type == "PING":
                 await websocket.send_json({"type": "PONG"})
     except WebSocketDisconnect:

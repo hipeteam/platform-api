@@ -1,0 +1,279 @@
+"""Account login and the cloud save for Anima Arena."""
+
+import hashlib
+import hmac
+import os
+import re
+import time
+from collections import deque
+from datetime import datetime
+from typing import Any, Optional
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.models.anima_account import AnimaCloudSave, AnimaPlayer
+from app.services.anima_save_guard import guard_snapshot
+
+router = APIRouter(prefix="/anima/accounts", tags=["Anima Accounts"])
+
+TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30
+MAX_SNAPSHOT_BYTES = 900_000
+USERNAME_PATTERN = re.compile(r"^[a-z0-9_]{3,32}$")
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+RESERVED_USERNAMES = {"demo", "admin", "guest", "root", "system", "support"}
+COMMON_PASSWORDS = {"12345678", "123456789", "password", "password1", "qwerty123", "11111111", "abcd1234", "demo1234"}
+AUTH_ATTEMPTS: dict[str, deque[float]] = {}
+
+
+def limit_auth_attempts(request: Request, action: str, maximum: int) -> None:
+    ip = request.client.host if request.client else "unknown"
+    key = f"{action}:{ip}"
+    now = time.monotonic()
+    history = AUTH_ATTEMPTS.setdefault(key, deque())
+    while history and now - history[0] > 900:
+        history.popleft()
+    if len(history) >= maximum:
+        raise HTTPException(status_code=429, detail="Thử lại sau vài phút.")
+    history.append(now)
+
+
+class AccountBody(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32)
+    email: str = Field(..., min_length=5, max_length=120)
+    display_name: str = Field(..., min_length=2, max_length=48)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def check_registration(self) -> "AccountBody":
+        self.username = self.username.strip().lower()
+        self.email = self.email.strip().lower()
+        self.display_name = re.sub(r"\s+", " ", self.display_name).strip()
+        if not USERNAME_PATTERN.fullmatch(self.username) or self.username in RESERVED_USERNAMES:
+            raise ValueError("Tên đăng nhập không hợp lệ.")
+        if not EMAIL_PATTERN.fullmatch(self.email):
+            raise ValueError("Email không hợp lệ.")
+        if "<" in self.display_name or ">" in self.display_name:
+            raise ValueError("Tên hiển thị không hợp lệ.")
+        lowered = self.password.lower()
+        has_letter = re.search(r"[A-Za-z]", self.password) is not None
+        has_digit = re.search(r"\d", self.password) is not None
+        if not has_letter or not has_digit or lowered in COMMON_PASSWORDS or lowered in {self.username, self.email}:
+            raise ValueError("Mật khẩu cần từ 8 ký tự, có chữ và số, và không được quá dễ đoán.")
+        return self
+
+
+class ProfileBody(BaseModel):
+    email: str = Field(..., min_length=5, max_length=120)
+    display_name: str = Field(..., min_length=2, max_length=48)
+
+    @model_validator(mode="after")
+    def check_profile(self) -> "ProfileBody":
+        self.email = self.email.strip().lower()
+        self.display_name = re.sub(r"\s+", " ", self.display_name).strip()
+        if not EMAIL_PATTERN.fullmatch(self.email):
+            raise ValueError("Email không hợp lệ.")
+        if len(self.display_name) < 2 or "<" in self.display_name or ">" in self.display_name:
+            raise ValueError("Tên hiển thị không hợp lệ.")
+        return self
+
+
+class LoginBody(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class PlayerResponse(BaseModel):
+    id: str
+    username: str
+    email: str
+    display_name: str
+
+
+class AuthResponse(BaseModel):
+    token: str
+    player: PlayerResponse
+
+
+class SaveResponse(BaseModel):
+    revision: int
+    snapshot: Optional[dict[str, Any]] = None
+    updated_at: Optional[str] = None
+
+
+class SaveWriteBody(BaseModel):
+    base_revision: int = Field(..., ge=0)
+    snapshot: dict[str, Any]
+
+
+def _secret() -> bytes:
+    raw = os.environ.get("ANIMA_TOKEN_SECRET") or "dev_anima_token_secret_change_me"
+    return raw.encode("utf-8")
+
+
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+    return f"pbkdf2${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, salt_hex, digest_hex = stored.split("$", 2)
+    except ValueError:
+        return False
+    if scheme != "pbkdf2":
+        return False
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 120_000)
+    return hmac.compare_digest(digest.hex(), digest_hex)
+
+
+def issue_token(player_id: str) -> str:
+    expires = int(time.time()) + TOKEN_TTL_SECONDS
+    body = f"{player_id}.{expires}"
+    signature = hmac.new(_secret(), body.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{body}.{signature}"
+
+
+def player_from_token(token: str, db: Session) -> AnimaPlayer:
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.")
+    player_id, expires_raw, signature = parts
+    body = f"{player_id}.{expires_raw}"
+    expected = hmac.new(_secret(), body.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.")
+    try:
+        expires = int(expires_raw)
+    except ValueError as error:
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.") from error
+    if expires < int(time.time()):
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
+    player = db.query(AnimaPlayer).filter(AnimaPlayer.id == player_id).first()
+    if player is None:
+        raise HTTPException(status_code=401, detail="Tài khoản không còn tồn tại.")
+    return player
+
+
+def require_player(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+) -> AnimaPlayer:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Cần đăng nhập để đồng bộ.")
+    return player_from_token(authorization.split(" ", 1)[1].strip(), db)
+
+
+def to_player(player: AnimaPlayer) -> PlayerResponse:
+    return PlayerResponse(
+        id=player.id,
+        username=player.username,
+        email=player.email,
+        display_name=player.display_name,
+    )
+
+
+@router.post("/register", response_model=AuthResponse, status_code=201)
+def register_account(payload: AccountBody, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+    limit_auth_attempts(request, "register", 5)
+    username = payload.username.strip().lower()
+    email = payload.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=422, detail="Email không hợp lệ.")
+    if db.query(AnimaPlayer).filter(AnimaPlayer.username == username).first():
+        raise HTTPException(status_code=409, detail="Tên đăng nhập đã có trên máy chủ.")
+    if db.query(AnimaPlayer).filter(AnimaPlayer.email == email).first():
+        raise HTTPException(status_code=409, detail="Email đã có trên máy chủ.")
+    player = AnimaPlayer(
+        id=str(uuid4()),
+        username=username,
+        email=email,
+        display_name=payload.display_name.strip()[:48],
+        password_hash=hash_password(payload.password),
+    )
+    db.add(player)
+    db.commit()
+    return AuthResponse(token=issue_token(player.id), player=to_player(player))
+
+
+@router.post("/login", response_model=AuthResponse)
+def login_account(payload: LoginBody, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+    limit_auth_attempts(request, "login", 10)
+    username = payload.username.strip().lower()
+    player = (
+        db.query(AnimaPlayer).filter(AnimaPlayer.username == username).first()
+        or db.query(AnimaPlayer).filter(AnimaPlayer.email == username).first()
+    )
+    if player is None:
+        raise HTTPException(status_code=404, detail="Tài khoản không có trên máy chủ.")
+    if not verify_password(payload.password, player.password_hash):
+        raise HTTPException(status_code=401, detail="Mật khẩu không đúng.")
+    return AuthResponse(token=issue_token(player.id), player=to_player(player))
+
+
+@router.patch("/profile", response_model=PlayerResponse)
+def update_profile(
+    payload: ProfileBody,
+    player: AnimaPlayer = Depends(require_player),
+    db: Session = Depends(get_db),
+) -> PlayerResponse:
+    taken = (
+        db.query(AnimaPlayer)
+        .filter(AnimaPlayer.email == payload.email, AnimaPlayer.id != player.id)
+        .first()
+    )
+    if taken is not None:
+        raise HTTPException(status_code=409, detail="Email đã có trên máy chủ.")
+    player.email = payload.email
+    player.display_name = payload.display_name
+    db.commit()
+    db.refresh(player)
+    return to_player(player)
+
+
+@router.get("/save", response_model=SaveResponse)
+def read_save(player: AnimaPlayer = Depends(require_player), db: Session = Depends(get_db)) -> SaveResponse:
+    row = db.query(AnimaCloudSave).filter(AnimaCloudSave.player_id == player.id).first()
+    if row is None:
+        return SaveResponse(revision=0, snapshot=None, updated_at=None)
+    return SaveResponse(
+        revision=row.revision,
+        snapshot=row.snapshot,
+        updated_at=row.updated_at.isoformat() if row.updated_at else None,
+    )
+
+
+@router.put("/save", response_model=SaveResponse)
+def write_save(
+    payload: SaveWriteBody,
+    player: AnimaPlayer = Depends(require_player),
+    db: Session = Depends(get_db),
+) -> SaveResponse:
+    encoded = str(payload.snapshot)
+    if len(encoded) > MAX_SNAPSHOT_BYTES:
+        raise HTTPException(status_code=413, detail="Bản lưu quá lớn.")
+    row = db.query(AnimaCloudSave).filter(AnimaCloudSave.player_id == player.id).first()
+    try:
+        guard_snapshot(payload.snapshot, row.snapshot if row else None)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    current = row.revision if row else 0
+    if payload.base_revision != current:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Bản trên máy chủ mới hơn.", "revision": current, "snapshot": row.snapshot if row else None},
+        )
+    now = datetime.utcnow()
+    if row is None:
+        row = AnimaCloudSave(player_id=player.id, revision=1, snapshot=payload.snapshot, updated_at=now)
+        db.add(row)
+    else:
+        row.revision = current + 1
+        row.snapshot = payload.snapshot
+        row.updated_at = now
+    db.commit()
+    return SaveResponse(revision=row.revision, snapshot=row.snapshot, updated_at=row.updated_at.isoformat())

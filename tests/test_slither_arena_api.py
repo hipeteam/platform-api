@@ -5,9 +5,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config.settings import Settings
 from app.database.session import Base, get_db
 from app.main import create_app
-from app.config.settings import Settings
+from app.routes.slither_arena import authority
 
 
 def get_test_client():
@@ -39,6 +40,19 @@ def get_test_client():
     return TestClient(app)
 
 
+def with_receipt(payload: dict, player_id: str | None = None) -> dict:
+    pid = player_id or f"pid-{payload['player_name']}"
+    token = authority.issue_receipt(
+        pid,
+        payload["player_name"],
+        payload.get("score", 0),
+        payload.get("kills", 0),
+        payload.get("max_length", 16),
+        bool(payload.get("was_top1", False)),
+    )
+    return {**payload, "player_id": pid, "match_receipt": token}
+
+
 def test_submit_first_match_record_and_achievement_unlock():
     client = get_test_client()
 
@@ -52,7 +66,7 @@ def test_submit_first_match_record_and_achievement_unlock():
         "was_top1": False,
     }
 
-    res = client.post("/api/slither/record", json=payload)
+    res = client.post("/api/slither/record", json=with_receipt(payload))
     assert res.status_code == 201
     data = res.json()
 
@@ -71,20 +85,20 @@ def test_submit_subsequent_match_updates_career():
     # Match 1
     client.post(
         "/api/slither/record",
-        json={"player_name": "Rồng Lửa Vô Cực", "score": 400, "kills": 0, "max_length": 18, "skin_id": "fire"},
+        json=with_receipt({"player_name": "Rồng Lửa Vô Cực", "score": 400, "kills": 0, "max_length": 18, "skin_id": "fire"}),
     )
 
     # Match 2 with higher score and 3 kills (slayer achievement)
     res2 = client.post(
         "/api/slither/record",
-        json={
+        json=with_receipt({
             "player_name": "Rồng Lửa Vô Cực",
             "score": 2200,
             "kills": 4,
             "max_length": 38,
             "skin_id": "water",
             "was_top1": True,
-        },
+        }),
     )
     assert res2.status_code == 201
     data2 = res2.json()
@@ -103,9 +117,9 @@ def test_team_leaderboard_sorting():
     client = get_test_client()
 
     # Submit for 3 teammates
-    client.post("/api/slither/record", json={"player_name": "Teammate A", "score": 300, "kills": 1})
-    client.post("/api/slither/record", json={"player_name": "Teammate B", "score": 2500, "kills": 5})
-    client.post("/api/slither/record", json={"player_name": "Teammate C", "score": 1200, "kills": 2})
+    client.post("/api/slither/record", json=with_receipt({"player_name": "Teammate A", "score": 300, "kills": 1}))
+    client.post("/api/slither/record", json=with_receipt({"player_name": "Teammate B", "score": 2500, "kills": 5}))
+    client.post("/api/slither/record", json=with_receipt({"player_name": "Teammate C", "score": 1200, "kills": 2}))
 
     res = client.get("/api/slither/leaderboard?limit=10")
     assert res.status_code == 200
@@ -134,7 +148,7 @@ def test_team_leaderboard_sorting():
 def test_get_player_career():
     client = get_test_client()
 
-    client.post("/api/slither/record", json={"player_name": "ProGamer", "score": 1500, "kills": 3})
+    client.post("/api/slither/record", json=with_receipt({"player_name": "ProGamer", "score": 1500, "kills": 3}))
 
     res = client.get("/api/slither/career/ProGamer")
     assert res.status_code == 200
@@ -157,8 +171,30 @@ def test_validation_errors():
     assert res.status_code in (400, 422)
 
     # Negative score
-    res_neg = client.post("/api/slither/record", json={"player_name": "Player", "score": -50})
+    res_neg = client.post("/api/slither/record", json={"player_name": "Player", "score": -50, "player_id": "p", "match_receipt": "x" * 16})
     assert res_neg.status_code == 422
+
+    missing = client.post("/api/slither/record", json={"player_name": "Player", "score": 10, "kills": 0})
+    assert missing.status_code == 422
+
+
+def test_record_stores_receipt_score_once():
+    client = get_test_client()
+    token = authority.issue_receipt("owner", "Player", 80, 1)
+    body = {
+        "player_name": "Player",
+        "player_id": "owner",
+        "match_receipt": token,
+        "score": 9000,
+        "kills": 40,
+    }
+    saved = client.post("/api/slither/record", json=body)
+    assert saved.status_code == 201
+    assert saved.json()["highest_score"] == 80
+    career = client.get("/api/slither/career/Player")
+    assert career.json()["highest_kills"] == 1
+    reused = client.post("/api/slither/record", json=body)
+    assert reused.status_code == 403
 
 
 def test_slither_websocket_multiplayer_broadcast():
@@ -211,3 +247,66 @@ def test_slither_websocket_multiplayer_broadcast():
             ws2.send_json({"type": "PING"})
             pong = ws2.receive_json()
             assert pong["type"] == "PONG"
+            assert sync_event["data"]["kills"] == 0
+
+
+def test_server_rejects_fake_death_and_confirms_wall():
+    client = get_test_client()
+    with client.websocket_connect("/api/slither/ws/arena-wall?player_id=wall-player&player_name=WallSnake") as ws:
+        ws.receive_json()
+        authority.sessions["wall-player"].shield_until = 0
+        ws.send_json({"type": "SNAKE_DIED", "data": {"reason": "wall", "x": 1500, "y": 1500}})
+        ws.send_json({"type": "PING"})
+        assert ws.receive_json()["type"] == "PONG"
+
+        ws.send_json({"type": "SNAKE_DIED", "data": {"reason": "wall", "x": 6, "y": 1400}})
+        death = ws.receive_json()
+        receipt = ws.receive_json()
+        assert death["type"] == "SNAKE_DIED"
+        assert death["data"]["serverVerified"] is True
+        assert death["data"]["reason"] == "wall"
+        assert receipt["type"] == "MATCH_RECEIPT"
+
+        saved = client.post("/api/slither/record", json={
+            "player_id": "wall-player",
+            "player_name": "WallSnake",
+            "match_receipt": receipt["data"]["receipt"],
+            "score": 50000,
+            "kills": 20,
+        })
+        assert saved.status_code == 201
+        assert saved.json()["highest_score"] == receipt["data"]["score"]
+        assert saved.json()["highest_score"] < 50000
+
+
+def test_server_confirms_head_hitting_another_player_body():
+    client = get_test_client()
+    with client.websocket_connect("/api/slither/ws/arena-hit?player_id=hunter&player_name=Hunter") as hunter:
+        hunter.receive_json()
+        with client.websocket_connect("/api/slither/ws/arena-hit?player_id=prey&player_name=Prey") as prey:
+            prey.receive_json()
+            joined = hunter.receive_json()
+            assert joined["type"] == "MEMBER_JOINED"
+            authority.sessions["hunter"].shield_until = 0
+            authority.sessions["prey"].shield_until = 0
+
+            segments = [{"x": 900, "y": 900 + index * 11} for index in range(8)]
+            hunter.send_json({
+                "type": "SYNC_POSITION",
+                "data": {"x": 900, "y": 900, "score": 160, "segments": segments},
+            })
+            assert prey.receive_json()["type"] == "SYNC_POSITION"
+
+            prey.send_json({
+                "type": "SYNC_POSITION",
+                "data": {"x": 900, "y": 900 + 44, "score": 160, "segments": [{"x": 900, "y": 944}]},
+            })
+            death = prey.receive_json()
+            receipt = prey.receive_json()
+            peer = hunter.receive_json()
+            assert death["data"]["serverVerified"] is True
+            assert death["data"]["id"] == "prey"
+            assert death["data"]["killerId"] == "hunter"
+            assert receipt["type"] == "MATCH_RECEIPT"
+            assert peer["data"]["id"] == "prey"
+            assert authority.sessions["hunter"].kills == 1
