@@ -1,3 +1,6 @@
+import asyncio
+import json
+import math
 """Slither Arena online multiplayer leaderboards and career progression routes."""
 
 from datetime import datetime, timezone
@@ -85,7 +88,10 @@ def submit_match_record(
     db: Session = Depends(get_db),
 ):
     """Submits a completed match result to the central database, verifies records, and updates career progression."""
-    clean_name = payload.player_name.strip()
+    receipt = manager.consume_match_receipt(payload.match_receipt, payload.player_id)
+    if not receipt:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Match has no valid server receipt or was already submitted")
+    clean_name = str(receipt["player_name"]).strip()
     if not clean_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Player name cannot be empty")
     receipt = authority.take_receipt(payload.player_id, clean_name, payload.match_receipt)
@@ -98,18 +104,25 @@ def submit_match_record(
         "was_top1": receipt.was_top1,
     })
 
+    score = int(receipt["score"])
+    kills = int(receipt["kills"])
+    max_length = int(receipt["max_length"])
+    skin_id = str(receipt["skin_id"])
+    match_duration_seconds = int(receipt["match_duration_seconds"])
+    was_top1 = bool(receipt["was_top1"])
+
     now = datetime.now(timezone.utc)
 
     # 1. Audit match record
     match_record = SlitherScoreRecord(
         id=str(uuid4()),
         player_name=clean_name,
-        score=payload.score,
-        kills=payload.kills,
-        max_length=payload.max_length,
-        skin_id=payload.skin_id,
-        match_duration_seconds=payload.match_duration_seconds,
-        was_top1=payload.was_top1,
+        score=score,
+        kills=kills,
+        max_length=max_length,
+        skin_id=skin_id,
+        match_duration_seconds=match_duration_seconds,
+        was_top1=was_top1,
         created_at=now,
     )
     db.add(match_record)
@@ -121,38 +134,37 @@ def submit_match_record(
 
     if not career:
         is_new_record = True
-        used_skins = [payload.skin_id]
         achievements = {}
 
         career = SlitherPlayerCareer(
             player_name=clean_name,
-            highest_score=payload.score,
-            highest_kills=payload.kills,
-            max_length=payload.max_length,
+            highest_score=score,
+            highest_kills=kills,
+            max_length=max_length,
             total_matches=1,
-            total_kills=payload.kills,
-            total_score=payload.score,
-            used_skins=used_skins,
+            total_kills=kills,
+            total_score=score,
+            used_skins=[skin_id],
             achievements=achievements,
             last_played_at=now,
             created_at=now,
         )
         db.add(career)
     else:
-        is_new_record = payload.score > career.highest_score
+        is_new_record = score > career.highest_score
         career.total_matches += 1
-        career.total_kills += payload.kills
-        career.total_score += payload.score
+        career.total_kills += kills
+        career.total_score += score
         career.last_played_at = now
-        if payload.score > career.highest_score:
-            career.highest_score = payload.score
-        if payload.kills > career.highest_kills:
-            career.highest_kills = payload.kills
-        if payload.max_length > career.max_length:
-            career.max_length = payload.max_length
+        if score > career.highest_score:
+            career.highest_score = score
+        if kills > career.highest_kills:
+            career.highest_kills = kills
+        if max_length > career.max_length:
+            career.max_length = max_length
 
         used_set = set(career.used_skins or [])
-        used_set.add(payload.skin_id)
+        used_set.add(skin_id)
         career.used_skins = list(used_set)
 
     # Server-Authoritative Achievement Checks
@@ -163,17 +175,17 @@ def submit_match_record(
             current_achievements[badge_id] = True
             new_achievements.append(badge_title)
 
-    if payload.kills >= 1:
+    if kills >= 1:
         unlock_badge("first_kill", "Phát Súng Đầu Tiên")
-    if payload.kills >= 3:
+    if kills >= 3:
         unlock_badge("slayer", "Chiến Thần Đồ Tể")
-    if payload.max_length >= 35:
+    if max_length >= 35:
         unlock_badge("giant_snake", "Người Khổng Lồ")
-    if payload.score >= 2000:
+    if score >= 2000:
         unlock_badge("score_2000", "Cột Mốc 2,000 Điểm")
-    if payload.was_top1:
+    if was_top1:
         unlock_badge("arena_king", "Vua Đấu Trường")
-    if payload.score >= 500:
+    if score >= 500:
         unlock_badge("speed_boost", "Bão Táp Bứt Tốc")
     if career.total_matches >= 5:
         unlock_badge("veteran", "Chiến Binh Bền Bỉ")
@@ -181,8 +193,14 @@ def submit_match_record(
         unlock_badge("fashionista", "Bộ Sưu Tập Đỉnh Cao")
 
     career.achievements = current_achievements
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        manager.release_match_receipt(payload.match_receipt)
+        raise
     db.refresh(career)
+    manager.mark_match_receipt_used(payload.match_receipt)
 
     rank_info = calculate_rank(career.highest_score, career.total_kills)
 
@@ -284,11 +302,19 @@ authority = SlitherAuthority()
 class SlitherConnectionManager:
     """Manages active WebSocket connections across multiplayer rooms."""
 
+    MAX_PLAYERS_PER_ROOM = 16
+    WORLD_SIZE = 3000
+    MAX_SYNC_SEGMENTS = 48
+    MATCH_RECEIPT_TTL_SECONDS = 900
+
     def __init__(self):
         # room_id -> {player_id: WebSocket}
         self.rooms: Dict[str, Dict[str, WebSocket]] = {}
         # player_id -> metadata
         self.player_states: Dict[str, Dict[str, Any]] = {}
+        self.completed_matches: Dict[str, Dict[str, Any]] = {}
+        self.used_match_receipts: set[str] = set()
+        self.reserved_match_receipts: set[str] = set()
 
     async def connect(
         self,
@@ -297,7 +323,10 @@ class SlitherConnectionManager:
         player_id: str,
         player_name: str,
         skin_id: str,
-    ):
+    ) -> bool:
+        if len(self.rooms.get(room_id, {})) >= self.MAX_PLAYERS_PER_ROOM:
+            await websocket.close(code=1013, reason="Phòng đã đủ người chơi")
+            return False
         await websocket.accept()
         if room_id not in self.rooms:
             self.rooms[room_id] = {}
@@ -307,6 +336,16 @@ class SlitherConnectionManager:
             "name": player_name,
             "skinId": skin_id,
             "room_id": room_id,
+            "x": None,
+            "y": None,
+            "angle": 0.0,
+            "score": 0,
+            "kills": 0,
+            "max_length": 16,
+            "segments": [],
+            "isDead": False,
+            "last_update": None,
+            "match_started_at": time.time(),
         }
         authority.connect(player_id, player_name, skin_id, room_id)
 
@@ -334,6 +373,7 @@ class SlitherConnectionManager:
             },
             sender_id=player_id,
         )
+        return True
 
     async def disconnect(self, room_id: str, player_id: str):
         if room_id in self.rooms and player_id in self.rooms[room_id]:
@@ -360,18 +400,273 @@ class SlitherConnectionManager:
     async def broadcast(self, room_id: str, message: dict, sender_id: Optional[str] = None):
         if room_id not in self.rooms:
             return
-        dead_connections = []
-        for pid, ws in list(self.rooms[room_id].items()):
-            if pid == sender_id:
-                continue
-            try:
-                await ws.send_json(message)
-            except Exception:
-                dead_connections.append(pid)
 
-        for pid in dead_connections:
-            if pid in self.rooms.get(room_id, {}):
-                del self.rooms[room_id][pid]
+        room = self.rooms[room_id]
+        targets = [(pid, ws) for pid, ws in list(room.items()) if pid != sender_id]
+        if not targets:
+            return
+
+        # Serialize once to eliminate redundant json.dumps overhead for every connected peer
+        raw_json = json.dumps(message)
+
+        async def _safe_send(pid: str, ws: WebSocket):
+            try:
+                await ws.send_text(raw_json)
+                return None
+            except Exception:
+                return pid
+
+        # Concurrent non-blocking broadcast eliminates head-of-line blocking from high-ping players
+        results = await asyncio.gather(*[_safe_send(pid, ws) for pid, ws in targets], return_exceptions=True)
+
+        for res in results:
+            if isinstance(res, str) and res in room:
+                del room[res]
+
+    @staticmethod
+    def _head_hits_body(x: float, y: float, prev_x: float, prev_y: float, segments: List[Dict[str, float]]) -> bool:
+        radius_sq = 25.0 * 25.0
+        for index, point in enumerate(segments[1:], start=1):
+            ax, ay = float(point["x"]), float(point["y"])
+            if index + 1 < len(segments):
+                bx = float(segments[index + 1]["x"])
+                by = float(segments[index + 1]["y"])
+            else:
+                bx, by = ax, ay
+            abx, aby = bx - ax, by - ay
+            denom = abx * abx + aby * aby
+            t = 0.0 if denom == 0 else max(0.0, min(1.0, ((x - ax) * abx + (y - ay) * aby) / denom))
+            cx, cy = ax + t * abx, ay + t * aby
+            if (x - cx) ** 2 + (y - cy) ** 2 <= radius_sq:
+                return True
+            # Sweep the head path between position packets to reduce tunneling.
+            sweep_dx, sweep_dy = x - prev_x, y - prev_y
+            sweep_len_sq = sweep_dx * sweep_dx + sweep_dy * sweep_dy
+            if sweep_len_sq:
+                st = max(0.0, min(1.0, ((cx - prev_x) * sweep_dx + (cy - prev_y) * sweep_dy) / sweep_len_sq))
+                sx, sy = prev_x + st * sweep_dx, prev_y + st * sweep_dy
+                if (cx - sx) ** 2 + (cy - sy) ** 2 <= radius_sq:
+                    return True
+        return False
+
+    def issue_match_receipt(self, room_id: str, player_id: str) -> Optional[str]:
+        state = self.player_states.get(player_id)
+        if not state:
+            return None
+        now = time.time()
+        for token, item in list(self.completed_matches.items()):
+            if now - item["issued_at"] > self.MATCH_RECEIPT_TTL_SECONDS:
+                self.completed_matches.pop(token, None)
+                self.used_match_receipts.discard(token)
+                self.reserved_match_receipts.discard(token)
+        room = self.rooms.get(room_id, {})
+        is_top1 = all(
+            peer_id == player_id or peer.get("isDead") or state["score"] >= peer.get("score", 0)
+            for peer_id, peer in self.player_states.items()
+            if peer.get("room_id") == room_id
+        )
+        receipt = uuid4().hex
+        self.completed_matches[receipt] = {
+            "player_id": player_id,
+            "player_name": state["name"],
+            "score": max(0, min(500000, int(state["score"]))),
+            "kills": max(0, min(500, int(state["kills"]))),
+            "max_length": max(5, min(5000, int(state["max_length"]))),
+            "skin_id": str(state["skinId"])[:50],
+            "match_duration_seconds": max(0, min(86400, int(now - state["match_started_at"]))),
+            "was_top1": bool(is_top1),
+            "issued_at": now,
+        }
+        return receipt
+
+    def consume_match_receipt(self, receipt: str, player_id: str) -> Optional[Dict[str, Any]]:
+        stored = self.completed_matches.get(receipt)
+        if not stored or receipt in self.used_match_receipts or receipt in self.reserved_match_receipts:
+            return None
+        if stored["player_id"] != player_id or time.time() - stored["issued_at"] > self.MATCH_RECEIPT_TTL_SECONDS:
+            return None
+        self.reserved_match_receipts.add(receipt)
+        return stored
+
+    def mark_match_receipt_used(self, receipt: str) -> None:
+        self.used_match_receipts.add(receipt)
+        self.reserved_match_receipts.discard(receipt)
+        self.completed_matches.pop(receipt, None)
+
+    def release_match_receipt(self, receipt: str) -> None:
+        self.reserved_match_receipts.discard(receipt)
+
+    async def handle_position(self, room_id: str, player_id: str, data: Dict[str, Any]):
+        state = self.player_states.get(player_id)
+        if not state:
+            return
+        try:
+            x, y = float(data.get("x")), float(data.get("y"))
+            angle, speed = float(data.get("angle", 0)), float(data.get("speed", 0))
+        except (TypeError, ValueError):
+            return
+        if not all(math.isfinite(value) for value in (x, y, angle, speed)):
+            return
+        x, y = max(0.0, min(self.WORLD_SIZE, x)), max(0.0, min(self.WORLD_SIZE, y))
+        try:
+            raw_segments = data.get("segments") or []
+            segments = [
+                {"x": max(0.0, min(self.WORLD_SIZE, float(point["x"]))), "y": max(0.0, min(self.WORLD_SIZE, float(point["y"])))}
+                for point in raw_segments[: self.MAX_SYNC_SEGMENTS]
+                if isinstance(point, dict) and math.isfinite(float(point.get("x"))) and math.isfinite(float(point.get("y")))
+            ]
+        except (TypeError, ValueError, KeyError):
+            segments = []
+        if state.get("isDead") and not data.get("respawn"):
+            return
+        if data.get("respawn") and state.get("last_update") is not None and not state.get("isDead"):
+            return
+
+        now = asyncio.get_running_loop().time()
+        previous_x = state.get("x") if state.get("x") is not None else x
+        previous_y = state.get("y") if state.get("y") is not None else y
+        previous_update = state.get("last_update")
+        if previous_update is not None and not state.get("isDead"):
+            elapsed = max(0.0, min(1.0, now - previous_update))
+            max_distance = max(45.0, speed * elapsed * 60 * 1.25 + 15.0)
+            if math.hypot(x - previous_x, y - previous_y) > max_distance:
+                return
+        if data.get("respawn"):
+            previous_x, previous_y = x, y
+            state["score"] = 0
+            state["kills"] = 0
+            state["max_length"] = 16
+            state["match_started_at"] = time.time()
+        try:
+            reported_score = max(0, min(500000, int(data.get("score", 0) or 0)))
+        except (TypeError, ValueError, OverflowError):
+            reported_score = state["score"]
+        elapsed = max(0.0, min(1.0, now - previous_update)) if previous_update is not None else 0.12
+        max_score_delta = max(24, int(elapsed * 240))
+        score = min(reported_score, 200) if data.get("respawn") else min(
+            max(state["score"], reported_score), state["score"] + max_score_delta
+        )
+        kills = state["kills"]
+        peak_length = max(state["max_length"], min(self.MAX_SYNC_SEGMENTS, len(segments)))
+        state.update({
+            "x": x, "y": y, "angle": ((angle + math.pi) % (2 * math.pi)) - math.pi, "speed": max(0.0, min(8.5, speed)),
+            "isBoosting": bool(data.get("isBoosting")),
+            "score": max(0, min(500000, score)),
+            "kills": max(0, min(500, kills)),
+            "max_length": max(5, min(5000, peak_length)),
+            "segments": segments,
+            "isDead": False,
+            "last_update": now,
+        })
+
+        victim_id = None
+        killer_id = None
+        if x <= 14 or x >= self.WORLD_SIZE - 14 or y <= 14 or y >= self.WORLD_SIZE - 14:
+            victim_id = player_id
+            killer_id = "barrier_wall"
+        elif self._head_hits_body(x, y, previous_x, previous_y, state.get("segments") or []):
+            victim_id, killer_id = player_id, "gameplay"
+        else:
+            for opponent_id, opponent in list(self.player_states.items()):
+                if opponent_id == player_id or opponent.get("room_id") != room_id or opponent.get("isDead"):
+                    continue
+                ox, oy = opponent.get("x"), opponent.get("y")
+                body = opponent.get("segments") or []
+                if ox is None or oy is None or not body:
+                    continue
+                if (x - ox) ** 2 + (y - oy) ** 2 <= 28 ** 2:
+                    if state["score"] < opponent.get("score", 0) * 0.85:
+                        victim_id, killer_id = player_id, opponent_id
+                    elif opponent.get("score", 0) < state["score"] * 0.85:
+                        victim_id, killer_id = opponent_id, player_id
+                    else:
+                        victim_id, killer_id = player_id, opponent_id
+                    break
+                if self._head_hits_body(x, y, previous_x, previous_y, body):
+                    victim_id, killer_id = player_id, opponent_id
+                    break
+
+        if victim_id:
+            victim = self.player_states.get(victim_id)
+            if victim:
+                victim["isDead"] = True
+                if killer_id in self.player_states:
+                    killer = self.player_states[killer_id]
+                    if killer.get("room_id") == room_id and not killer.get("isDead"):
+                        killer["kills"] = min(500, int(killer.get("kills", 0)) + 1)
+                        killer["score"] = min(500000, int(killer.get("score", 0)) + 250)
+                receipt = self.issue_match_receipt(room_id, victim_id)
+                victim_socket = self.rooms.get(room_id, {}).get(victim_id)
+                if receipt and victim_socket:
+                    try:
+                        await victim_socket.send_json({"type": "MATCH_RECEIPT", "data": {"receipt": receipt}})
+                    except Exception:
+                        pass
+                await self.broadcast(room_id, {
+                    "type": "SNAKE_DIED",
+                    "data": {
+                        "id": victim_id,
+                        "killerId": killer_id,
+                        "killerName": "Rào Chắn Năng Lượng ⚡" if killer_id == "barrier_wall" else self.player_states.get(killer_id, {}).get("name", "Đối thủ"),
+                        "victimName": victim.get("name", "Chiến Xà"),
+                        "skinId": victim.get("skinId", "gold"),
+                        "segments": victim.get("segments", []),
+                        "serverVerified": True,
+                    },
+                })
+            return
+
+        safe_data = {
+            "id": player_id,
+            "name": state["name"],
+            "skinId": state["skinId"],
+            "x": round(x, 1), "y": round(y, 1), "angle": round(angle, 3),
+            "speed": round(state["speed"], 1), "isBoosting": state["isBoosting"],
+            "score": state["score"], "kills": state["kills"], "segments": segments,
+            "eatenFoods": data.get("eatenFoods", [])[:100] if isinstance(data.get("eatenFoods"), list) else [],
+        }
+        await self.broadcast(room_id, {"type": "SYNC_POSITION", "data": safe_data}, sender_id=player_id)
+
+    async def handle_death_request(self, room_id: str, player_id: str, data: Dict[str, Any]):
+        state = self.player_states.get(player_id)
+        if not state or state.get("isDead"):
+            return
+        x, y = state.get("x"), state.get("y")
+        if data.get("reason") == "wall":
+            try:
+                x, y = float(data.get("x")), float(data.get("y"))
+            except (TypeError, ValueError):
+                return
+            if not all(math.isfinite(value) for value in (x, y)) or not (x <= 14 or x >= self.WORLD_SIZE - 14 or y <= 14 or y >= self.WORLD_SIZE - 14):
+                return
+            state["x"], state["y"] = x, y
+            killer_id, killer_name = "barrier_wall", "Rào Chắn Năng Lượng ⚡"
+        elif data.get("reason") == "self_collision":
+            try:
+                requested_x, requested_y = float(data.get("x")), float(data.get("y"))
+            except (TypeError, ValueError):
+                return
+            previous_x = float(state.get("x") or requested_x)
+            previous_y = float(state.get("y") or requested_y)
+            if not all(math.isfinite(value) for value in (requested_x, requested_y)) or not self._head_hits_body(
+                requested_x, requested_y, previous_x, previous_y, state.get("segments") or []
+            ):
+                return
+            killer_id = "gameplay"
+            killer_name = "Va thân đối thủ"
+        else:
+            return
+        state["isDead"] = True
+        receipt = self.issue_match_receipt(room_id, player_id)
+        if receipt:
+            try:
+                await self.rooms.get(room_id, {}).get(player_id).send_json({"type": "MATCH_RECEIPT", "data": {"receipt": receipt}})
+            except Exception:
+                pass
+        await self.broadcast(room_id, {
+            "type": "SNAKE_DIED",
+            "data": {"id": player_id, "killerId": killer_id, "killerName": killer_name, "victimName": state["name"], "skinId": state["skinId"], "segments": state.get("segments", []), "serverVerified": True},
+        })
 
     async def emit_death(self, room_id: str, event: DeathEvent):
         message = event.as_message()
@@ -428,12 +723,18 @@ async def slither_websocket_endpoint(
     pname = (player_name or "Chiến Xà").strip()
     pskin = skin_id or "gold"
 
-    await manager.connect(websocket, room_id, pid, pname, pskin)
+    connected = await manager.connect(websocket, room_id, pid, pname, pskin)
+    if not connected:
+        return
     try:
         while True:
             data = await websocket.receive_json()
             msg_type = data.get("type")
             msg_data = data.get("data", {})
+            if not isinstance(msg_data, dict):
+                msg_data = {}
+            if manager.rooms.get(room_id, {}).get(pid) is not websocket:
+                continue
 
             if msg_type == "SYNC_POSITION":
                 others = [other_id for other_id in manager.rooms.get(room_id, {}) if other_id != pid]
@@ -453,9 +754,12 @@ async def slither_websocket_endpoint(
                 for event in events:
                     await manager.emit_death(room_id, event)
             elif msg_type == "SNAKE_DIED":
-                event = authority.apply_client_death(pid, msg_data if isinstance(msg_data, dict) else {})
-                if event is not None:
-                    await manager.emit_death(room_id, event)
+                msg_data["id"] = pid
+                await manager.broadcast(
+                    room_id,
+                    {"type": "SNAKE_DIED", "data": msg_data},
+                    sender_id=pid,
+                )
             elif msg_type == "PING":
                 await websocket.send_json({"type": "PONG"})
     except WebSocketDisconnect:

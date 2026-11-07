@@ -108,6 +108,32 @@ class BattleRecord(Base):
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
+class BattlePvpRating(Base):
+    __tablename__ = "battle_pvp_ratings"
+
+    guest_id = Column(String(64), primary_key=True)
+    rating = Column(Integer, nullable=False, default=1000)
+    wins = Column(Integer, nullable=False, default=0)
+    losses = Column(Integer, nullable=False, default=0)
+    streak = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class BattlePvpMatch(Base):
+    __tablename__ = "battle_pvp_matches"
+
+    id = Column(String(50), primary_key=True)
+    room_id = Column(String(100), nullable=False, index=True)
+    player_a_guest_id = Column(String(64), nullable=False, index=True)
+    player_b_guest_id = Column(String(64), nullable=False, index=True)
+    winner_guest_id = Column(String(64), nullable=True, index=True)
+    status = Column(String(20), nullable=False, default="FINISHED")
+    turns_total = Column(Integer, nullable=False, default=0)
+    rating_changes = Column(JSON, nullable=False, default=list)
+    combat_log = Column(JSON, nullable=False, default=list)
+    settled_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
 class SocialPlayerProfile(Base):
     __tablename__ = "social_player_profiles"
 

@@ -1,0 +1,4421 @@
+[
+  {
+    "id": "rabbit_moon",
+    "name": "Ngọc Thố",
+    "element": "nature",
+    "role": "support",
+    "baseStats": {
+      "hp": 410,
+      "atk": 45,
+      "def": 42,
+      "spd": 85,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "carrot_kick",
+        "name": "Đạp Cỏ Nhanh",
+        "element": "nature",
+        "power": 38,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "heal_herbs",
+        "name": "Thảo Dược Trị Liệu",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "healPercent": 25
+      },
+      {
+        "id": "moon_blessing",
+        "name": "Ánh Trăng Chúc Phúc",
+        "element": "light",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.25
+      }
+    ]
+  },
+  {
+    "id": "rabbit_battle",
+    "name": "Chiến Thố Hộ Vệ",
+    "element": "nature",
+    "role": "support",
+    "baseStats": {
+      "hp": 650,
+      "atk": 68,
+      "def": 64,
+      "spd": 105,
+      "critRate": 0.16,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "rapid_punch",
+        "name": "Ngọc Thố Liên Hoàn Cước",
+        "element": "nature",
+        "power": 55,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "moon_barrier",
+        "name": "Khiên Trăng Hộ Thể",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2
+      },
+      {
+        "id": "starlight_heal",
+        "name": "Tinh Tú Trùng Sinh",
+        "element": "nature",
+        "power": 120,
+        "energyCost": 3,
+        "category": "special",
+        "healPercent": 15
+      }
+    ]
+  },
+  {
+    "id": "rabbit_celestial",
+    "name": "Nguyệt Cung Tiên Thố",
+    "element": "light",
+    "role": "support",
+    "baseStats": {
+      "hp": 940,
+      "atk": 92,
+      "def": 95,
+      "spd": 125,
+      "critRate": 0.2,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "celestial_staff",
+        "name": "Ngọc Trượng Hào Quang",
+        "element": "light",
+        "power": 65,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "moonlight_sanctuary",
+        "name": "Thánh Vực Ánh Trăng",
+        "element": "light",
+        "power": 0,
+        "energyCost": 2,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 3,
+        "barrierPercent": 0.28
+      },
+      {
+        "id": "celestial_rebirth",
+        "name": "Nguyệt Quang Vạn Linh Trùng Sinh",
+        "element": "light",
+        "power": 160,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "atk_up",
+        "effectChance": 1,
+        "effectDuration": 2,
+        "healPercent": 20
+      }
+    ]
+  },
+  {
+    "id": "fox_spirit",
+    "name": "Tiểu Linh Hồ",
+    "element": "fire",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 380,
+      "atk": 62,
+      "def": 38,
+      "spd": 95,
+      "critRate": 0.2,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "fox_slash",
+        "name": "Móng Vuốt Linh Hồ",
+        "element": "fire",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "spirit_fire",
+        "name": "U Hồn Hỏa",
+        "element": "fire",
+        "power": 75,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "burn",
+        "effectChance": 0.4,
+        "effectDuration": 2
+      },
+      {
+        "id": "phantom_dash",
+        "name": "Ảo Ảnh Đoạt Mệnh",
+        "element": "fire",
+        "power": 125,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "fox_flame",
+    "name": "Tam Vĩ Hỏa Hồ",
+    "element": "fire",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 610,
+      "atk": 95,
+      "def": 58,
+      "spd": 118,
+      "critRate": 0.25,
+      "critDmg": 1.8
+    },
+    "skills": [
+      {
+        "id": "flame_fang",
+        "name": "Liệt Nanh Chớp Nhoáng",
+        "element": "fire",
+        "power": 60,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "fox_fire_dance",
+        "name": "Vũ Điệu Yêu Hỏa",
+        "element": "fire",
+        "power": 90,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "def_break",
+        "effectChance": 0.6,
+        "effectDuration": 2
+      },
+      {
+        "id": "crimson_lotus",
+        "name": "Hồng Liên Huyết Sát",
+        "element": "fire",
+        "power": 155,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "fox_kitsune",
+    "name": "Cửu Vĩ Thiên Hồ",
+    "element": "fire",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 860,
+      "atk": 135,
+      "def": 78,
+      "spd": 140,
+      "critRate": 0.32,
+      "critDmg": 2.1
+    },
+    "skills": [
+      {
+        "id": "kitsune_strike",
+        "name": "Thiên Hồ Thần Trảo",
+        "element": "fire",
+        "power": 72,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "fox_curse_fire",
+        "name": "U Minh Yêu Hỏa Trận",
+        "element": "fire",
+        "power": 115,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.5,
+        "effectDuration": 1
+      },
+      {
+        "id": "nine_tailed_annihilation",
+        "name": "Cửu Vĩ Thiên Hỏa Phần Diệt",
+        "element": "fire",
+        "power": 195,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "aqua_turtle",
+    "name": "Tiểu Thủy Quy",
+    "element": "water",
+    "role": "tank",
+    "baseStats": {
+      "hp": 460,
+      "atk": 48,
+      "def": 72,
+      "spd": 43,
+      "critRate": 0.1,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "water_gun",
+        "name": "Súng Nước Áp Lực",
+        "element": "water",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "iron_shell",
+        "name": "Kim Giáp Hộ Mệnh",
+        "element": "water",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2
+      },
+      {
+        "id": "hydro_pump",
+        "name": "Đại Hồng Thủy",
+        "element": "water",
+        "power": 110,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "tidal_tortoise",
+    "name": "Hải Ba Linh Quy",
+    "element": "water",
+    "role": "tank",
+    "baseStats": {
+      "hp": 690,
+      "atk": 68,
+      "def": 96,
+      "spd": 58,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "aqua_tail",
+        "name": "Thủy Vĩ Thần Kích",
+        "element": "water",
+        "power": 55,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "bubble_barrier",
+        "name": "Bong Bóng Hộ Tráo",
+        "element": "water",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2
+      },
+      {
+        "id": "tsunami_burst",
+        "name": "Cuồng Nộ Sóng Thần",
+        "element": "water",
+        "power": 135,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "leviathan_cannon",
+    "name": "Huyền Vũ Thần Pháo",
+    "element": "water",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 820,
+      "atk": 118,
+      "def": 98,
+      "spd": 84,
+      "critRate": 0.18,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "water_pulse",
+        "name": "Mạch Nước Xung Kích",
+        "element": "water",
+        "power": 65,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "ice_beam",
+        "name": "Tia Băng Xuyên Sương",
+        "element": "ice",
+        "power": 90,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "freeze",
+        "effectChance": 0.45,
+        "effectDuration": 1
+      },
+      {
+        "id": "hydro_cannon",
+        "name": "Huyền Vũ Thần Uy Đại Pháo",
+        "element": "water",
+        "power": 175,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "ember_lizard",
+    "name": "Tiểu Hỏa Tích",
+    "element": "fire",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 400,
+      "atk": 58,
+      "def": 45,
+      "spd": 65,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "ember_scratch",
+        "name": "Cào Lửa",
+        "element": "fire",
+        "power": 40,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "ember_breath",
+        "name": "Hơi Thở Tro Tàn",
+        "element": "fire",
+        "power": 70,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "burn",
+        "effectChance": 0.35,
+        "effectDuration": 2
+      },
+      {
+        "id": "ember_burst",
+        "name": "Bộc Phá Hỏa Cầu",
+        "element": "fire",
+        "power": 120,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "flame_raptor",
+    "name": "Hỏa Khủng Long",
+    "element": "fire",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 610,
+      "atk": 86,
+      "def": 64,
+      "spd": 80,
+      "critRate": 0.16,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "flame_claw",
+        "name": "Trảo Lửa Bùng Cháy",
+        "element": "fire",
+        "power": 55,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "fire_spin",
+        "name": "Lốc Xoáy Lửa",
+        "element": "fire",
+        "power": 85,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "burn",
+        "effectChance": 0.5,
+        "effectDuration": 2
+      },
+      {
+        "id": "inferno_dive",
+        "name": "Oanh Tạc Dung Nham",
+        "element": "fire",
+        "power": 145,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "inferno_dragon",
+    "name": "Hắc Hỏa Thần Long",
+    "element": "fire",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 920,
+      "atk": 125,
+      "def": 90,
+      "spd": 100,
+      "critRate": 0.22,
+      "critDmg": 1.85
+    },
+    "skills": [
+      {
+        "id": "dragon_claw",
+        "name": "Long Trảo Liệt Diễm",
+        "element": "fire",
+        "power": 70,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "flare_blitz",
+        "name": "Hỏa Thần Cuồng Nộ",
+        "element": "fire",
+        "power": 105,
+        "energyCost": 2,
+        "category": "physical",
+        "effectType": "def_break",
+        "effectChance": 0.65,
+        "effectDuration": 2
+      },
+      {
+        "id": "blast_burn",
+        "name": "Thiên Hỏa Phần Diệt",
+        "element": "fire",
+        "power": 185,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "seed_sprout",
+    "name": "Mầm Xanh Thảo Mộc",
+    "element": "nature",
+    "role": "support",
+    "baseStats": {
+      "hp": 470,
+      "atk": 49,
+      "def": 58,
+      "spd": 45,
+      "critRate": 0.1,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "vine_whip",
+        "name": "Roi Mây Gai Nhọn",
+        "element": "nature",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "leech_seed",
+        "name": "Ký Sinh Hút Máu",
+        "element": "nature",
+        "power": 60,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "solar_beam_junior",
+        "name": "Tụ Quang Pháo",
+        "element": "nature",
+        "power": 115,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "bloom_beast",
+    "name": "Cự Thảo Nụ Hoa",
+    "element": "nature",
+    "role": "support",
+    "baseStats": {
+      "hp": 700,
+      "atk": 72,
+      "def": 78,
+      "spd": 60,
+      "critRate": 0.14,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "razor_leaf",
+        "name": "Lưỡi Dao Lá Cắt",
+        "element": "nature",
+        "power": 60,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "sweet_scent_drain",
+        "name": "Hương Thảo Đoạt Mệnh",
+        "element": "nature",
+        "power": 80,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "petals_dance",
+        "name": "Vũ Điệu Hoa Độc",
+        "element": "nature",
+        "power": 140,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "gaia_titan",
+    "name": "Vạn Cổ Thụ Thần",
+    "element": "nature",
+    "role": "support",
+    "baseStats": {
+      "hp": 1020,
+      "atk": 106,
+      "def": 112,
+      "spd": 80,
+      "critRate": 0.18,
+      "critDmg": 1.65
+    },
+    "skills": [
+      {
+        "id": "power_whip",
+        "name": "Thần Mộc Roi Thần",
+        "element": "nature",
+        "power": 70,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "nature_absorb",
+        "name": "Địa Khí Hấp Thụ",
+        "element": "nature",
+        "power": 95,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "frenzy_plant",
+        "name": "Vạn Rễ Xuyên Tâm",
+        "element": "nature",
+        "power": 180,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "spark_rodent",
+    "name": "Lôi Điện Thử",
+    "element": "lightning",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 440,
+      "atk": 80,
+      "def": 44,
+      "spd": 118,
+      "critRate": 0.25,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "quick_attack",
+        "name": "Điện Quang Thạch Hỏa",
+        "element": "lightning",
+        "power": 45,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "thunderbolt",
+        "name": "Thập Vạn Vôn Sét",
+        "element": "lightning",
+        "power": 85,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.35,
+        "effectDuration": 1
+      },
+      {
+        "id": "volt_tackle",
+        "name": "Lôi Điện Oanh Kích",
+        "element": "lightning",
+        "power": 145,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "thunder_monarch",
+    "name": "Lôi Đình Cuồng Thú",
+    "element": "lightning",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 820,
+      "atk": 118,
+      "def": 68,
+      "spd": 135,
+      "critRate": 0.3,
+      "critDmg": 1.95
+    },
+    "skills": [
+      {
+        "id": "spark_strike",
+        "name": "Lôi Kích Bạo Liệt",
+        "element": "lightning",
+        "power": 65,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "plasma_field",
+        "name": "Lưới Điện Plasma",
+        "element": "lightning",
+        "power": 95,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.5,
+        "effectDuration": 1
+      },
+      {
+        "id": "thunder_judgment",
+        "name": "Thiên Lôi Phán Quyết",
+        "element": "lightning",
+        "power": 180,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "raptor_ancient",
+    "name": "Tật Phong Raptor",
+    "element": "wind",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 580,
+      "atk": 88,
+      "def": 55,
+      "spd": 110,
+      "critRate": 0.22,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "sickle_claw",
+        "name": "Vuốt Liềm Xé Thịt",
+        "element": "wind",
+        "power": 52,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "screech_pounce",
+        "name": "Gầm Thét Vồ Mồi",
+        "element": "wind",
+        "power": 88,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "def_break",
+        "effectChance": 0.6,
+        "effectDuration": 2
+      },
+      {
+        "id": "predator_frenzy",
+        "name": "Cuồng Bạo Tiền Sử",
+        "element": "wind",
+        "power": 150,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "raptor_frost",
+    "name": "Băng Phong Raptor",
+    "element": "ice",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 780,
+      "atk": 116,
+      "def": 72,
+      "spd": 125,
+      "critRate": 0.28,
+      "critDmg": 1.9
+    },
+    "skills": [
+      {
+        "id": "ice_sickle",
+        "name": "Hàn Băng Thần Trảo",
+        "element": "ice",
+        "power": 65,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "blizzard_fang",
+        "name": "Bão Tuyết Nanh Nhọn",
+        "element": "ice",
+        "power": 100,
+        "energyCost": 2,
+        "category": "physical",
+        "effectType": "freeze",
+        "effectChance": 0.5,
+        "effectDuration": 1
+      },
+      {
+        "id": "absolute_zero_pounce",
+        "name": "Tuyệt Đối Hàn Độ Oanh Kích",
+        "element": "ice",
+        "power": 175,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "rex_primordial",
+    "name": "Viễn Cổ Bạo Long",
+    "element": "earth",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 1100,
+      "atk": 142,
+      "def": 105,
+      "spd": 98,
+      "critRate": 0.3,
+      "critDmg": 2.1
+    },
+    "skills": [
+      {
+        "id": "titan_crush",
+        "name": "Cú Đạp Địa Chấn",
+        "element": "earth",
+        "power": 75,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "rex_roar",
+        "name": "Hống Thần Viễn Cổ",
+        "element": "earth",
+        "power": 115,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.65,
+        "effectDuration": 1
+      },
+      {
+        "id": "primordial_extinction",
+        "name": "Đại Hủy Diệt Tiền Sử",
+        "element": "earth",
+        "power": 210,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "slime_hydro",
+    "name": "Lam Thạch Slime",
+    "element": "water",
+    "role": "controller",
+    "baseStats": {
+      "hp": 480,
+      "atk": 45,
+      "def": 60,
+      "spd": 50,
+      "critRate": 0.1,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "gel_bounce",
+        "name": "Nảy Thạch Đàn Hồi",
+        "element": "water",
+        "power": 38,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "acid_spray",
+        "name": "Axit Ăn Mòn",
+        "element": "water",
+        "power": 70,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "def_break",
+        "effectChance": 0.6,
+        "effectDuration": 2
+      },
+      {
+        "id": "slime_absorb",
+        "name": "Hấp Thụ Thần Kích",
+        "element": "water",
+        "power": 120,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "barrier",
+        "effectDuration": 2
+      }
+    ]
+  },
+  {
+    "id": "slime_crystal",
+    "name": "Băng Tinh Ma Slime",
+    "element": "ice",
+    "role": "controller",
+    "baseStats": {
+      "hp": 820,
+      "atk": 75,
+      "def": 98,
+      "spd": 65,
+      "critRate": 0.15,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "frost_glob",
+        "name": "Bắn Cầu Băng",
+        "element": "ice",
+        "power": 58,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "crystal_freeze",
+        "name": "Băng Tinh Phong Tỏa",
+        "element": "ice",
+        "power": 92,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "freeze",
+        "effectChance": 0.6,
+        "effectDuration": 1
+      },
+      {
+        "id": "king_slime_burst",
+        "name": "Băng Hoàng Bộc Phá",
+        "element": "ice",
+        "power": 165,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.5,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "golem_rune",
+    "name": "Phù Văn Nham Ma",
+    "element": "earth",
+    "role": "tank",
+    "baseStats": {
+      "hp": 960,
+      "atk": 85,
+      "def": 125,
+      "spd": 40,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "stone_fist",
+        "name": "Cự Thạch Nắm Đấm",
+        "element": "earth",
+        "power": 60,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "rune_shield",
+        "name": "Hộ Thể Phù Văn",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 3
+      },
+      {
+        "id": "earthquake_slam",
+        "name": "Địa Chấn Càn Khôn",
+        "element": "earth",
+        "power": 150,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "stun",
+        "effectChance": 0.6,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "sky_dragon",
+    "name": "Khởi Nguyên Long Thần",
+    "element": "light",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 980,
+      "atk": 126,
+      "def": 98,
+      "spd": 96,
+      "critRate": 0.2,
+      "critDmg": 1.8
+    },
+    "skills": [
+      {
+        "id": "wing_attack",
+        "name": "Cánh Ánh Sáng Chém",
+        "element": "light",
+        "power": 65,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "dragon_dance",
+        "name": "Long Vũ Thần Công",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "atk_up",
+        "effectChance": 1,
+        "effectDuration": 3
+      },
+      {
+        "id": "hyper_beam",
+        "name": "Quang Ba Thần Nộ",
+        "element": "light",
+        "power": 190,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "phoenix_solar",
+    "name": "Chu Tước Bất Tử Điểu",
+    "element": "fire",
+    "role": "support",
+    "baseStats": {
+      "hp": 1020,
+      "atk": 130,
+      "def": 95,
+      "spd": 115,
+      "critRate": 0.25,
+      "critDmg": 1.85
+    },
+    "skills": [
+      {
+        "id": "solar_talon",
+        "name": "Kim Ô Liệt Trảo",
+        "element": "fire",
+        "power": 68,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "sacred_heal_flame",
+        "name": "Thần Hỏa Trị Liệu",
+        "element": "fire",
+        "power": 0,
+        "energyCost": 2,
+        "category": "status",
+        "effectType": "atk_up",
+        "effectDuration": 2,
+        "healPercent": 35
+      },
+      {
+        "id": "phoenix_cataclysm",
+        "name": "Niết Bàn Thiên Hỏa Phán Quyết",
+        "element": "fire",
+        "power": 200,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "burn",
+        "effectChance": 1,
+        "effectDuration": 3
+      }
+    ]
+  },
+  {
+    "id": "aberrant_wolf",
+    "name": "Ám Ảnh Ma Lang",
+    "element": "dark",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 760,
+      "atk": 122,
+      "def": 64,
+      "spd": 130,
+      "critRate": 0.32,
+      "critDmg": 2
+    },
+    "skills": [
+      {
+        "id": "shadow_bite",
+        "name": "Nanh Vuốt Hắc Ám",
+        "element": "dark",
+        "power": 65,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "void_rupture",
+        "name": "Xé Rách Không Gian",
+        "element": "dark",
+        "power": 105,
+        "energyCost": 2,
+        "category": "physical",
+        "effectType": "def_break",
+        "effectChance": 0.7,
+        "effectDuration": 2
+      },
+      {
+        "id": "abyss_howl",
+        "name": "Vực Thẳm Ma Hống",
+        "element": "dark",
+        "power": 170,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "void_emperor",
+    "name": "Hư Không Siêu Thần",
+    "element": "dark",
+    "role": "controller",
+    "baseStats": {
+      "hp": 1150,
+      "atk": 145,
+      "def": 102,
+      "spd": 138,
+      "critRate": 0.35,
+      "critDmg": 2.2
+    },
+    "skills": [
+      {
+        "id": "psycho_cut",
+        "name": "Hư Không Đoạt Hồn",
+        "element": "dark",
+        "power": 75,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "shadow_ball",
+        "name": "Ám Hắc Hỗn Độn Cầu",
+        "element": "dark",
+        "power": 120,
+        "energyCost": 2,
+        "category": "special",
+        "effectType": "def_break",
+        "effectChance": 0.8,
+        "effectDuration": 2
+      },
+      {
+        "id": "psystrike_oblivion",
+        "name": "Tịch Diệt Không Gian Kích",
+        "element": "dark",
+        "power": 215,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "gale_falcon",
+    "name": "Thanh Vũ Ưng",
+    "element": "wind",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 520,
+      "atk": 92,
+      "def": 48,
+      "spd": 112,
+      "critRate": 0.2,
+      "critDmg": 1.65
+    },
+    "skills": [
+      {
+        "id": "gale_pinfeather",
+        "name": "Lông Vũ Xuyên Gió",
+        "element": "wind",
+        "power": 48,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "gale_sighting",
+        "name": "Ưng Nhãn Định Vị",
+        "element": "wind",
+        "power": 82,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "def_break",
+        "effectChance": 0.75,
+        "effectDuration": 2
+      },
+      {
+        "id": "crosswind_volley",
+        "name": "Vũ Tiễn Liên Hoàn",
+        "element": "wind",
+        "power": 138,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "mist_owl",
+    "name": "Cú Sương Lam",
+    "element": "ice",
+    "role": "support",
+    "baseStats": {
+      "hp": 680,
+      "atk": 64,
+      "def": 78,
+      "spd": 96,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "mist_feather",
+        "name": "Vũ Sương Êm Dịu",
+        "element": "ice",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "mist_herbs",
+        "name": "Sương Lành Hồi Mạch",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "healPercent": 22
+      },
+      {
+        "id": "owl_frost_circle",
+        "name": "Vòng Trăng Băng Vũ",
+        "element": "ice",
+        "power": 112,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "freeze",
+        "effectChance": 0.3,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "storm_serpent",
+    "name": "Xà Long Lốc Xoáy",
+    "element": "wind",
+    "role": "controller",
+    "baseStats": {
+      "hp": 700,
+      "atk": 76,
+      "def": 66,
+      "spd": 88,
+      "critRate": 0.14,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "serpent_wind_bite",
+        "name": "Nanh Gió Cuộn",
+        "element": "wind",
+        "power": 44,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "cyclone_bind",
+        "name": "Phong Nhãn Trói Chân",
+        "element": "wind",
+        "power": 72,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.45,
+        "effectDuration": 1
+      },
+      {
+        "id": "storm_sweep",
+        "name": "Bão Quét Cửu Tầng",
+        "element": "wind",
+        "power": 125,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "coral_manta",
+    "name": "Đuối San Hô",
+    "element": "water",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 560,
+      "atk": 86,
+      "def": 58,
+      "spd": 94,
+      "critRate": 0.16,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "manta_splash",
+        "name": "Vây Nước Lướt Sóng",
+        "element": "water",
+        "power": 46,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "reef_jet",
+        "name": "Thủy Pháo Rạn Ngầm",
+        "element": "water",
+        "power": 80,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "def_break",
+        "effectChance": 0.65,
+        "effectDuration": 2
+      },
+      {
+        "id": "tide_wing",
+        "name": "Triều Dâng Bạt Ngàn",
+        "element": "water",
+        "power": 132,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "thorn_stag",
+    "name": "Lộc Giáp Gai",
+    "element": "nature",
+    "role": "tank",
+    "baseStats": {
+      "hp": 850,
+      "atk": 62,
+      "def": 108,
+      "spd": 56,
+      "critRate": 0.08,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "stag_butt",
+        "name": "Húc Gạc Rừng Sâu",
+        "element": "nature",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "briar_shell",
+        "name": "Vỏ Gai Sinh Trưởng",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.12
+      },
+      {
+        "id": "rooted_bastion",
+        "name": "Thành Lũy Rễ Cổ Thụ",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.16
+      }
+    ]
+  },
+  {
+    "id": "cinder_newt",
+    "name": "Kỳ Nhông Tro Hồng",
+    "element": "fire",
+    "role": "controller",
+    "baseStats": {
+      "hp": 500,
+      "atk": 68,
+      "def": 52,
+      "spd": 78,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "cinder_snap",
+        "name": "Ngoạm Than Hồng",
+        "element": "fire",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "ash_spit",
+        "name": "Phun Tro Bỏng Rát",
+        "element": "fire",
+        "power": 65,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "burn",
+        "effectChance": 0.55,
+        "effectDuration": 2
+      },
+      {
+        "id": "fumarole_burst",
+        "name": "Miệng Khói Phun Trào",
+        "element": "fire",
+        "power": 108,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "burn",
+        "effectChance": 0.3,
+        "effectDuration": 2
+      }
+    ]
+  },
+  {
+    "id": "iron_beetle",
+    "name": "Bọ Tê Giáp Thạch",
+    "element": "earth",
+    "role": "tank",
+    "baseStats": {
+      "hp": 900,
+      "atk": 72,
+      "def": 116,
+      "spd": 42,
+      "critRate": 0.08,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "beetle_ram",
+        "name": "Húc Mai Địa Tầng",
+        "element": "earth",
+        "power": 48,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "stone_dust",
+        "name": "Bụi Đá Mài Giáp",
+        "element": "earth",
+        "power": 72,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "def_break",
+        "effectChance": 0.6,
+        "effectDuration": 2
+      },
+      {
+        "id": "basalt_guard",
+        "name": "Mai Khiên Hắc Nham",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.2
+      }
+    ]
+  },
+  {
+    "id": "dawn_lion",
+    "name": "Sư Tử Bình Minh",
+    "element": "light",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 760,
+      "atk": 98,
+      "def": 76,
+      "spd": 88,
+      "critRate": 0.18,
+      "critDmg": 1.65
+    },
+    "skills": [
+      {
+        "id": "lion_paw",
+        "name": "Chưởng Trảo Nhật Quang",
+        "element": "light",
+        "power": 50,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "dawn_roar",
+        "name": "Hống Lệnh Bình Minh",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "atk_up",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "sunline_charge",
+        "name": "Xung Kích Đường Chân Trời",
+        "element": "light",
+        "power": 152,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "dusk_bat",
+    "name": "Dơi Hắc Vũ",
+    "element": "dark",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 510,
+      "atk": 96,
+      "def": 46,
+      "spd": 118,
+      "critRate": 0.24,
+      "critDmg": 1.75
+    },
+    "skills": [
+      {
+        "id": "bat_echo",
+        "name": "Vọng Âm Đoạt Ảnh",
+        "element": "dark",
+        "power": 46,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "night_puncture",
+        "name": "Móng Đêm Xuyên Kẽ",
+        "element": "dark",
+        "power": 84,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "def_break",
+        "effectChance": 0.65,
+        "effectDuration": 2
+      },
+      {
+        "id": "eclipse_dive",
+        "name": "Lặn Qua Nhật Thực",
+        "element": "dark",
+        "power": 160,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "zephyr_lynx",
+    "name": "Phong Ly Nanh",
+    "element": "wind",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 430,
+      "atk": 98,
+      "def": 40,
+      "spd": 124,
+      "critRate": 0.26,
+      "critDmg": 1.8
+    },
+    "skills": [
+      {
+        "id": "lynx_gust",
+        "name": "Vuốt Gió Lướt",
+        "element": "wind",
+        "power": 46,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "quill_mark",
+        "name": "Lông Gió Định Vị",
+        "element": "wind",
+        "power": 82,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "gale_volley",
+        "name": "Liên Hoàn Phong Trảo",
+        "element": "wind",
+        "power": 156,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "volt_osprey",
+    "name": "Lôi Ưng Dương",
+    "element": "lightning",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 560,
+      "atk": 108,
+      "def": 52,
+      "spd": 116,
+      "critRate": 0.22,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "osprey_spark",
+        "name": "Móng Tia",
+        "element": "lightning",
+        "power": 48,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "ion_mark",
+        "name": "Dấu Tĩnh Điện",
+        "element": "lightning",
+        "power": 88,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "thunder_plunge",
+        "name": "Bổ Nhào Sấm",
+        "element": "lightning",
+        "power": 168,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "halo_bison",
+    "name": "Quang Ngưu Khiên",
+    "element": "light",
+    "role": "tank",
+    "baseStats": {
+      "hp": 980,
+      "atk": 62,
+      "def": 118,
+      "spd": 48,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "bison_shoulder",
+        "name": "Húc Vai Thánh",
+        "element": "light",
+        "power": 40,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "halo_taunt",
+        "name": "Hống Hào Quang",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "aegis_share",
+        "name": "Khiên Chia Sừng",
+        "element": "light",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.18
+      }
+    ]
+  },
+  {
+    "id": "dew_moth",
+    "name": "Sương Nga",
+    "element": "nature",
+    "role": "support",
+    "baseStats": {
+      "hp": 430,
+      "atk": 42,
+      "def": 44,
+      "spd": 90,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "dew_dust",
+        "name": "Phấn Sương",
+        "element": "nature",
+        "power": 32,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "mist_cleanse",
+        "name": "Sương Tẩy",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "canopy_mist",
+        "name": "Màn Sương Tán Lá",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 18
+      }
+    ]
+  },
+  {
+    "id": "shade_naga",
+    "name": "Ám Xà Ảnh",
+    "element": "dark",
+    "role": "controller",
+    "baseStats": {
+      "hp": 610,
+      "atk": 90,
+      "def": 70,
+      "spd": 96,
+      "critRate": 0.16,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "naga_coil",
+        "name": "Quấn Bóng",
+        "element": "dark",
+        "power": 42,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "void_brand",
+        "name": "Ấn Hư Ảnh",
+        "element": "dark",
+        "power": 70,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "eclipse_bind",
+        "name": "Trói Nhật Thực",
+        "element": "dark",
+        "power": 96,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.4,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "granite_boar",
+    "name": "Thạch Trư",
+    "element": "earth",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 720,
+      "atk": 88,
+      "def": 92,
+      "spd": 62,
+      "critRate": 0.14,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "boar_tusk",
+        "name": "Nanh Đá",
+        "element": "earth",
+        "power": 46,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "rubble_guard",
+        "name": "Thế Nanh Gằm",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "quarry_charge",
+        "name": "Húc Mỏ Đá",
+        "element": "earth",
+        "power": 150,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "rime_weasel",
+    "name": "Băng Điêu",
+    "element": "ice",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 400,
+      "atk": 92,
+      "def": 38,
+      "spd": 122,
+      "critRate": 0.26,
+      "critDmg": 1.8
+    },
+    "skills": [
+      {
+        "id": "weasel_nick",
+        "name": "Cắn Sương",
+        "element": "ice",
+        "power": 44,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "frost_brand",
+        "name": "Dấu Băng",
+        "element": "ice",
+        "power": 80,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "whiteout_stab",
+        "name": "Đâm Xóa Trắng",
+        "element": "ice",
+        "power": 158,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "static_finch",
+    "name": "Tước Tĩnh Điện",
+    "element": "lightning",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 390,
+      "atk": 78,
+      "def": 36,
+      "spd": 118,
+      "critRate": 0.18,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "finch_peck",
+        "name": "Mổ Tia",
+        "element": "lightning",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "zip_spark",
+        "name": "Tia Nảy",
+        "element": "lightning",
+        "power": 74,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "def_break",
+        "effectChance": 0.55,
+        "effectDuration": 2
+      },
+      {
+        "id": "nest_burst",
+        "name": "Tổ Sét Nổ",
+        "element": "lightning",
+        "power": 118,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "quill_porcupine",
+    "name": "Trư Tiên Gai",
+    "element": "nature",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 720,
+      "atk": 92,
+      "def": 88,
+      "spd": 58,
+      "critRate": 0.14,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "quill_nudge",
+        "name": "Chạm Gai",
+        "element": "nature",
+        "power": 44,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "bristle_taunt",
+        "name": "Thế Gai Gằm",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "needle_rain",
+        "name": "Mưa Gai Tán",
+        "element": "nature",
+        "power": 128,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "mirror_carp",
+    "name": "Kính Lý",
+    "element": "water",
+    "role": "support",
+    "baseStats": {
+      "hp": 580,
+      "atk": 50,
+      "def": 72,
+      "spd": 70,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "carp_ripple",
+        "name": "Gợn Kính",
+        "element": "water",
+        "power": 34,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "scale_cleanse",
+        "name": "Vảy Tẩy Trần",
+        "element": "water",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "moon_pool",
+        "name": "Hồ Trăng",
+        "element": "water",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 14
+      }
+    ]
+  },
+  {
+    "id": "basalt_ape",
+    "name": "Hắc Nham Viên",
+    "element": "earth",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 780,
+      "atk": 102,
+      "def": 88,
+      "spd": 68,
+      "critRate": 0.16,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "ape_jab",
+        "name": "Đấm Tro",
+        "element": "earth",
+        "power": 50,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "lava_guard",
+        "name": "Thế Bao Đá",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "caldera_slam",
+        "name": "Đập Caldera",
+        "element": "earth",
+        "power": 162,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "prism_moth",
+    "name": "Lăng Kính Nga",
+    "element": "light",
+    "role": "support",
+    "baseStats": {
+      "hp": 500,
+      "atk": 54,
+      "def": 50,
+      "spd": 100,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "prism_dust",
+        "name": "Bụi Quang",
+        "element": "light",
+        "power": 36,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "spectrum_cleanse",
+        "name": "Phổ Sáng Tẩy",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "halo_dust",
+        "name": "Mưa Bụi Hào Quang",
+        "element": "light",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "atk_up",
+        "effectChance": 1,
+        "effectDuration": 2,
+        "healPercent": 12
+      }
+    ]
+  },
+  {
+    "id": "gale_hare",
+    "name": "Phong Thố",
+    "element": "wind",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 410,
+      "atk": 90,
+      "def": 40,
+      "spd": 126,
+      "critRate": 0.24,
+      "critDmg": 1.75
+    },
+    "skills": [
+      {
+        "id": "hare_kick",
+        "name": "Đạp Gió",
+        "element": "wind",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "slipstream",
+        "name": "Luồng Lướt",
+        "element": "wind",
+        "power": 82,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 0.8,
+        "effectDuration": 2
+      },
+      {
+        "id": "cyclone_kick",
+        "name": "Liên Hoàn Phong Cước",
+        "element": "wind",
+        "power": 154,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "obsidian_lynx",
+    "name": "Huyền Ly",
+    "element": "dark",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 820,
+      "atk": 110,
+      "def": 86,
+      "spd": 92,
+      "critRate": 0.2,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "lynx_claw",
+        "name": "Vuốt Huyền",
+        "element": "dark",
+        "power": 52,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "glass_guard",
+        "name": "Thế Núi Kính",
+        "element": "dark",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "eclipse_maul",
+        "name": "Vồ Nhật Thực",
+        "element": "dark",
+        "power": 175,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "bog_newt",
+    "name": "Kỳ Nhông Bùn",
+    "element": "water",
+    "role": "controller",
+    "baseStats": {
+      "hp": 480,
+      "atk": 62,
+      "def": 52,
+      "spd": 78,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "newt_spit",
+        "name": "Phun Bùn",
+        "element": "water",
+        "power": 38,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "silt_mark",
+        "name": "Vết Bùn",
+        "element": "water",
+        "power": 68,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "mire_burst",
+        "name": "Nổ Đầm",
+        "element": "water",
+        "power": 108,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "peat_toad",
+    "name": "Thiềm Thán",
+    "element": "nature",
+    "role": "controller",
+    "baseStats": {
+      "hp": 580,
+      "atk": 68,
+      "def": 70,
+      "spd": 72,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "toad_bump",
+        "name": "Hích Bùn",
+        "element": "nature",
+        "power": 36,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "peat_taunt",
+        "name": "Hơi Than Choáng",
+        "element": "nature",
+        "power": 58,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.55,
+        "effectDuration": 1
+      },
+      {
+        "id": "bog_shield",
+        "name": "Sương Than",
+        "element": "nature",
+        "power": 96,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.35,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "reed_heron",
+    "name": "Diệc Sậy",
+    "element": "wind",
+    "role": "controller",
+    "baseStats": {
+      "hp": 540,
+      "atk": 78,
+      "def": 52,
+      "spd": 96,
+      "critRate": 0.14,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "heron_peck",
+        "name": "Mổ Sậy",
+        "element": "wind",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "reed_mark",
+        "name": "Gió Trói Sậy",
+        "element": "wind",
+        "power": 62,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.5,
+        "effectDuration": 1
+      },
+      {
+        "id": "marsh_volley",
+        "name": "Lốc Sậy",
+        "element": "wind",
+        "power": 108,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.35,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "leech_ray",
+    "name": "Đuối Đỉa",
+    "element": "dark",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 420,
+      "atk": 94,
+      "def": 40,
+      "spd": 114,
+      "critRate": 0.24,
+      "critDmg": 1.75
+    },
+    "skills": [
+      {
+        "id": "ray_nibble",
+        "name": "Tí Đỉa",
+        "element": "dark",
+        "power": 44,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "drain_mark",
+        "name": "Vết Hút",
+        "element": "dark",
+        "power": 82,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "blackwater_bite",
+        "name": "Cắn Nước Đen",
+        "element": "dark",
+        "power": 150,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "moss_slug",
+    "name": "Sên Rêu",
+    "element": "nature",
+    "role": "support",
+    "baseStats": {
+      "hp": 450,
+      "atk": 40,
+      "def": 48,
+      "spd": 58,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "slug_drip",
+        "name": "Nhỏ Rêu",
+        "element": "nature",
+        "power": 30,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "moss_cleanse",
+        "name": "Rêu Tẩy",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "peat_heal",
+        "name": "Sương Rêu",
+        "element": "nature",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 16
+      }
+    ]
+  },
+  {
+    "id": "fen_crocodile",
+    "name": "Cá Sấu Lầy",
+    "element": "water",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 760,
+      "atk": 100,
+      "def": 84,
+      "spd": 64,
+      "critRate": 0.16,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "croc_snap",
+        "name": "Táp Bùn",
+        "element": "water",
+        "power": 50,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "roll_guard",
+        "name": "Thế Lăn",
+        "element": "water",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "fen_thrash",
+        "name": "Quật Lầy",
+        "element": "water",
+        "power": 160,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "mire_wisp",
+    "name": "Hồn Đầm",
+    "element": "dark",
+    "role": "controller",
+    "baseStats": {
+      "hp": 500,
+      "atk": 78,
+      "def": 50,
+      "spd": 102,
+      "critRate": 0.14,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "wisp_touch",
+        "name": "Chạm Hồn",
+        "element": "dark",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "blue_brand",
+        "name": "Ấn Lửa Xanh",
+        "element": "dark",
+        "power": 72,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "will_o",
+        "name": "Ma Đom Đóm",
+        "element": "dark",
+        "power": 118,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "silt_serpent",
+    "name": "Xà Bùn",
+    "element": "water",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 540,
+      "atk": 108,
+      "def": 52,
+      "spd": 108,
+      "critRate": 0.22,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "silt_strike",
+        "name": "Tát Bùn",
+        "element": "water",
+        "power": 48,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "coil_mark",
+        "name": "Quấn Ấn",
+        "element": "water",
+        "power": 86,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "drown_fang",
+        "name": "Nanh Úp",
+        "element": "water",
+        "power": 168,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "marsh_leviathan",
+    "name": "Thủy Tể Đầm",
+    "element": "water",
+    "role": "tank",
+    "baseStats": {
+      "hp": 1020,
+      "atk": 72,
+      "def": 122,
+      "spd": 46,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "tide_shoulder",
+        "name": "Húc Triều",
+        "element": "water",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "reed_taunt",
+        "name": "Hống Sậy",
+        "element": "water",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "mangrove_wall",
+        "name": "Tường Đước",
+        "element": "water",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.2
+      }
+    ]
+  },
+  {
+    "id": "ash_hopper",
+    "name": "Nhảy Tro",
+    "element": "fire",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 390,
+      "atk": 90,
+      "def": 36,
+      "spd": 124,
+      "critRate": 0.24,
+      "critDmg": 1.75
+    },
+    "skills": [
+      {
+        "id": "hopper_kick",
+        "name": "Đạp Tro",
+        "element": "fire",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "cinder_mark",
+        "name": "Vết Tro",
+        "element": "fire",
+        "power": 80,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "vent_kick",
+        "name": "Đạp Miệng Hơi",
+        "element": "fire",
+        "power": 152,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "slag_crab",
+    "name": "Cua Xỉ",
+    "element": "earth",
+    "role": "tank",
+    "baseStats": {
+      "hp": 900,
+      "atk": 58,
+      "def": 114,
+      "spd": 40,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "crab_pinch",
+        "name": "Kẹp Xỉ",
+        "element": "earth",
+        "power": 38,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "slag_taunt",
+        "name": "Gọng Khiêu",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "ore_wall",
+        "name": "Tường Quặng",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.16
+      }
+    ]
+  },
+  {
+    "id": "cinder_hawk",
+    "name": "Ưng Tro",
+    "element": "fire",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 540,
+      "atk": 110,
+      "def": 50,
+      "spd": 112,
+      "critRate": 0.22,
+      "critDmg": 1.7
+    },
+    "skills": [
+      {
+        "id": "hawk_ember",
+        "name": "Mổ Tro",
+        "element": "fire",
+        "power": 48,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "ash_mark",
+        "name": "Ấn Tro",
+        "element": "fire",
+        "power": 88,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "caldera_dive",
+        "name": "Bổ Caldera",
+        "element": "fire",
+        "power": 170,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "magma_boar",
+    "name": "Trư Nham",
+    "element": "fire",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 740,
+      "atk": 96,
+      "def": 86,
+      "spd": 66,
+      "critRate": 0.16,
+      "critDmg": 1.58
+    },
+    "skills": [
+      {
+        "id": "magma_tusk",
+        "name": "Nanh Nham",
+        "element": "fire",
+        "power": 48,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "heat_guard",
+        "name": "Thế Nóng",
+        "element": "fire",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "lava_rush",
+        "name": "Húc Dung Nham",
+        "element": "fire",
+        "power": 156,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "soot_bat",
+    "name": "Dơi Muội",
+    "element": "fire",
+    "role": "support",
+    "baseStats": {
+      "hp": 470,
+      "atk": 48,
+      "def": 44,
+      "spd": 108,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "soot_flap",
+        "name": "Vỗ Muội",
+        "element": "fire",
+        "power": 34,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "smoke_cleanse",
+        "name": "Khói Tẩy",
+        "element": "fire",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "ash_veil",
+        "name": "Màn Tro",
+        "element": "fire",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 14
+      }
+    ]
+  },
+  {
+    "id": "pumice_golem",
+    "name": "Nham Bọt",
+    "element": "earth",
+    "role": "controller",
+    "baseStats": {
+      "hp": 720,
+      "atk": 82,
+      "def": 96,
+      "spd": 48,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "pumice_toss",
+        "name": "Ném Bọt",
+        "element": "earth",
+        "power": 42,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "float_mark",
+        "name": "Dấu Bọt",
+        "element": "earth",
+        "power": 74,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "ashfall",
+        "name": "Mưa Tro Đá",
+        "element": "earth",
+        "power": 120,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "flare_ibis",
+    "name": "Cốc Hồng",
+    "element": "fire",
+    "role": "support",
+    "baseStats": {
+      "hp": 520,
+      "atk": 56,
+      "def": 52,
+      "spd": 98,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "ibis_glow",
+        "name": "Mỏ Hồng",
+        "element": "fire",
+        "power": 36,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "ember_cleanse",
+        "name": "Lửa Tẩy",
+        "element": "fire",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "hearth_song",
+        "name": "Khúc Lò",
+        "element": "fire",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 12
+      }
+    ]
+  },
+  {
+    "id": "caldera_tyrant",
+    "name": "Bạo Chúa Caldera",
+    "element": "fire",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 880,
+      "atk": 118,
+      "def": 92,
+      "spd": 70,
+      "critRate": 0.18,
+      "critDmg": 1.65
+    },
+    "skills": [
+      {
+        "id": "tyrant_claw",
+        "name": "Vuốt Lò",
+        "element": "fire",
+        "power": 54,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "crust_guard",
+        "name": "Thế Vỏ Lò",
+        "element": "fire",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "eruption_maul",
+        "name": "Vồ Phun Trào",
+        "element": "fire",
+        "power": 180,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "nimbus_fox",
+    "name": "Hồ Mây",
+    "element": "lightning",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 430,
+      "atk": 100,
+      "def": 42,
+      "spd": 120,
+      "critRate": 0.24,
+      "critDmg": 1.75
+    },
+    "skills": [
+      {
+        "id": "nimbus_nip",
+        "name": "Cắn Mây",
+        "element": "lightning",
+        "power": 46,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "static_brand",
+        "name": "Ấn Tĩnh",
+        "element": "lightning",
+        "power": 84,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "cloud_pounce",
+        "name": "Vồ Sấm",
+        "element": "lightning",
+        "power": 162,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "hail_owl",
+    "name": "Cú Mưa Đá",
+    "element": "ice",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 400,
+      "atk": 82,
+      "def": 38,
+      "spd": 108,
+      "critRate": 0.18,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "hail_peck",
+        "name": "Mổ Đá",
+        "element": "ice",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "ice_mark",
+        "name": "Dấu Mưa Đá",
+        "element": "ice",
+        "power": 76,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "hail_sheet",
+        "name": "Tấm Mưa Đá",
+        "element": "ice",
+        "power": 122,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "thunder_stag",
+    "name": "Lộc Sấm",
+    "element": "lightning",
+    "role": "tank",
+    "baseStats": {
+      "hp": 920,
+      "atk": 64,
+      "def": 112,
+      "spd": 58,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "stag_spark",
+        "name": "Húc Tia",
+        "element": "lightning",
+        "power": 40,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "rod_taunt",
+        "name": "Gạc Khiêu",
+        "element": "lightning",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "storm_aegis",
+        "name": "Khiên Mây",
+        "element": "lightning",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.18
+      }
+    ]
+  },
+  {
+    "id": "spark_eel",
+    "name": "Lươn Tia",
+    "element": "lightning",
+    "role": "controller",
+    "baseStats": {
+      "hp": 430,
+      "atk": 70,
+      "def": 42,
+      "spd": 100,
+      "critRate": 0.14,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "eel_zap",
+        "name": "Tia Lươn",
+        "element": "lightning",
+        "power": 38,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "coil_spark",
+        "name": "Quấn Ấn Sét",
+        "element": "lightning",
+        "power": 70,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "sheet_shock",
+        "name": "Tấm Sét",
+        "element": "lightning",
+        "power": 112,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "cloud_ram",
+    "name": "Dương Mây",
+    "element": "wind",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 700,
+      "atk": 94,
+      "def": 78,
+      "spd": 88,
+      "critRate": 0.16,
+      "critDmg": 1.58
+    },
+    "skills": [
+      {
+        "id": "ram_butt",
+        "name": "Húc Mây",
+        "element": "wind",
+        "power": 48,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "gale_guard",
+        "name": "Thế Gió",
+        "element": "wind",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "nimbus_charge",
+        "name": "Xông Mây",
+        "element": "wind",
+        "power": 154,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "ozone_moth",
+    "name": "Nga Ozone",
+    "element": "lightning",
+    "role": "support",
+    "baseStats": {
+      "hp": 490,
+      "atk": 52,
+      "def": 48,
+      "spd": 104,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "ozone_dust",
+        "name": "Bụi Tía",
+        "element": "lightning",
+        "power": 34,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "ion_cleanse",
+        "name": "Ion Tẩy",
+        "element": "lightning",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "afterglow",
+        "name": "Dư Quang",
+        "element": "lightning",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 14
+      }
+    ]
+  },
+  {
+    "id": "storm_lynx",
+    "name": "Ly Bão",
+    "element": "wind",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 550,
+      "atk": 106,
+      "def": 50,
+      "spd": 114,
+      "critRate": 0.21,
+      "critDmg": 1.68
+    },
+    "skills": [
+      {
+        "id": "lynx_gust2",
+        "name": "Tên Lốc",
+        "element": "wind",
+        "power": 48,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "vortex_mark",
+        "name": "Ấn Lốc",
+        "element": "wind",
+        "power": 86,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "eye_volley",
+        "name": "Mưa Mắt Bão",
+        "element": "wind",
+        "power": 136,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "tempest_hydra",
+    "name": "Hydra Phong Lôi",
+    "element": "lightning",
+    "role": "controller",
+    "baseStats": {
+      "hp": 860,
+      "atk": 104,
+      "def": 88,
+      "spd": 84,
+      "critRate": 0.16,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "head_zap",
+        "name": "Nọc Tia",
+        "element": "lightning",
+        "power": 50,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "triple_brand",
+        "name": "Ba Ấn",
+        "element": "lightning",
+        "power": 78,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "tempest_crown",
+        "name": "Vương Miện Bão",
+        "element": "lightning",
+        "power": 128,
+        "energyCost": 3,
+        "category": "special",
+        "effectType": "stun",
+        "effectChance": 0.35,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "glacier_toad",
+    "name": "Thiềm Băng",
+    "element": "ice",
+    "role": "tank",
+    "baseStats": {
+      "hp": 820,
+      "atk": 50,
+      "def": 100,
+      "spd": 40,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "ice_bump",
+        "name": "Hích Tảng",
+        "element": "ice",
+        "power": 36,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "ice_taunt",
+        "name": "Ù Băng",
+        "element": "ice",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "pack_ice",
+        "name": "Khiên Tảng",
+        "element": "ice",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.15
+      }
+    ]
+  },
+  {
+    "id": "rime_priest",
+    "name": "Sương Tế",
+    "element": "ice",
+    "role": "support",
+    "baseStats": {
+      "hp": 460,
+      "atk": 44,
+      "def": 50,
+      "spd": 72,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "bell_tap",
+        "name": "Gõ Chuông",
+        "element": "ice",
+        "power": 32,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "rime_cleanse",
+        "name": "Sương Tẩy",
+        "element": "ice",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "cold_hymn",
+        "name": "Thánh Ca Lạnh",
+        "element": "ice",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 16
+      }
+    ]
+  },
+  {
+    "id": "frost_bison",
+    "name": "Tuyết Ngưu",
+    "element": "ice",
+    "role": "tank",
+    "baseStats": {
+      "hp": 940,
+      "atk": 58,
+      "def": 116,
+      "spd": 44,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "snow_shoulder",
+        "name": "Húc Tuyết",
+        "element": "ice",
+        "power": 40,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "snow_taunt",
+        "name": "Hống Tuyết",
+        "element": "ice",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "drift_wall",
+        "name": "Tường Trôi",
+        "element": "ice",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.18
+      }
+    ]
+  },
+  {
+    "id": "polar_bear",
+    "name": "Bạch Hùng",
+    "element": "ice",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 780,
+      "atk": 104,
+      "def": 88,
+      "spd": 62,
+      "critRate": 0.16,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "bear_swipe",
+        "name": "Quẹt Tảng",
+        "element": "ice",
+        "power": 50,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "polar_counter",
+        "name": "Thế Bắc",
+        "element": "ice",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "ice_maul",
+        "name": "Vồ Tảng",
+        "element": "ice",
+        "power": 164,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "snow_lynx",
+    "name": "Tuyết Ly",
+    "element": "ice",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 440,
+      "atk": 102,
+      "def": 42,
+      "spd": 118,
+      "critRate": 0.24,
+      "critDmg": 1.75
+    },
+    "skills": [
+      {
+        "id": "powder_nip",
+        "name": "Cắn Phấn",
+        "element": "ice",
+        "power": 46,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "powder_mark",
+        "name": "Dấu Phấn",
+        "element": "ice",
+        "power": 84,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "white_pounce",
+        "name": "Vồ Trắng",
+        "element": "ice",
+        "power": 160,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "lumen_hare",
+    "name": "Quang Thố",
+    "element": "light",
+    "role": "support",
+    "baseStats": {
+      "hp": 430,
+      "atk": 46,
+      "def": 44,
+      "spd": 100,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "lumen_kick",
+        "name": "Đạp Sáng",
+        "element": "light",
+        "power": 34,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "lumen_cleanse",
+        "name": "Sáng Tẩy",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "halo_hop",
+        "name": "Nhảy Hào Quang",
+        "element": "light",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 14
+      }
+    ]
+  },
+  {
+    "id": "aurora_elk",
+    "name": "Nha Cực Quang",
+    "element": "light",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 560,
+      "atk": 98,
+      "def": 54,
+      "spd": 96,
+      "critRate": 0.2,
+      "critDmg": 1.65
+    },
+    "skills": [
+      {
+        "id": "elk_beam",
+        "name": "Tia Gạc",
+        "element": "light",
+        "power": 46,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "aurora_mark",
+        "name": "Ấn Ráng",
+        "element": "light",
+        "power": 82,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "curtain_volley",
+        "name": "Màn Cực Quang",
+        "element": "light",
+        "power": 132,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "gleam_fox",
+    "name": "Hồ Lấp",
+    "element": "light",
+    "role": "assassin",
+    "baseStats": {
+      "hp": 480,
+      "atk": 112,
+      "def": 46,
+      "spd": 122,
+      "critRate": 0.26,
+      "critDmg": 1.8
+    },
+    "skills": [
+      {
+        "id": "gleam_nip",
+        "name": "Cắn Lấp",
+        "element": "light",
+        "power": 48,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "mirror_mark",
+        "name": "Dấu Gương",
+        "element": "light",
+        "power": 88,
+        "energyCost": 1,
+        "category": "physical",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "flash_pounce",
+        "name": "Vồ Chớp",
+        "element": "light",
+        "power": 172,
+        "energyCost": 3,
+        "category": "physical"
+      }
+    ]
+  },
+  {
+    "id": "halo_crane",
+    "name": "Hạc Vầng",
+    "element": "light",
+    "role": "controller",
+    "baseStats": {
+      "hp": 540,
+      "atk": 80,
+      "def": 58,
+      "spd": 104,
+      "critRate": 0.14,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "crane_tap",
+        "name": "Mổ Vầng",
+        "element": "light",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "halo_mark",
+        "name": "Ấn Vầng",
+        "element": "light",
+        "power": 74,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "sunring",
+        "name": "Vòng Nhật",
+        "element": "light",
+        "power": 116,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "dawn_ibis",
+    "name": "Cốc Bình Minh",
+    "element": "light",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 680,
+      "atk": 92,
+      "def": 74,
+      "spd": 90,
+      "critRate": 0.16,
+      "critDmg": 1.58
+    },
+    "skills": [
+      {
+        "id": "ibis_jab",
+        "name": "Mổ Rạng",
+        "element": "light",
+        "power": 46,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "dawn_counter",
+        "name": "Thế Bình Minh",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "sunrise_rush",
+        "name": "Xông Rạng Đông",
+        "element": "light",
+        "power": 150,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "frost_lantern",
+    "name": "Đèn Sương",
+    "element": "ice",
+    "role": "controller",
+    "baseStats": {
+      "hp": 420,
+      "atk": 68,
+      "def": 44,
+      "spd": 88,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "lantern_glow",
+        "name": "Lấp Lồng",
+        "element": "ice",
+        "power": 36,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "frost_mark",
+        "name": "Ấn Lồng",
+        "element": "ice",
+        "power": 68,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "cold_flare",
+        "name": "Loé Lạnh",
+        "element": "ice",
+        "power": 110,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "aurora_wyrm",
+    "name": "Long Cực Quang",
+    "element": "light",
+    "role": "tank",
+    "baseStats": {
+      "hp": 1000,
+      "atk": 78,
+      "def": 120,
+      "spd": 52,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "wyrm_coil",
+        "name": "Quấn Ráng",
+        "element": "light",
+        "power": 44,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "curtain_taunt",
+        "name": "Màn Khiêu",
+        "element": "light",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "aurora_aegis",
+        "name": "Khiên Cực Quang",
+        "element": "light",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.2
+      }
+    ]
+  },
+  {
+    "id": "umbral_ox",
+    "name": "Ám Ngưu",
+    "element": "dark",
+    "role": "tank",
+    "baseStats": {
+      "hp": 960,
+      "atk": 64,
+      "def": 118,
+      "spd": 46,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "ox_shadow",
+        "name": "Húc Bóng",
+        "element": "dark",
+        "power": 42,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "umbra_taunt",
+        "name": "Hống Bóng",
+        "element": "dark",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "night_aegis",
+        "name": "Khiên Đêm",
+        "element": "dark",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.18
+      }
+    ]
+  },
+  {
+    "id": "void_moth",
+    "name": "Nga Hư",
+    "element": "dark",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 500,
+      "atk": 100,
+      "def": 46,
+      "spd": 108,
+      "critRate": 0.2,
+      "critDmg": 1.65
+    },
+    "skills": [
+      {
+        "id": "rift_dust",
+        "name": "Bụi Hư",
+        "element": "dark",
+        "power": 46,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "void_mark",
+        "name": "Ấn Hư",
+        "element": "dark",
+        "power": 84,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "tear_volley",
+        "name": "Mưa Rách",
+        "element": "dark",
+        "power": 134,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "shade_priest",
+    "name": "Ám Tế",
+    "element": "dark",
+    "role": "support",
+    "baseStats": {
+      "hp": 520,
+      "atk": 50,
+      "def": 56,
+      "spd": 86,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "shade_chime",
+        "name": "Chuông Bóng",
+        "element": "dark",
+        "power": 34,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "shade_cleanse",
+        "name": "Bóng Tẩy",
+        "element": "dark",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "vesper",
+        "name": "Kinh Chiều",
+        "element": "dark",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 15
+      }
+    ]
+  },
+  {
+    "id": "rift_wolf",
+    "name": "Lang Rách",
+    "element": "lightning",
+    "role": "fighter",
+    "baseStats": {
+      "hp": 640,
+      "atk": 88,
+      "def": 70,
+      "spd": 92,
+      "critRate": 0.16,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "rift_bite",
+        "name": "Cắn Khe",
+        "element": "lightning",
+        "power": 46,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "rift_guard",
+        "name": "Thế Khe",
+        "element": "lightning",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "counter",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "tear_rush",
+        "name": "Xông Rách",
+        "element": "lightning",
+        "power": 148,
+        "energyCost": 3,
+        "category": "physical",
+        "effectType": "lifesteal",
+        "effectChance": 1,
+        "effectDuration": 1
+      }
+    ]
+  },
+  {
+    "id": "dusk_crane",
+    "name": "Hạc Chạng",
+    "element": "dark",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 410,
+      "atk": 86,
+      "def": 38,
+      "spd": 110,
+      "critRate": 0.18,
+      "critDmg": 1.6
+    },
+    "skills": [
+      {
+        "id": "dusk_peck",
+        "name": "Mổ Chạng",
+        "element": "dark",
+        "power": 42,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "violet_mark",
+        "name": "Ấn Tím",
+        "element": "dark",
+        "power": 78,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "twilight_rain",
+        "name": "Mưa Chạng",
+        "element": "dark",
+        "power": 120,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "eclipse_stag",
+    "name": "Lộc Nguyệt Thực",
+    "element": "wind",
+    "role": "tank",
+    "baseStats": {
+      "hp": 880,
+      "atk": 60,
+      "def": 108,
+      "spd": 70,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "wind_shoulder",
+        "name": "Húc Gió",
+        "element": "wind",
+        "power": 40,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "gale_taunt",
+        "name": "Hống Lốc",
+        "element": "wind",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "eclipse_aegis",
+        "name": "Khiên Thực",
+        "element": "wind",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.16
+      }
+    ]
+  },
+  {
+    "id": "gale_tortoise",
+    "name": "Phong Quy",
+    "element": "wind",
+    "role": "tank",
+    "baseStats": {
+      "hp": 920,
+      "atk": 62,
+      "def": 114,
+      "spd": 64,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "spin_bump",
+        "name": "Xoáy Mai",
+        "element": "wind",
+        "power": 40,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "spin_taunt",
+        "name": "Mai Khiêu",
+        "element": "wind",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "cyclone_shell",
+        "name": "Mai Cuồng Phong",
+        "element": "wind",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.18
+      }
+    ]
+  },
+  {
+    "id": "quartz_golem",
+    "name": "Thạch Anh Ma",
+    "element": "earth",
+    "role": "ranged",
+    "baseStats": {
+      "hp": 640,
+      "atk": 104,
+      "def": 80,
+      "spd": 54,
+      "critRate": 0.18,
+      "critDmg": 1.62
+    },
+    "skills": [
+      {
+        "id": "quartz_shot",
+        "name": "Mảnh Anh",
+        "element": "earth",
+        "power": 48,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "facet_mark",
+        "name": "Ấn Mặt Cắt",
+        "element": "earth",
+        "power": 86,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "prism_barrage",
+        "name": "Mưa Thạch Anh",
+        "element": "earth",
+        "power": 138,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "iron_owl",
+    "name": "Cú Sắt",
+    "element": "earth",
+    "role": "support",
+    "baseStats": {
+      "hp": 500,
+      "atk": 48,
+      "def": 72,
+      "spd": 68,
+      "critRate": 0.1,
+      "critDmg": 1.45
+    },
+    "skills": [
+      {
+        "id": "ore_peck",
+        "name": "Mổ Quặng",
+        "element": "earth",
+        "power": 34,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "ore_cleanse",
+        "name": "Quặng Tẩy",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "vein_hymn",
+        "name": "Khúc Mạch",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "healPercent": 14
+      }
+    ]
+  },
+  {
+    "id": "mangrove_ray",
+    "name": "Đuối Đước",
+    "element": "water",
+    "role": "controller",
+    "baseStats": {
+      "hp": 560,
+      "atk": 76,
+      "def": 70,
+      "spd": 74,
+      "critRate": 0.12,
+      "critDmg": 1.5
+    },
+    "skills": [
+      {
+        "id": "root_tap",
+        "name": "Vỗ Rễ",
+        "element": "water",
+        "power": 40,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "root_mark",
+        "name": "Ấn Rễ",
+        "element": "water",
+        "power": 72,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "grove_net",
+        "name": "Lưới Đước",
+        "element": "water",
+        "power": 114,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "aether_fox",
+    "name": "Hồ Ether",
+    "element": "light",
+    "role": "controller",
+    "baseStats": {
+      "hp": 420,
+      "atk": 72,
+      "def": 42,
+      "spd": 112,
+      "critRate": 0.14,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "aether_nip",
+        "name": "Cắn Ether",
+        "element": "light",
+        "power": 38,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "aether_mark",
+        "name": "Ấn Sương Sáng",
+        "element": "light",
+        "power": 70,
+        "energyCost": 1,
+        "category": "special",
+        "effectType": "mark",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "mist_flash",
+        "name": "Loé Sương",
+        "element": "light",
+        "power": 108,
+        "energyCost": 3,
+        "category": "special"
+      }
+    ]
+  },
+  {
+    "id": "obsidian_crab",
+    "name": "Cua Huyền",
+    "element": "earth",
+    "role": "tank",
+    "baseStats": {
+      "hp": 840,
+      "atk": 52,
+      "def": 104,
+      "spd": 38,
+      "critRate": 0.08,
+      "critDmg": 1.4
+    },
+    "skills": [
+      {
+        "id": "glass_pinch",
+        "name": "Kẹp Huyền",
+        "element": "earth",
+        "power": 36,
+        "energyCost": 0,
+        "category": "physical"
+      },
+      {
+        "id": "glass_taunt",
+        "name": "Gọng Khiêu",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "taunt",
+        "effectChance": 1,
+        "effectDuration": 2
+      },
+      {
+        "id": "obsidian_wall",
+        "name": "Tường Huyền",
+        "element": "earth",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "barrier",
+        "effectDuration": 2,
+        "barrierPercent": 0.15
+      }
+    ]
+  },
+  {
+    "id": "eclipse_empress",
+    "name": "Nữ Hoàng Nhật Thực",
+    "element": "dark",
+    "role": "support",
+    "baseStats": {
+      "hp": 780,
+      "atk": 88,
+      "def": 82,
+      "spd": 98,
+      "critRate": 0.14,
+      "critDmg": 1.55
+    },
+    "skills": [
+      {
+        "id": "veil_touch",
+        "name": "Chạm Màn",
+        "element": "dark",
+        "power": 42,
+        "energyCost": 0,
+        "category": "special"
+      },
+      {
+        "id": "empress_cleanse",
+        "name": "Màn Tẩy",
+        "element": "dark",
+        "power": 0,
+        "energyCost": 1,
+        "category": "status",
+        "effectType": "cleanse",
+        "effectChance": 1,
+        "effectDuration": 1
+      },
+      {
+        "id": "corona_hymn",
+        "name": "Khúc Nhật Hoa",
+        "element": "dark",
+        "power": 0,
+        "energyCost": 3,
+        "category": "status",
+        "effectType": "atk_up",
+        "effectChance": 1,
+        "effectDuration": 2,
+        "healPercent": 16
+      }
+    ]
+  }
+]
