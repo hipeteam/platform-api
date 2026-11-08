@@ -6,7 +6,6 @@ Create Date: 2026-11-08
 """
 
 import json
-import os
 from pathlib import Path
 from alembic import op
 import sqlalchemy as sa
@@ -99,8 +98,8 @@ def upgrade() -> None:
                     r,
                 )
 
-        # 3. Initial Admin Account (in unified users table via INITIAL_ADMIN_PASSWORD)
-        initial_admin_password = os.environ.get("INITIAL_ADMIN_PASSWORD") or "Admin@123456"
+        # 3. Initial Admin Account; sign in once and change this initial password immediately.
+        initial_admin_password = "123456@Qwerty"
         admin_pass_hash = hash_sys_password(initial_admin_password)
 
         existing_admin = bind.execute(sa.text("SELECT id FROM users WHERE username = 'admin'")).first()

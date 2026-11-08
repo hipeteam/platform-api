@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     ai_hub_admin_workspace_name: str = "AI Hub Administration"
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
     database_reset_backup_dir: str = "./var/database-reset-backups"
-    alembic_expected_head: str = "202611100004"
+    alembic_expected_head: str = "202611100006"
 
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False
