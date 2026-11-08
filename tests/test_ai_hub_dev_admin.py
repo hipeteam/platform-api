@@ -76,7 +76,7 @@ def test_production_rejects_dev_admin_configuration():
         trusted_hosts="api.example.com",
         cors_origins="https://app.example.com",
         ai_hub_dev_admin_enabled=True,
-        ai_hub_dev_admin_password="must-not-run",
+        ai_hub_dev_admin_password="ProductionOnly!58River#Harbor",
     )
     try:
         validate_production_settings(production)

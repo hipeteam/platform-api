@@ -22,7 +22,6 @@ from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import DevAdminTokenVerifier
 
-EXPECTED_ALEMBIC_HEAD = "20261106193000"
 
 
 def mask_database_url(database_url: str) -> str:
@@ -49,6 +48,8 @@ def validate_production_settings(app_settings: Settings) -> None:
         raise RuntimeError("Production requires explicit CORS_ORIGINS")
     if app_settings.ai_hub_dev_admin_enabled:
         raise RuntimeError("Production cannot enable AI_HUB_DEV_ADMIN_ENABLED")
+    if app_settings.ai_hub_dev_admin_allow_weak_password:
+        raise RuntimeError("Production cannot enable AI_HUB_DEV_ADMIN_ALLOW_WEAK_PASSWORD")
 
 
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
@@ -59,7 +60,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     async def lifespan(_: FastAPI):
         validate_production_settings(app_settings)
         record_event("database_connecting", status="STARTED")
-        if not is_production:
+        if app_settings.app_env.lower() == "test":
             Base.metadata.create_all(bind=db_engine)
         try:
             with db_engine.connect() as connection:
@@ -147,8 +148,9 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
             connection.execute(text("SELECT 1"))
             if is_production:
                 version = connection.execute(text("SELECT version_num FROM alembic_version LIMIT 1")).scalar_one_or_none()
-                if version != EXPECTED_ALEMBIC_HEAD:
-                    return JSONResponse({"status": "not_ready", "reason": "DATABASE_MIGRATION_REQUIRED", "expected_revision": EXPECTED_ALEMBIC_HEAD, "current_revision": version}, status_code=503)
+                expected_revision = app_settings.alembic_expected_head
+                if version != expected_revision:
+                    return JSONResponse({"status": "not_ready", "reason": "DATABASE_MIGRATION_REQUIRED", "expected_revision": expected_revision, "current_revision": version}, status_code=503)
         return {"status": "ready", "service": app_settings.app_name}
 
     return app

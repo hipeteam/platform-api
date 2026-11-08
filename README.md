@@ -111,6 +111,12 @@ pytest tests/
 
 Run migrations with `python -m alembic upgrade head`, then use `python scripts/ingest_capital_flow.py --help` for source ingestion and `python scripts/schedule_capital_flow.py --once --dry-run` for scheduler validation. Capital Flow API reads are database-backed by default and never fall back to fixtures. Deployment, source semantics, AI research activation, and known blockers are documented under `docs/capital-flow-radar/`.
 
+### One-time database reset to Backlog2Redmine
+
+The baseline `20261109110000` and reset `20261109120000` migrations keep only `versions`, `version_changelog_items`, and Alembic metadata. Before deleting application tables, reset writes all existing application rows (including B2R versions) to a JSON backup and verifies its SHA-256 digest. By default the backup is under `var/database-reset-backups/`; set `DATABASE_RESET_BACKUP_DIR` to durable storage (for example a mounted persistent volume) before deploying because container filesystems may be ephemeral. B2R version rows are restored automatically. The destructive migration is intentionally irreversible; retain the backup independently. On a new database, `alembic upgrade head` creates the clean B2R schema; subsequent runs are no-ops.
+
+Local AI Hub admin login is optional and must be explicitly configured with `AI_HUB_DEV_ADMIN_ENABLED=true`, `AI_HUB_DEV_ADMIN_USERNAME`, and `AI_HUB_DEV_ADMIN_PASSWORD`. Passwords shorter than 14 characters or common password phrases are rejected unless `AI_HUB_DEV_ADMIN_ALLOW_WEAK_PASSWORD=true` is explicitly enabled for local use. Production startup rejects both dev login and the weak-password override. There is no password management page; change the local credential in `.env` and restart the backend. Production admin access must use the configured external identity provider.
+
 ## 📁 Cấu trúc
 ```
 backend/

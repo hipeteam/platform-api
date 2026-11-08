@@ -4,6 +4,32 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+COMMON_ADMIN_PASSWORDS = {
+    "123456", "123456789", "12345678", "1234567890", "password", "password1",
+    "admin", "admin123", "administrator", "qwerty", "qwerty123", "letmein",
+    "welcome", "welcome123", "iloveyou", "abc123", "changeme", "passw0rd",
+    "111111", "000000", "123123", "root", "toor", "test", "guest",
+}
+
+
+def validate_admin_password(password: str | None) -> str | None:
+    if password is None:
+        return None
+    candidate = password.strip()
+    if not candidate:
+        return None
+    normalized = candidate.lower()
+    if len(candidate) < 14:
+        raise ValueError("AI_HUB_DEV_ADMIN_PASSWORD must be at least 14 characters")
+    if normalized in COMMON_ADMIN_PASSWORDS or any(
+        common in normalized for common in ("password", "admin", "qwerty", "letmein", "welcome", "changeme", "iloveyou")
+    ):
+        raise ValueError("AI_HUB_DEV_ADMIN_PASSWORD is a commonly used password")
+    if len(set(normalized)) < 7:
+        raise ValueError("AI_HUB_DEV_ADMIN_PASSWORD must use more varied characters")
+    return candidate
+
+
 class Settings(BaseSettings):
     app_name: str = "devnexus-api"
     app_env: str = "development"
@@ -62,10 +88,20 @@ class Settings(BaseSettings):
     # Local-only test login. Keep disabled unless explicitly enabled in development/test.
     ai_hub_dev_admin_enabled: bool = False
     ai_hub_dev_admin_username: str = "admin"
+    ai_hub_dev_admin_allow_weak_password: bool = False
     ai_hub_dev_admin_password: Optional[str] = None
     ai_hub_dev_admin_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     ai_hub_dev_admin_workspace_name: str = "AI Hub Development"
     ai_hub_dev_admin_workspace_slug: str = "ai-hub-development"
+    database_reset_backup_dir: str = "./var/database-reset-backups"
+    alembic_expected_head: str = "20261109120000"
+
+    @field_validator("ai_hub_dev_admin_password")
+    @classmethod
+    def validate_admin_password_setting(cls, value: str | None, info) -> str | None:
+        if info.data.get("ai_hub_dev_admin_allow_weak_password", False):
+            return value
+        return validate_admin_password(value)
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False
     ai_hub_session_cookie_samesite: str = "lax"
