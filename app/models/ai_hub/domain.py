@@ -97,3 +97,17 @@ class ActivityEvent(Base):
     request_id = Column(String(120), nullable=True, index=True)
     metadata_json = Column(JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PlatformQuotaReset(Base):
+    """Admin-managed quota refresh schedule; automatic checks can populate source later."""
+
+    __tablename__ = "ai_hub_platform_quota_resets"
+    id = Column(Integer, primary_key=True)
+    platform_key = Column(String(80), nullable=False, unique=True, index=True)
+    platform_name = Column(String(120), nullable=False)
+    reset_at = Column(DateTime(timezone=True), nullable=True)
+    timezone = Column(String(80), nullable=False, default="Asia/Ho_Chi_Minh", server_default="Asia/Ho_Chi_Minh")
+    note = Column(Text, nullable=False, default="", server_default="")
+    source = Column(String(20), nullable=False, default="MANUAL", server_default="MANUAL")
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

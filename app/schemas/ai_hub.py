@@ -1,6 +1,7 @@
+from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DevAdminLoginRequest(BaseModel):
@@ -121,3 +122,32 @@ class DashboardSummaryResponse(BaseModel):
     account_count: int
     usage_event_count: int
     active_gateway_key_count: int
+
+
+class PlatformQuotaResetRequest(BaseModel):
+    platform_key: str = Field(pattern="^[a-z0-9-]{1,80}$")
+    platform_name: str = Field(min_length=1, max_length=120)
+    reset_at: datetime | None = None
+    timezone: str = Field(default="Asia/Ho_Chi_Minh", min_length=1, max_length=80)
+    note: str = Field(default="", max_length=1000)
+
+    @field_validator("reset_at")
+    @classmethod
+    def require_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("reset_at must include a timezone")
+        return value.astimezone(timezone.utc) if value is not None else None
+
+
+class PlatformQuotaResetResponse(PlatformQuotaResetRequest):
+    id: int
+    source: Literal["MANUAL", "AUTOMATIC"]
+    updated_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("reset_at", "updated_at", mode="before")
+    @classmethod
+    def normalize_database_datetime(cls, value):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value

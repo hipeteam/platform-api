@@ -59,7 +59,7 @@ def test_reset_backup_migration_preserves_only_versions_and_changelog(tmp_path):
     engine.dispose()
 
 
-def test_fresh_database_upgrade_creates_only_b2r_tables(tmp_path):
+def test_fresh_database_upgrade_creates_complete_feature_schema(tmp_path):
     backend = Path(__file__).parents[1]
     database = tmp_path / "fresh.sqlite"
     env = os.environ.copy()
@@ -78,10 +78,9 @@ def test_fresh_database_upgrade_creates_only_b2r_tables(tmp_path):
 
     migrated = create_engine(f"sqlite:///{database.as_posix()}")
     with migrated.connect() as connection:
-        assert set(inspect(connection).get_table_names()) == {
-            "alembic_version", "versions", "version_changelog_items"
-        }
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "20261109120000"
+        tables = set(inspect(connection).get_table_names())
+        assert {"alembic_version", "versions", "version_changelog_items", "ai_hub_platform_quota_resets", "user_pets", "battle_pvp_matches", "slither_score_records", "anima_cloud_saves", "observations"}.issubset(tables)
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "20261109130000"
         connection.execute(text(
             "INSERT INTO versions (name, version_number, product_slug, is_latest) "
             "VALUES ('Release one', '1.0.0', 'backlog2redmine', 1)"
@@ -94,3 +93,39 @@ def test_fresh_database_upgrade_creates_only_b2r_tables(tmp_path):
             ))
         connection.rollback()
     migrated.dispose()
+
+
+def test_feature_schema_upgrade_keeps_existing_b2r_rows(tmp_path):
+    backend = Path(__file__).parents[1]
+    database = tmp_path / "existing-b2r.sqlite"
+    database_url = f"sqlite:///{database.as_posix()}"
+    existing = create_engine(database_url)
+    with existing.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(255) PRIMARY KEY)"))
+        connection.execute(text("INSERT INTO alembic_version VALUES ('20261109120000')"))
+        connection.execute(text("CREATE TABLE versions (id INTEGER PRIMARY KEY, product_slug VARCHAR(100) NOT NULL, name VARCHAR(100) NOT NULL, description TEXT, version_number VARCHAR(50) NOT NULL, is_latest BOOLEAN, release_date DATETIME, download_url VARCHAR(500), created_at DATETIME, updated_at DATETIME)"))
+        connection.execute(text("INSERT INTO versions (id, product_slug, name, version_number, is_latest) VALUES (41, 'backlog2redmine', 'B2R', '9.9.9', 1)"))
+        connection.execute(text("CREATE TABLE version_changelog_items (id INTEGER PRIMARY KEY, version_id INTEGER NOT NULL, type VARCHAR(50), text TEXT NOT NULL, level INTEGER, order_index INTEGER)"))
+        connection.execute(text("INSERT INTO version_changelog_items VALUES (72, 41, 'Fixed', 'Preserve this release note', 0, 0)"))
+    existing.dispose()
+
+    env = os.environ.copy()
+    env["DATABASE_URL"] = database_url
+    env["DATABASE_RESET_BACKUP_DIR"] = str(tmp_path / "backups")
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=backend,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    upgraded = create_engine(database_url)
+    with upgraded.connect() as connection:
+        tables = set(inspect(connection).get_table_names())
+        assert {"versions", "version_changelog_items", "ai_hub_platform_quota_resets", "user_pets", "battle_pvp_matches", "slither_score_records", "anima_cloud_saves", "observations"}.issubset(tables)
+        assert connection.execute(text("SELECT version_number FROM versions WHERE id=41")).scalar_one() == "9.9.9"
+        assert connection.execute(text("SELECT text FROM version_changelog_items WHERE id=72")).scalar_one() == "Preserve this release note"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "20261109130000"
+    upgraded.dispose()

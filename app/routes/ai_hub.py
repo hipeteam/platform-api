@@ -2,12 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
-from app.models.ai_hub import ActivityEvent, CredentialReference, GatewayApiKey, Provider, ProviderAccount, RoutingPolicy, UsageEvent
-from app.schemas.ai_hub import AccountCreateRequest, AccountResponse, ActivityEventResponse, CurrentIdentityResponse, DashboardSummaryResponse, DevAdminLoginRequest, DevAdminLoginResponse, GatewayKeyCreateRequest, GatewayKeyCreateResponse, ProviderResponse, QuotaResponse, RoutingPolicyRequest, RoutingPolicyResponse, UsageEventResponse
+from app.models.ai_hub import ActivityEvent, CredentialReference, GatewayApiKey, PlatformQuotaReset, Provider, ProviderAccount, RoutingPolicy, UsageEvent
+from app.schemas.ai_hub import AccountCreateRequest, AccountResponse, ActivityEventResponse, CurrentIdentityResponse, DashboardSummaryResponse, DevAdminLoginRequest, DevAdminLoginResponse, GatewayKeyCreateRequest, GatewayKeyCreateResponse, PlatformQuotaResetRequest, PlatformQuotaResetResponse, ProviderResponse, QuotaResponse, RoutingPolicyRequest, RoutingPolicyResponse, UsageEventResponse
 from app.services.ai_hub.security import AuthenticatedIdentity, DevAdminTokenVerifier, require_ai_hub_admin, require_identity
 from app.services.ai_hub.gateway_keys import create_gateway_key
 from app.services.ai_hub.usage import list_usage
 from app.services.ai_hub.workspaces import ensure_dev_admin_workspace, require_workspace_membership, require_workspace_role
+from app.services.ai_hub.platform_quota_resets import list_platform_quota_resets, save_platform_quota_reset
 
 router = APIRouter(prefix="/ai-hub", tags=["ai-hub"])
 
@@ -173,3 +174,15 @@ def summary(workspace_id: int = Query(..., ge=1), identity: AuthenticatedIdentit
         usage_event_count=db.query(UsageEvent).filter(UsageEvent.workspace_id == workspace_id).count(),
         active_gateway_key_count=db.query(GatewayApiKey).filter(GatewayApiKey.workspace_id == workspace_id, GatewayApiKey.revoked_at.is_(None)).count(),
     )
+
+
+@router.get("/platform-quota-resets", response_model=list[PlatformQuotaResetResponse])
+def platform_quota_resets(identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), db: Session = Depends(get_db)) -> list[PlatformQuotaReset]:
+    return list_platform_quota_resets(db)
+
+
+@router.put("/platform-quota-resets/{platform_key}", response_model=PlatformQuotaResetResponse)
+def set_platform_quota_reset(platform_key: str, payload: PlatformQuotaResetRequest, identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), db: Session = Depends(get_db)) -> PlatformQuotaReset:
+    if platform_key != payload.platform_key:
+        raise HTTPException(status_code=422, detail="Platform key mismatch")
+    return save_platform_quota_reset(db, platform_key, payload)

@@ -6,11 +6,12 @@ from .domain import (
     GatewayApiKey,
     Provider,
     ProviderAccount,
+    PlatformQuotaReset,
     RoutingPolicy,
     UsageEvent,
 )
 
 __all__ = [
     "UserIdentity", "Workspace", "WorkspaceMembership", "Provider", "ProviderAccount",
-    "CredentialReference", "UsageEvent", "RoutingPolicy", "GatewayApiKey", "ActivityEvent",
+    "CredentialReference", "UsageEvent", "RoutingPolicy", "GatewayApiKey", "ActivityEvent", "PlatformQuotaReset",
 ]

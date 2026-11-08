@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     ai_hub_dev_admin_workspace_name: str = "AI Hub Development"
     ai_hub_dev_admin_workspace_slug: str = "ai-hub-development"
     database_reset_backup_dir: str = "./var/database-reset-backups"
-    alembic_expected_head: str = "20261109120000"
+    alembic_expected_head: str = "20261109130000"
 
     @field_validator("ai_hub_dev_admin_password")
     @classmethod
