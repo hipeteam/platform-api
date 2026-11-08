@@ -21,7 +21,7 @@ from app.models import system_user as system_user_models  # noqa: F401
 from app.routes import ai_hub, anima_accounts, battle_pets, capital_flow, gateway, love_lab, pet_world, versions, slither_arena
 from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
-from app.services.ai_hub.security import AdminPasswordTokenVerifier, AdminSessionVerifier
+from app.services.ai_hub.security import AdminSessionVerifier
 
 
 
@@ -78,18 +78,8 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         lifespan=lifespan,
     )
     app.state.settings = app_settings
-    use_database_admin = is_production or (
-        app_settings.app_env.lower() in {"development", "local"}
-        and not (app_settings.ai_hub_dev_admin_enabled and app_settings.ai_hub_dev_admin_password)
-    )
-    if use_database_admin:
-        app.state.ai_hub_identity_verifier = AdminSessionVerifier()
-    elif app_settings.ai_hub_dev_admin_enabled and app_settings.ai_hub_dev_admin_password:
-        app.state.ai_hub_identity_verifier = AdminPasswordTokenVerifier(
-            app_settings.ai_hub_dev_admin_username,
-            app_settings.ai_hub_dev_admin_password,
-            app_settings.ai_hub_dev_admin_token_ttl_seconds,
-        )
+    if app_settings.app_env.lower() != "test":
+        app.state.ai_hub_identity_verifier = AdminSessionVerifier(app_settings.ai_hub_admin_token_ttl_seconds)
 
     origins_list = [
         origin.strip().rstrip("/")

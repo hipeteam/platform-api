@@ -4,8 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.system_user import SystemUser
-from app.services.system_user_passwords import hash_password, verify_password
-from app.config.settings import validate_admin_password
+from app.services.system_user_passwords import hash_password, validate_admin_password, verify_password
 
 
 _USERNAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{2,79}$")

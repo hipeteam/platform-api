@@ -31,7 +31,6 @@ def get_test_client():
         app_env="test",
         database_url="sqlite:///:memory:",
         cors_origins="http://localhost:3000",
-        ai_hub_dev_admin_enabled=False,
     )
 
     app = create_app(app_settings=test_settings, db_engine=engine)

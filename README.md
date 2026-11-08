@@ -117,7 +117,7 @@ The migration chain is `20261109110000` (B2R baseline), `20261109120000` (one-ti
 
 Feature tables use namespaced names such as `ai_hub_*`, `anima_*`, `battle_*`, `user_pet_*`, and `slither_*`. Capital Flow tables retain their domain names and are referenced directly by its services. B2R's `versions` and `version_changelog_items` names are retained because the API and scripts use them. The admin-managed AI platform quota reset page is `/admin/ai-hub/quota-resets`; its records are stored in `ai_hub_platform_quota_resets` and require AI Hub admin access.
 
-Local AI Hub dev login can use `AI_HUB_DEV_ADMIN_*` settings; production ignores those local-only settings. In production, admins authenticate against `system_users`; create the first account once with `python -m app.cli.seed_admin`. The command prompts for the username and password without echoing the password, stores a salted PBKDF2 hash, and refuses to overwrite an existing username. Run `python -m alembic upgrade head` before seeding. Common passwords are rejected. Admin sessions use short-lived bearer tokens and rate-limit repeated failed logins.
+Admins authenticate against `system_users` in every non-test environment. Create the first account once with `python -m app.cli.seed_admin` after migrations; the command prompts for the username and password without echoing the password, stores a salted PBKDF2 hash, and refuses to overwrite an existing username. No admin username or password is read from `.env`. Common passwords are rejected. Admin sessions use short-lived bearer tokens and rate-limit repeated failed logins.
 
 ## 📁 Cấu trúc
 ```

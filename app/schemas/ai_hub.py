@@ -4,12 +4,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class DevAdminLoginRequest(BaseModel):
+class AdminLoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=256)
 
 
-class DevAdminLoginResponse(BaseModel):
+class AdminLoginResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: int

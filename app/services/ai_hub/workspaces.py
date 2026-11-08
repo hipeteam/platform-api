@@ -44,7 +44,7 @@ def require_workspace_role(db: Session, identity: AuthenticatedIdentity, workspa
     return membership
 
 
-def ensure_dev_admin_workspace(
+def ensure_admin_workspace(
     db: Session,
     identity: AuthenticatedIdentity,
     *,
