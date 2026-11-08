@@ -1,14 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 
 from app.database.session import get_db
 from app.models.ai_hub import ActivityEvent, CredentialReference, GatewayApiKey, PlatformQuotaReset, Provider, ProviderAccount, RoutingPolicy, UsageEvent
 from app.schemas.ai_hub import AccountCreateRequest, AccountResponse, ActivityEventResponse, CurrentIdentityResponse, DashboardSummaryResponse, DevAdminLoginRequest, DevAdminLoginResponse, GatewayKeyCreateRequest, GatewayKeyCreateResponse, PlatformQuotaResetRequest, PlatformQuotaResetResponse, ProviderResponse, QuotaResponse, RoutingPolicyRequest, RoutingPolicyResponse, UsageEventResponse
-from app.services.ai_hub.security import AuthenticatedIdentity, DevAdminTokenVerifier, require_ai_hub_admin, require_identity
+from app.services.ai_hub.security import AdminPasswordTokenVerifier, AdminSessionVerifier, AuthenticatedIdentity, require_ai_hub_admin, require_identity
 from app.services.ai_hub.gateway_keys import create_gateway_key
 from app.services.ai_hub.usage import list_usage
 from app.services.ai_hub.workspaces import ensure_dev_admin_workspace, require_workspace_membership, require_workspace_role
 from app.services.ai_hub.platform_quota_resets import list_platform_quota_resets, save_platform_quota_reset
+from app.services.system_users import authenticate_admin_user
 
 router = APIRouter(prefix="/ai-hub", tags=["ai-hub"])
 
@@ -17,14 +19,32 @@ router = APIRouter(prefix="/ai-hub", tags=["ai-hub"])
 @router.post("/auth/login", response_model=DevAdminLoginResponse)
 def dev_login(payload: DevAdminLoginRequest, response: Response, request: Request, db: Session = Depends(get_db)) -> DevAdminLoginResponse:
     verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
-    if not isinstance(verifier, DevAdminTokenVerifier):
-        raise HTTPException(status_code=404, detail="Development admin login is disabled")
-    token, expires_in = verifier.issue(payload.username, payload.password)
+    client_key = request.client.host if request.client else "unknown"
+    if isinstance(verifier, AdminPasswordTokenVerifier):
+        token, expires_in = verifier.issue(payload.username, payload.password, client_key)
+        identity = verifier.identity()
+    elif isinstance(verifier, AdminSessionVerifier):
+        verifier.check_login_allowed(client_key)
+        user = authenticate_admin_user(db, payload.username, payload.password)
+        if user is None:
+            verifier.record_failed_login(client_key)
+            raise HTTPException(status_code=401, detail="Invalid admin credentials")
+        user.last_login_at = datetime.now(timezone.utc)
+        identity = AuthenticatedIdentity(
+            issuer="db://system-users",
+            subject=str(user.id),
+            display_name=user.username,
+            roles=(user.role,),
+            scopes=("ai_hub:admin",) if user.role == "admin" else (),
+        )
+        token, expires_in = verifier.issue(identity, client_key)
+    else:
+        raise HTTPException(status_code=404, detail="Admin login is not configured")
     app_settings = request.app.state.settings
     try:
         membership = ensure_dev_admin_workspace(
             db,
-            verifier.identity(),
+            identity,
             name=app_settings.ai_hub_dev_admin_workspace_name,
             slug=app_settings.ai_hub_dev_admin_workspace_slug,
         )
@@ -42,8 +62,8 @@ def _set_session_cookie(response: Response, request: Request, token: str, expire
         value=token,
         max_age=expires_in,
         httponly=True,
-        secure=app_settings.ai_hub_session_cookie_secure,
-        samesite=app_settings.ai_hub_session_cookie_samesite,
+        secure=app_settings.ai_hub_session_cookie_secure or app_settings.app_env.lower() == "production",
+        samesite="none" if app_settings.app_env.lower() == "production" else app_settings.ai_hub_session_cookie_samesite,
         path="/",
     )
 
@@ -52,8 +72,12 @@ def _set_session_cookie(response: Response, request: Request, token: str, expire
 def logout(response: Response, request: Request) -> None:
     cookie_name = request.app.state.settings.ai_hub_session_cookie_name
     token = request.cookies.get(cookie_name)
+    if not token:
+        scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() == "bearer":
+            token = bearer.strip()
     verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
-    if token and isinstance(verifier, DevAdminTokenVerifier):
+    if token and isinstance(verifier, (AdminPasswordTokenVerifier, AdminSessionVerifier)):
         verifier.revoke(token)
     response.delete_cookie(cookie_name, path="/")
 

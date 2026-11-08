@@ -12,6 +12,7 @@ branch_labels = None
 depends_on = None
 
 B2R_TABLES = {"versions", "version_changelog_items"}
+LATER_MIGRATION_TABLES = {"system_users"}
 
 
 def upgrade() -> None:
@@ -20,12 +21,12 @@ def upgrade() -> None:
     if not B2R_TABLES.issubset(existing):
         raise RuntimeError("B2R version tables are missing; refusing to initialize feature schemas")
     for table in Base.metadata.sorted_tables:
-        if table.name not in B2R_TABLES and table.name != "alembic_version":
+        if table.name not in B2R_TABLES | LATER_MIGRATION_TABLES and table.name != "alembic_version":
             table.create(bind=bind, checkfirst=True)
 
 
 def downgrade() -> None:
     bind = op.get_bind()
     for table in reversed(Base.metadata.sorted_tables):
-        if table.name not in B2R_TABLES and table.name != "alembic_version":
+        if table.name not in B2R_TABLES | LATER_MIGRATION_TABLES and table.name != "alembic_version":
             table.drop(bind=bind, checkfirst=True)

@@ -17,10 +17,11 @@ from app.models import love_pet as love_pet_models  # noqa: F401
 from app.models import battle_pet as battle_pet_models  # noqa: F401
 from app.models import slither_arena as slither_arena_models  # noqa: F401
 from app.models import anima_account as anima_account_models  # noqa: F401
+from app.models import system_user as system_user_models  # noqa: F401
 from app.routes import ai_hub, anima_accounts, battle_pets, capital_flow, gateway, love_lab, pet_world, versions, slither_arena
 from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
-from app.services.ai_hub.security import DevAdminTokenVerifier
+from app.services.ai_hub.security import AdminPasswordTokenVerifier, AdminSessionVerifier
 
 
 
@@ -46,10 +47,6 @@ def validate_production_settings(app_settings: Settings) -> None:
         raise RuntimeError("Production requires a server database; SQLite is not supported")
     if not app_settings.cors_origins or "*" in {origin.strip() for origin in app_settings.cors_origins.split(",") if origin.strip()}:
         raise RuntimeError("Production requires explicit CORS_ORIGINS")
-    if app_settings.ai_hub_dev_admin_enabled:
-        raise RuntimeError("Production cannot enable AI_HUB_DEV_ADMIN_ENABLED")
-    if app_settings.ai_hub_dev_admin_allow_weak_password:
-        raise RuntimeError("Production cannot enable AI_HUB_DEV_ADMIN_ALLOW_WEAK_PASSWORD")
 
 
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
@@ -81,12 +78,14 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         lifespan=lifespan,
     )
     app.state.settings = app_settings
-    if (
-        not is_production
-        and app_settings.ai_hub_dev_admin_enabled
-        and app_settings.ai_hub_dev_admin_password
-    ):
-        app.state.ai_hub_identity_verifier = DevAdminTokenVerifier(
+    use_database_admin = is_production or (
+        app_settings.app_env.lower() in {"development", "local"}
+        and not (app_settings.ai_hub_dev_admin_enabled and app_settings.ai_hub_dev_admin_password)
+    )
+    if use_database_admin:
+        app.state.ai_hub_identity_verifier = AdminSessionVerifier()
+    elif app_settings.ai_hub_dev_admin_enabled and app_settings.ai_hub_dev_admin_password:
+        app.state.ai_hub_identity_verifier = AdminPasswordTokenVerifier(
             app_settings.ai_hub_dev_admin_username,
             app_settings.ai_hub_dev_admin_password,
             app_settings.ai_hub_dev_admin_token_ttl_seconds,

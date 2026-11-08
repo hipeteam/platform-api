@@ -29,7 +29,7 @@ def test_weak_admin_password_requires_explicit_dev_override():
     assert settings.ai_hub_dev_admin_password == "gain3"
 
 
-def test_production_rejects_weak_admin_password_override():
+def test_production_ignores_weak_dev_password_override():
     settings = Settings(
         _env_file=None,
         app_env="production",
@@ -37,7 +37,9 @@ def test_production_rejects_weak_admin_password_override():
         cors_origins="https://app.example.com",
         ai_hub_dev_admin_allow_weak_password=True,
     )
-    from app.main import validate_production_settings
+    from app.main import create_app, validate_production_settings
+    from app.services.ai_hub.security import AdminSessionVerifier
 
-    with pytest.raises(RuntimeError, match="AI_HUB_DEV_ADMIN_ALLOW_WEAK_PASSWORD"):
-        validate_production_settings(settings)
+    validate_production_settings(settings)
+    app = create_app(settings)
+    assert isinstance(app.state.ai_hub_identity_verifier, AdminSessionVerifier)

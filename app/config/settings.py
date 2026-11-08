@@ -20,13 +20,13 @@ def validate_admin_password(password: str | None) -> str | None:
         return None
     normalized = candidate.lower()
     if len(candidate) < 14:
-        raise ValueError("AI_HUB_DEV_ADMIN_PASSWORD must be at least 14 characters")
+        raise ValueError("Admin password must be at least 14 characters")
     if normalized in COMMON_ADMIN_PASSWORDS or any(
         common in normalized for common in ("password", "admin", "qwerty", "letmein", "welcome", "changeme", "iloveyou")
     ):
-        raise ValueError("AI_HUB_DEV_ADMIN_PASSWORD is a commonly used password")
+        raise ValueError("Admin password is a commonly used password")
     if len(set(normalized)) < 7:
-        raise ValueError("AI_HUB_DEV_ADMIN_PASSWORD must use more varied characters")
+        raise ValueError("Admin password must use more varied characters")
     return candidate
 
 
@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     ai_hub_dev_admin_workspace_name: str = "AI Hub Development"
     ai_hub_dev_admin_workspace_slug: str = "ai-hub-development"
     database_reset_backup_dir: str = "./var/database-reset-backups"
-    alembic_expected_head: str = "20261109130000"
+    alembic_expected_head: str = "20261109140000"
 
     @field_validator("ai_hub_dev_admin_password")
     @classmethod
@@ -102,6 +102,8 @@ class Settings(BaseSettings):
         if info.data.get("ai_hub_dev_admin_allow_weak_password", False):
             return value
         return validate_admin_password(value)
+
+
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False
     ai_hub_session_cookie_samesite: str = "lax"

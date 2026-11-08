@@ -79,8 +79,8 @@ def test_fresh_database_upgrade_creates_complete_feature_schema(tmp_path):
     migrated = create_engine(f"sqlite:///{database.as_posix()}")
     with migrated.connect() as connection:
         tables = set(inspect(connection).get_table_names())
-        assert {"alembic_version", "versions", "version_changelog_items", "ai_hub_platform_quota_resets", "user_pets", "battle_pvp_matches", "slither_score_records", "anima_cloud_saves", "observations"}.issubset(tables)
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "20261109130000"
+        assert {"alembic_version", "versions", "version_changelog_items", "ai_hub_platform_quota_resets", "user_pets", "battle_pvp_matches", "slither_score_records", "anima_cloud_saves", "observations", "system_users"}.issubset(tables)
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "20261109140000"
         connection.execute(text(
             "INSERT INTO versions (name, version_number, product_slug, is_latest) "
             "VALUES ('Release one', '1.0.0', 'backlog2redmine', 1)"
@@ -124,8 +124,8 @@ def test_feature_schema_upgrade_keeps_existing_b2r_rows(tmp_path):
     upgraded = create_engine(database_url)
     with upgraded.connect() as connection:
         tables = set(inspect(connection).get_table_names())
-        assert {"versions", "version_changelog_items", "ai_hub_platform_quota_resets", "user_pets", "battle_pvp_matches", "slither_score_records", "anima_cloud_saves", "observations"}.issubset(tables)
+        assert {"versions", "version_changelog_items", "ai_hub_platform_quota_resets", "user_pets", "battle_pvp_matches", "slither_score_records", "anima_cloud_saves", "observations", "system_users"}.issubset(tables)
         assert connection.execute(text("SELECT version_number FROM versions WHERE id=41")).scalar_one() == "9.9.9"
         assert connection.execute(text("SELECT text FROM version_changelog_items WHERE id=72")).scalar_one() == "Preserve this release note"
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "20261109130000"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "20261109140000"
     upgraded.dispose()
