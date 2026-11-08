@@ -20,6 +20,8 @@ from app.services.anima_save_guard import guard_snapshot
 from app.services.system_user_passwords import verify_password as verify_sys_password
 
 router = APIRouter(prefix="/anima/accounts", tags=["Anima Accounts"])
+auth_router = APIRouter(prefix="/auth", tags=["Auth"])
+accounts_router = APIRouter(prefix="/accounts", tags=["Accounts"])
 
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30
 MAX_SNAPSHOT_BYTES = 900_000
@@ -350,3 +352,17 @@ def write_save(
         row.updated_at = now
     db.commit()
     return SaveResponse(revision=row.revision, snapshot=row.snapshot, updated_at=row.updated_at.isoformat())
+
+
+# Register core authentication and account routes across /auth and /accounts
+for r in (auth_router, accounts_router):
+    r.add_api_route("/me", read_current_profile, methods=["GET"], response_model=PlayerResponse)
+    r.add_api_route("/profile/change-password", change_password, methods=["POST"], response_model=dict[str, str])
+    r.add_api_route("/register", register_account, methods=["POST"], response_model=AuthResponse, status_code=201)
+    r.add_api_route("/login", login_account, methods=["POST"], response_model=AuthResponse)
+    r.add_api_route("/profile", update_profile, methods=["PATCH"], response_model=PlayerResponse)
+
+accounts_router.add_api_route("/claim-starter", claim_starter_pack, methods=["POST"], response_model=dict[str, Any])
+accounts_router.add_api_route("/save", read_save, methods=["GET"], response_model=SaveResponse)
+accounts_router.add_api_route("/save", write_save, methods=["PUT"], response_model=SaveResponse)
+
