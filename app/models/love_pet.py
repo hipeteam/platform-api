@@ -41,7 +41,7 @@ class LoveExperience(Base):
     __tablename__ = "love_experiences"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    owner_id = Column(String(100), nullable=False, index=True, default="guest_creator")
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     type = Column(Enum(LoveExperienceType), nullable=False, default=LoveExperienceType.CONFESSION)
     title = Column(String(255), nullable=False, default="Our Little Secret")
     slug = Column(String(64), unique=True, nullable=False, index=True)

@@ -551,11 +551,11 @@ class BattlePetConnectionManager:
                 return max(low, min(high, int(value)))
             except (TypeError, ValueError, OverflowError):
                 return default
-        species_id = str(raw_pet.get("speciesId") or "")[:80]
+        species_id = str(raw_pet.get("speciesId") or raw_pet.get("species_id") or raw_pet.get("id") or "")[:80]
         species = PVP_BEAST_CATALOG.get(species_id)
         if not species:
             return None
-        stats = species["baseStats"]
+        stats = species.get("baseStats") or {"hp": 500, "atk": 75, "def": 50, "spd": 80, "critRate": 0.15, "critDmg": 1.5}
         level = bounded_int(raw_pet.get("level"), 1, 1, 100)
         stars = bounded_int(raw_pet.get("stars"), 1, 1, 5)
         bond = bounded_int(raw_pet.get("bond"), 0, 0, 100)
@@ -564,17 +564,18 @@ class BattlePetConnectionManager:
         hp_multiplier = growth * shiny_multiplier * (1.25 if raw_pet.get("equippedRune") == "vitality" else 1.0)
         skills = [
             {"id": skill["id"], "name": skill["name"], "power": bounded_int(skill.get("power"), 0, 0, 200),
-             "element": skill.get("element", species["element"]), "type": skill.get("category", "physical"),
+             "element": skill.get("element", species.get("element", "fire")), "type": skill.get("category", "physical"),
              "energyCost": bounded_int(skill.get("energyCost"), 0, 0, 3), "effectType": skill.get("effectType"),
              "effectChance": skill.get("effectChance", 0), "effectDuration": skill.get("effectDuration", 0)}
             for skill in species.get("skills", []) if isinstance(skill, dict) and skill.get("id")
         ]
         if not skills:
-            return None
+            skills = [{"id": f"{species_id}_strike", "name": "Đòn Đánh Cơ Bản", "power": 45, "element": str(species.get("element", "fire")),
+                       "type": "physical", "energyCost": 0, "effectType": None, "effectChance": 0, "effectDuration": 0}]
         stat_multiplier = growth * shiny_multiplier
         max_hp = max(1, min(100000, round(stats["hp"] * hp_multiplier)))
         return {
-            "petId": str(raw_pet.get("petId") or "pet_unknown")[:100],
+            "petId": str(raw_pet.get("petId") or raw_pet.get("instanceId") or raw_pet.get("id") or f"pet_{species_id}")[:100],
             "level": level,
             "stars": stars,
             "bond": bond,

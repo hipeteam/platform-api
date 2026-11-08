@@ -96,3 +96,43 @@ def test_virtual_pet_flow(client):
     assert data["success"] is True
     assert data["pet"]["hunger"] >= 85.0
     assert data["pet"]["xp"] > 0
+
+
+def test_love_lab_admin_rbac_and_owner_id(client):
+    from app.database.session import get_db
+    from app.models.user import User
+    from app.services.system_user_passwords import hash_password
+
+    db = next(client.app.dependency_overrides[get_db]())
+    try:
+        if not db.query(User).filter_by(username='admin').first():
+            db.add(User(
+                username='admin',
+                email='admin@devnexus.local',
+                display_name='Admin',
+                password_hash=hash_password('Admin@123456'),
+                role='admin',
+                is_active=True,
+            ))
+            db.commit()
+    finally:
+        db.close()
+
+    # 1. Unlock using admin credentials
+    unlock_res = client.post('/api/love-lab/unlock', json={'username': 'admin', 'password': 'Admin@123456'})
+    assert unlock_res.status_code == 200
+    token = unlock_res.json()['token']
+
+    # 2. Check session is authenticated
+    session_res = client.get('/api/love-lab/session', headers={'Authorization': f'Bearer {token}'})
+    assert session_res.status_code == 200
+    assert session_res.json()['authenticated'] is True
+
+    # 3. Create experience with admin token
+    create_res = client.post(
+        '/api/love-lab/experiences',
+        json={'type': 'confession', 'title': 'Admin Story', 'recipient_name': 'Beloved'},
+        headers={'Authorization': f'Bearer {token}'},
+    )
+    assert create_res.status_code == 200
+    assert create_res.json()['title'] == 'Admin Story'

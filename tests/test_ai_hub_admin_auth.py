@@ -63,7 +63,8 @@ def test_seeded_admin_logs_in_and_receives_admin_bearer_session(client):
     db = next(client.app.dependency_overrides[get_db]())
     try:
         workspace = db.query(Workspace).filter_by(slug="ai-hub-admin").one()
-        identity_row = db.query(UserIdentity).filter_by(issuer="db://system-users", subject="1").one()
+        subject = identity.json()["subject"]
+        identity_row = db.query(UserIdentity).filter_by(issuer="db://system-users", subject=subject).one()
         membership = db.query(WorkspaceMembership).filter_by(
             workspace_id=workspace.id,
             user_identity_id=identity_row.id,

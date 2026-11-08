@@ -111,3 +111,67 @@ class PlatformQuotaReset(Base):
     note = Column(Text, nullable=False, default="", server_default="")
     source = Column(String(20), nullable=False, default="MANUAL", server_default="MANUAL")
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class UserQuotaRecord(Base):
+    """Individual user account quotas for AI providers (Codex, Antigravity, Cursor, etc.)."""
+
+    __tablename__ = "ai_hub_user_quotas"
+    __table_args__ = (
+        UniqueConstraint("platform_key", "account_name", name="uq_ai_hub_user_quotas_platform_account"),
+        Index("ix_ai_hub_user_quotas_platform_key", "platform_key"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    platform_key = Column(String(80), nullable=False)
+    account_name = Column(String(120), nullable=False)
+    user_email = Column(String(120), nullable=True)
+    plan_tier = Column(String(80), nullable=False, default="Free", server_default="Free")
+    quota_remaining = Column(Integer, nullable=True)
+    quota_limit = Column(Integer, nullable=True)
+    quota_unit = Column(String(40), nullable=False, default="requests", server_default="requests")
+    reset_at = Column(DateTime(timezone=True), nullable=True)
+    timezone = Column(String(80), nullable=False, default="Asia/Ho_Chi_Minh", server_default="Asia/Ho_Chi_Minh")
+    cooldown_until = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String(30), nullable=False, default="ACTIVE", server_default="ACTIVE")
+    source = Column(String(30), nullable=False, default="MANUAL", server_default="MANUAL")
+    sync_policy_note = Column(
+        String(255),
+        nullable=False,
+        default="Policy-compliant passive sync only; active scraping prohibited to prevent ban",
+        server_default="Policy-compliant passive sync only; active scraping prohibited to prevent ban",
+    )
+    note = Column(Text, nullable=False, default="", server_default="")
+    telemetry_json = Column(JSON, nullable=True)
+    quota_windows_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    agent = relationship("UserQuotaAgent", back_populates="quota", uselist=False, cascade="all, delete-orphan")
+
+    @property
+    def agent_paired(self) -> bool:
+        return self.agent is not None
+
+    @property
+    def agent_last_seen_at(self):
+        return self.agent.last_seen_at if self.agent is not None else None
+
+    @property
+    def quota_windows(self):
+        if self.quota_windows_json is not None:
+            return self.quota_windows_json
+        telemetry = self.telemetry_json or {}
+        return telemetry.get("windows", [])
+
+
+class UserQuotaAgent(Base):
+    """Revocable, per-quota credential for an explicitly paired local collector."""
+
+    __tablename__ = "ai_hub_user_quota_agents"
+
+    id = Column(Integer, primary_key=True)
+    quota_id = Column(Integer, ForeignKey("ai_hub_user_quotas.id", ondelete="CASCADE"), nullable=False, unique=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    quota = relationship("UserQuotaRecord", back_populates="agent")

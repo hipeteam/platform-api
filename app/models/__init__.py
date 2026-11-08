@@ -1,4 +1,33 @@
-from app.models import capital_flow_persistence  # noqa: F401
-from app.models.ai_hub import UserIdentity
+from app.models import (
+    ai_hub,
+    anima_account,
+    battle_pet,
+    capital_flow_persistence,
+    love_pet,
+    slither_arena,
+    system_user,
+    user,
+    version,
+)
+from app.models.ai_hub import UserIdentity, UserQuotaRecord
+from app.models.user import Role, User, UserCloudSave, AnimaCloudSave, AnimaPlayer, SystemUser
 
-__all__ = ["UserIdentity"]
+__all__ = [
+    "Role",
+    "User",
+    "SystemUser",
+    "AnimaPlayer",
+    "UserCloudSave",
+    "AnimaCloudSave",
+    "UserIdentity",
+    "UserQuotaRecord",
+    "ai_hub",
+    "anima_account",
+    "battle_pet",
+    "capital_flow_persistence",
+    "love_pet",
+    "slither_arena",
+    "system_user",
+    "user",
+    "version",
+]

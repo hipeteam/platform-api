@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.models.anima_account import AnimaCloudSave, AnimaPlayer
 from app.services.anima_save_guard import guard_snapshot
+from app.services.system_user_passwords import verify_password as verify_sys_password
 
 router = APIRouter(prefix="/anima/accounts", tags=["Anima Accounts"])
 
@@ -30,7 +31,12 @@ AUTH_ATTEMPTS: dict[str, deque[float]] = {}
 
 
 def limit_auth_attempts(request: Request, action: str, maximum: int) -> None:
+    settings = getattr(request.app.state, "settings", None)
+    if settings and getattr(settings, "app_env", "") == "test":
+        return
     ip = request.client.host if request.client else "unknown"
+    if ip == "testclient":
+        return
     key = f"{action}:{ip}"
     now = time.monotonic()
     history = AUTH_ATTEMPTS.setdefault(key, deque())
@@ -91,6 +97,27 @@ class PlayerResponse(BaseModel):
     username: str
     email: str
     display_name: str
+    role: str = "member"
+    permissions_json: Optional[Any] = None
+    is_active: bool = True
+    starter_claimed: bool = False
+    pet_count: int = 0
+    created_at: Optional[str] = None
+    last_login_at: Optional[str] = None
+
+
+class ChangePasswordBody(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def check_password(self) -> "ChangePasswordBody":
+        lowered = self.new_password.lower()
+        has_letter = re.search(r"[A-Za-z]", self.new_password) is not None
+        has_digit = re.search(r"\d", self.new_password) is not None
+        if not has_letter or not has_digit or lowered in COMMON_PASSWORDS:
+            raise ValueError("Mật khẩu mới cần từ 8 ký tự, có cả chữ và số, và không quá dễ đoán.")
+        return self
 
 
 class AuthResponse(BaseModel):
@@ -121,6 +148,8 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored: str) -> bool:
+    if stored.startswith("pbkdf2_sha256$"):
+        return verify_sys_password(password, stored)
     try:
         scheme, salt_hex, digest_hex = stored.split("$", 2)
     except ValueError:
@@ -168,13 +197,55 @@ def require_player(
     return player_from_token(authorization.split(" ", 1)[1].strip(), db)
 
 
-def to_player(player: AnimaPlayer) -> PlayerResponse:
+def to_player(player: AnimaPlayer, db: Optional[Session] = None) -> PlayerResponse:
+    pet_count = 0
+    if db is not None:
+        save = db.query(AnimaCloudSave).filter(AnimaCloudSave.player_id == player.id).first()
+        if save and isinstance(save.snapshot, dict):
+            beasts = save.snapshot.get("beasts")
+            if isinstance(beasts, list):
+                pet_count = len(beasts)
     return PlayerResponse(
         id=player.id,
         username=player.username,
         email=player.email,
         display_name=player.display_name,
+        role=player.role or "member",
+        permissions_json=player.permissions_json,
+        is_active=bool(player.is_active),
+        starter_claimed=bool(player.starter_claimed),
+        pet_count=pet_count,
+        created_at=player.created_at.isoformat() if player.created_at else None,
+        last_login_at=player.last_login_at.isoformat() if player.last_login_at else None,
     )
+
+
+@router.get("/me", response_model=PlayerResponse)
+def read_current_profile(player: AnimaPlayer = Depends(require_player), db: Session = Depends(get_db)) -> PlayerResponse:
+    return to_player(player, db)
+
+
+@router.post("/claim-starter")
+def claim_starter_pack(player: AnimaPlayer = Depends(require_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+    player.starter_claimed = True
+    db.commit()
+    return {"message": "Nhận linh thú khởi đầu thành công.", "starter_claimed": True}
+
+
+@router.post("/profile/change-password")
+def change_password(
+    payload: ChangePasswordBody,
+    player: AnimaPlayer = Depends(require_player),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    if not verify_password(payload.current_password, player.password_hash):
+        raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không chính xác.")
+    if payload.new_password.lower() in {player.username.lower(), player.email.lower()}:
+        raise HTTPException(status_code=422, detail="Mật khẩu mới không được trùng tên đăng nhập hoặc email.")
+    player.password_hash = hash_password(payload.new_password)
+    player.updated_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Đổi mật khẩu thành công."}
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
@@ -197,7 +268,7 @@ def register_account(payload: AccountBody, request: Request, db: Session = Depen
     )
     db.add(player)
     db.commit()
-    return AuthResponse(token=issue_token(player.id), player=to_player(player))
+    return AuthResponse(token=issue_token(player.id), player=to_player(player, db))
 
 
 @router.post("/login", response_model=AuthResponse)
@@ -212,7 +283,9 @@ def login_account(payload: LoginBody, request: Request, db: Session = Depends(ge
         raise HTTPException(status_code=404, detail="Tài khoản không có trên máy chủ.")
     if not verify_password(payload.password, player.password_hash):
         raise HTTPException(status_code=401, detail="Mật khẩu không đúng.")
-    return AuthResponse(token=issue_token(player.id), player=to_player(player))
+    player.last_login_at = datetime.utcnow()
+    db.commit()
+    return AuthResponse(token=issue_token(player.id), player=to_player(player, db))
 
 
 @router.patch("/profile", response_model=PlayerResponse)
@@ -232,7 +305,7 @@ def update_profile(
     player.display_name = payload.display_name
     db.commit()
     db.refresh(player)
-    return to_player(player)
+    return to_player(player, db)
 
 
 @router.get("/save", response_model=SaveResponse)

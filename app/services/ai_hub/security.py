@@ -70,10 +70,31 @@ class AdminSessionVerifier:
 
     def verify(self, token: str, request: Request) -> AuthenticatedIdentity:
         entry = self._tokens.get(token)
-        if entry is None or entry[0] <= time.monotonic():
+        if entry is not None and entry[0] > time.monotonic():
+            return entry[1]
+
+        if "." in token:
+            try:
+                from app.database.session import SessionLocal
+                from app.routes.anima_accounts import player_from_token
+
+                with SessionLocal() as db:
+                    player = player_from_token(token, db)
+                    if player and player.role == "admin" and getattr(player, "is_active", True):
+                        return AuthenticatedIdentity(
+                            issuer="database",
+                            subject=player.username,
+                            email=player.email,
+                            display_name=player.display_name,
+                            roles=("admin",),
+                            scopes=("ai_hub:admin",),
+                        )
+            except Exception:
+                pass
+
+        if entry is not None:
             self._tokens.pop(token, None)
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-        return entry[1]
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
     def revoke(self, token: str) -> None:
         self._tokens.pop(token, None)

@@ -1,4 +1,8 @@
+from pathlib import Path
 from typing import Any, Dict, Optional
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+_ROOT_DIR = Path(__file__).resolve().parents[3]
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -63,7 +67,7 @@ class Settings(BaseSettings):
     ai_hub_admin_workspace_name: str = "AI Hub Administration"
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
     database_reset_backup_dir: str = "./var/database-reset-backups"
-    alembic_expected_head: str = "20261109140000"
+    alembic_expected_head: str = "202611100004"
 
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False
@@ -73,7 +77,7 @@ class Settings(BaseSettings):
     love_lab_access_password: str = "1997"
     love_lab_secret_salt: str = "devnexus_love_lab_secret_salt_2026"
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=(_BACKEND_DIR / ".env", _ROOT_DIR / ".env", ".env", "dev-backend/.env"), env_file_encoding="utf-8", extra="ignore")
 
 
 settings = Settings()

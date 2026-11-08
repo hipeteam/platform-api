@@ -9,9 +9,12 @@ from .domain import (
     PlatformQuotaReset,
     RoutingPolicy,
     UsageEvent,
+    UserQuotaRecord,
+    UserQuotaAgent,
 )
 
 __all__ = [
     "UserIdentity", "Workspace", "WorkspaceMembership", "Provider", "ProviderAccount",
     "CredentialReference", "UsageEvent", "RoutingPolicy", "GatewayApiKey", "ActivityEvent", "PlatformQuotaReset",
+    "UserQuotaRecord", "UserQuotaAgent",
 ]

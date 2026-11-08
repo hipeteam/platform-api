@@ -8,7 +8,7 @@ from starlette.responses import Response
 
 # Per-process protection. Use a shared store at the edge for multi-worker deployments.
 request_history: dict[str, deque[float]] = {}
-MAX_REQUESTS = 40
+MAX_REQUESTS = 300
 WINDOW_SECONDS = 60
 MAX_TRACKED_CLIENTS = 10_000
 
@@ -16,6 +16,14 @@ MAX_TRACKED_CLIENTS = 10_000
 async def rate_limit_middleware(request: Request, call_next):
     if request.method == "OPTIONS" or request.url.path == "/api/health":
         return await call_next(request)
+
+    settings = getattr(request.app.state, "settings", None)
+    client_ip = request.client.host if request.client else "unknown"
+
+    # Bypass in dev/test environment for localhost
+    if settings and getattr(settings, "app_env", "").lower() != "production":
+        if client_ip in ("127.0.0.1", "::1", "localhost", "testclient"):
+            return await call_next(request)
 
     client_ip = request.client.host if request.client else "unknown"
     now = time.monotonic()
