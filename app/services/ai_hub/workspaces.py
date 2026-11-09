@@ -29,6 +29,24 @@ def require_workspace_membership(db: Session, identity: AuthenticatedIdentity, w
         )
         .one_or_none()
     )
+    if membership is None and ("admin" in identity.roles or "ai_hub:admin" in identity.scopes):
+        workspace = db.query(Workspace).filter(Workspace.id == workspace_id).one_or_none()
+        if workspace is not None:
+            membership = (
+                db.query(WorkspaceMembership)
+                .filter(
+                    WorkspaceMembership.workspace_id == workspace.id,
+                    WorkspaceMembership.user_identity_id == user.id,
+                )
+                .one_or_none()
+            )
+            if membership is None:
+                membership = WorkspaceMembership(workspace_id=workspace.id, user_identity_id=user.id, role="owner", is_active=True)
+                db.add(membership)
+            else:
+                membership.role = "owner"
+                membership.is_active = True
+            db.flush()
     if membership is None:
         raise PermissionError("Workspace access denied")
     return membership
@@ -67,11 +85,13 @@ def ensure_admin_workspace(
         .one_or_none()
     )
     if membership is None:
-        membership = WorkspaceMembership(workspace_id=workspace.id, user_identity_id=user.id, role="owner")
+        membership = WorkspaceMembership(workspace_id=workspace.id, user_identity_id=user.id, role="owner", is_active=True)
         db.add(membership)
-    else:
+        db.commit()
+        db.refresh(membership)
+    elif membership.role != "owner" or not membership.is_active:
         membership.role = "owner"
         membership.is_active = True
-    db.commit()
-    db.refresh(membership)
+        db.commit()
+        db.refresh(membership)
     return membership

@@ -81,14 +81,25 @@ class AdminSessionVerifier:
                 with SessionLocal() as db:
                     player = player_from_token(token, db)
                     if player and player.role == "admin" and getattr(player, "is_active", True):
-                        return AuthenticatedIdentity(
-                            issuer="database",
-                            subject=player.username,
+                        identity = AuthenticatedIdentity(
+                            issuer="db://system-users",
+                            subject=str(player.id),
                             email=player.email,
-                            display_name=player.display_name,
+                            display_name=player.username,
                             roles=("admin",),
                             scopes=("ai_hub:admin",),
                         )
+                        app_settings = getattr(request.app.state, "settings", None)
+                        if app_settings is not None:
+                            from app.services.ai_hub.workspaces import ensure_admin_workspace
+
+                            ensure_admin_workspace(
+                                db,
+                                identity,
+                                name=app_settings.ai_hub_admin_workspace_name,
+                                slug=app_settings.ai_hub_admin_workspace_slug,
+                            )
+                        return identity
             except Exception:
                 pass
 
