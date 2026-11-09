@@ -523,6 +523,7 @@ class BattlePetConnectionManager:
         self.socket_sessions: Dict[int, str] = {}
         self.presence: Dict[str, Dict[str, Any]] = {}
         self.challenges: Dict[str, Dict[str, Any]] = {}
+        self.custom_rooms: Dict[str, Dict[str, Any]] = {}
         self.rooms: Dict[str, Dict[str, WebSocket]] = {}
         self.queue: List[Dict[str, Any]] = []
         self.room_states: Dict[str, Dict[str, Any]] = {}
@@ -817,6 +818,24 @@ class BattlePetConnectionManager:
                 self.player_sockets.pop(guest_id, None)
             self.socket_guest_ids.pop(socket_key, None)
             session_id = self.socket_sessions.pop(socket_key, None)
+            if session_id:
+                for c_code, c_room in list(self.custom_rooms.items()):
+                    if c_room.get("hostSessionId") == session_id:
+                        g_sid = c_room.get("guestSessionId")
+                        if g_sid:
+                            asyncio.create_task(self.send_to_session(g_sid, {"type": "ROOM_DISBANDED", "data": {"roomCode": c_code}}))
+                        self.custom_rooms.pop(c_code, None)
+                    elif c_room.get("guestSessionId") == session_id:
+                        c_room["guestSessionId"] = None
+                        c_room["guestGuestId"] = None
+                        c_room["guestName"] = None
+                        c_room["guestRating"] = None
+                        c_room["guestPet"] = None
+                        c_room["guestTeam"] = []
+                        c_room["status"] = "waiting"
+                        h_sid = c_room.get("hostSessionId")
+                        if h_sid:
+                            asyncio.create_task(self.send_to_session(h_sid, {"type": "ROOM_UPDATED", "data": {"room": c_room}}))
             if session_id and self.session_sockets.get(session_id) is websocket:
                 self.session_sockets.pop(session_id, None)
                 self.presence.pop(session_id, None)
@@ -865,7 +884,7 @@ class BattlePetConnectionManager:
         now_ms = int(time.time() * 1000)
         self.presence = {
             sid: peer for sid, peer in self.presence.items()
-            if now_ms - int(peer.get("lastSeen", 0)) <= 10000
+            if now_ms - int(peer.get("lastSeen", 0)) <= 45000
         }
         try:
             rating = int(data.get("rating", 1000))
@@ -907,9 +926,12 @@ class BattlePetConnectionManager:
                 logger.exception("Unable to send PvP profile")
             finally:
                 db.close()
-        presence_changed = any(old_peer.get(key) != peer[key] for key in ("guestId", "displayName", "rating", "petName"))
+        last_bcast = int(old_peer.get("_last_broadcast", 0))
+        presence_changed = is_new_connection or any(old_peer.get(key) != peer[key] for key in ("guestId", "displayName", "rating", "petName")) or (now_ms - last_bcast >= 8000)
         if presence_changed:
-            await self._broadcast_presence({"type": "PRESENCE_UPDATE", "data": peer}, exclude=websocket)
+            peer["_last_broadcast"] = now_ms
+            broadcast_peer = {k: v for k, v in peer.items() if not k.startswith("_")}
+            await self._broadcast_presence({"type": "PRESENCE_UPDATE", "data": broadcast_peer}, exclude=websocket)
 
     async def send_to_session(self, session_id: str, envelope: Dict[str, Any]) -> bool:
         websocket = self.session_sockets.get(session_id)
@@ -1068,6 +1090,162 @@ async def battle_pets_websocket_pvp(
                 await pet_pvp_manager.remove_from_queue(session_id, websocket)
             elif msg_type == "PRESENCE_UPDATE":
                 await pet_pvp_manager.update_presence(websocket, msg_data)
+            elif msg_type in ("PRESENCE_QUERY", "PRESENCE_LIST"):
+                now_ms = int(time.time() * 1000)
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket)) or str(msg_data.get("sessionId") or gid)[:80]
+                active_players = [
+                    {k: v for k, v in p.items() if not k.startswith("_")}
+                    for sid, p in pet_pvp_manager.presence.items()
+                    if sid != session_id and now_ms - int(p.get("lastSeen", 0)) <= 45000
+                ]
+                await websocket.send_json({
+                    "type": "PRESENCE_LIST",
+                    "data": {"players": active_players},
+                })
+            elif msg_type == "ROOM_CREATE":
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket)) or str(msg_data.get("sessionId") or gid)[:80]
+                room_code = str(msg_data.get("roomCode") or f"PVP-{uuid.uuid4().hex[:4].upper()}")[:20]
+                host_peer = pet_pvp_manager.presence.get(session_id, {})
+                room_obj = {
+                    "roomCode": room_code,
+                    "hostSessionId": session_id,
+                    "hostGuestId": gid,
+                    "hostName": host_peer.get("displayName", pname),
+                    "hostRating": host_peer.get("rating", 1000),
+                    "hostPet": msg_data.get("pet"),
+                    "hostTeam": msg_data.get("team", []),
+                    "guestSessionId": None,
+                    "guestGuestId": None,
+                    "guestName": None,
+                    "guestRating": None,
+                    "guestPet": None,
+                    "guestTeam": [],
+                    "status": "waiting",
+                    "createdAt": int(time.time() * 1000),
+                }
+                pet_pvp_manager.custom_rooms[room_code] = room_obj
+                await websocket.send_json({"type": "ROOM_CREATED", "data": {"room": room_obj}})
+            elif msg_type == "ROOM_INVITE":
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket)) or str(msg_data.get("sessionId") or gid)[:80]
+                room_code = str(msg_data.get("roomCode") or "")
+                target_session = str(msg_data.get("targetSessionId") or "")
+                room_obj = pet_pvp_manager.custom_rooms.get(room_code)
+                if room_obj and target_session and target_session != session_id:
+                    host_peer = pet_pvp_manager.presence.get(session_id, {})
+                    await pet_pvp_manager.send_to_session(target_session, {
+                        "type": "ROOM_INVITE_RECEIVED",
+                        "data": {
+                            "roomCode": room_code,
+                            "fromSessionId": session_id,
+                            "fromGuestId": gid,
+                            "fromName": host_peer.get("displayName", room_obj["hostName"]),
+                            "fromRating": host_peer.get("rating", room_obj["hostRating"]),
+                            "fromPet": room_obj.get("hostPet"),
+                        }
+                    })
+            elif msg_type == "ROOM_JOIN":
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket)) or str(msg_data.get("sessionId") or gid)[:80]
+                room_code = str(msg_data.get("roomCode") or "")
+                room_obj = pet_pvp_manager.custom_rooms.get(room_code)
+                if not room_obj:
+                    await websocket.send_json({"type": "ROOM_ERROR", "data": {"message": "Phòng không tồn tại hoặc đã giải tán."}})
+                elif room_obj["status"] != "waiting":
+                    await websocket.send_json({"type": "ROOM_ERROR", "data": {"message": "Phòng đã đủ người chơi."}})
+                elif room_obj["hostSessionId"] == session_id:
+                    await websocket.send_json({"type": "ROOM_ERROR", "data": {"message": "Bạn là chủ phòng này."}})
+                else:
+                    guest_peer = pet_pvp_manager.presence.get(session_id, {})
+                    room_obj["guestSessionId"] = session_id
+                    room_obj["guestGuestId"] = gid
+                    room_obj["guestName"] = guest_peer.get("displayName", pname)
+                    room_obj["guestRating"] = guest_peer.get("rating", 1000)
+                    room_obj["guestPet"] = msg_data.get("pet")
+                    room_obj["guestTeam"] = msg_data.get("team", [])
+                    room_obj["status"] = "ready"
+                    await websocket.send_json({"type": "ROOM_UPDATED", "data": {"room": room_obj}})
+                    await pet_pvp_manager.send_to_session(room_obj["hostSessionId"], {"type": "ROOM_UPDATED", "data": {"room": room_obj}})
+            elif msg_type == "ROOM_LEAVE":
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket)) or str(msg_data.get("sessionId") or gid)[:80]
+                room_code = str(msg_data.get("roomCode") or "")
+                room_obj = pet_pvp_manager.custom_rooms.get(room_code)
+                if room_obj:
+                    if room_obj["hostSessionId"] == session_id:
+                        if room_obj.get("guestSessionId"):
+                            await pet_pvp_manager.send_to_session(room_obj["guestSessionId"], {"type": "ROOM_DISBANDED", "data": {"roomCode": room_code}})
+                        pet_pvp_manager.custom_rooms.pop(room_code, None)
+                        await websocket.send_json({"type": "ROOM_LEFT", "data": {"roomCode": room_code}})
+                    elif room_obj.get("guestSessionId") == session_id:
+                        room_obj["guestSessionId"] = None
+                        room_obj["guestGuestId"] = None
+                        room_obj["guestName"] = None
+                        room_obj["guestRating"] = None
+                        room_obj["guestPet"] = None
+                        room_obj["guestTeam"] = []
+                        room_obj["status"] = "waiting"
+                        await pet_pvp_manager.send_to_session(room_obj["hostSessionId"], {"type": "ROOM_UPDATED", "data": {"room": room_obj}})
+                        await websocket.send_json({"type": "ROOM_LEFT", "data": {"roomCode": room_code}})
+            elif msg_type == "ROOM_START":
+                session_id = pet_pvp_manager.socket_sessions.get(id(websocket)) or str(msg_data.get("sessionId") or gid)[:80]
+                room_code = str(msg_data.get("roomCode") or "")
+                room_obj = pet_pvp_manager.custom_rooms.get(room_code)
+                if room_obj and room_obj["hostSessionId"] == session_id and room_obj.get("guestSessionId"):
+                    host_session = room_obj["hostSessionId"]
+                    guest_session = room_obj["guestSessionId"]
+                    host_ws = pet_pvp_manager.session_sockets.get(host_session)
+                    guest_ws = pet_pvp_manager.session_sockets.get(guest_session)
+                    if host_ws and guest_ws:
+                        match_room_id = f"room_{room_code}_{int(time.time())}"
+                        pet_pvp_manager.rooms[match_room_id] = {host_session: host_ws, guest_session: guest_ws}
+                        pet_pvp_manager.room_states[match_room_id] = pet_pvp_manager._new_room_state(match_room_id, {
+                            host_session: {
+                                "guest_id": room_obj["hostGuestId"],
+                                "nickname": room_obj["hostName"],
+                                "rating": room_obj["hostRating"],
+                                "pet": room_obj["hostPet"],
+                            },
+                            guest_session: {
+                                "guest_id": room_obj["guestGuestId"],
+                                "nickname": room_obj["guestName"],
+                                "rating": room_obj["guestRating"],
+                                "pet": room_obj["guestPet"],
+                            },
+                        })
+                        room_state = pet_pvp_manager.room_states[match_room_id]
+                        if room_state:
+                            host_match = {
+                                "type": "MATCH_FOUND",
+                                "data": {
+                                    "roomId": match_room_id,
+                                    "ticket": "room_server",
+                                    "opponent": {
+                                        "playerId": guest_session,
+                                        "guestId": room_obj["guestGuestId"],
+                                        "rating": room_obj["guestRating"],
+                                        "nickname": room_obj["guestName"],
+                                        "pet": room_state["players"][guest_session]["pet"],
+                                    },
+                                    "yourPet": room_state["players"][host_session]["pet"],
+                                }
+                            }
+                            guest_match = {
+                                "type": "MATCH_FOUND",
+                                "data": {
+                                    "roomId": match_room_id,
+                                    "ticket": "room_server",
+                                    "opponent": {
+                                        "playerId": host_session,
+                                        "guestId": room_obj["hostGuestId"],
+                                        "rating": room_obj["hostRating"],
+                                        "nickname": room_obj["hostName"],
+                                        "pet": room_state["players"][host_session]["pet"],
+                                    },
+                                    "yourPet": room_state["players"][guest_session]["pet"],
+                                }
+                            }
+                            await host_ws.send_json(host_match)
+                            await guest_ws.send_json(guest_match)
+                            asyncio.create_task(pet_pvp_manager.schedule_turn_timeout(match_room_id, 1))
+                            pet_pvp_manager.custom_rooms.pop(room_code, None)
             elif msg_type == "CHALLENGE_CREATE":
                 challenge = msg_data.get("challenge") or data.get("challenge")
                 if isinstance(challenge, dict):
