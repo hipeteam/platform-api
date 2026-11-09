@@ -37,8 +37,8 @@
         "power": 0,
         "energyCost": 1,
         "category": "status",
-        "description": "Hồi 25% HP tối đa cho đồng đội thấp máu nhất",
-        "healPercent": 25,
+        "description": "Hồi 10% HP tối đa cho đồng đội thấp máu nhất",
+        "healPercent": 10,
         "healTarget": "lowest_hp_ally"
       },
       {
@@ -100,7 +100,7 @@
         "power": 0,
         "energyCost": 1,
         "category": "status",
-        "description": "Chiến thố dựng khiên ngọc thảo bằng 30% HP tối đa",
+        "description": "Chiến thố dựng khiên ngọc thảo bằng 25% HP tối đa",
         "effectType": "barrier",
         "effectDuration": 2
       },
@@ -112,8 +112,8 @@
         "energyCost": 3,
         "category": "special",
         "targeting": "all_enemies",
-        "description": "Gây sát thương toàn địch và hồi 15% HP tối đa cho đồng minh",
-        "healPercent": 15,
+        "description": "Gây sát thương toàn địch và hồi 7% HP tối đa cho đồng minh",
+        "healPercent": 7,
         "healTarget": "all_allies"
       }
     ],
@@ -355,7 +355,7 @@
         "power": 0,
         "energyCost": 1,
         "category": "status",
-        "description": "Tạo khiên bảo vệ 30% HP tối đa",
+        "description": "Tạo khiên bảo vệ 25% HP tối đa",
         "effectType": "barrier",
         "effectDuration": 2
       },
@@ -372,7 +372,7 @@
     "passiveTrait": {
       "id": "rain_dish",
       "name": "Tiếp Dẫn Thủy Khí",
-      "description": "Hồi phục 6% HP tối đa vào đầu mỗi lượt."
+      "description": "Hồi phục 2% HP tối đa vào đầu mỗi lượt."
     },
     "description": "Đôi tai lông vũ biểu trưng cho sự trường tồn và khả năng điều khiển dòng hải lưu ngầm.",
     "modelUrl": "/assets/models/beasts/turtle.glb",
@@ -670,7 +670,7 @@
         "power": 60,
         "energyCost": 1,
         "category": "special",
-        "description": "Hồi 40% sát thương gây ra",
+        "description": "Hồi 25% sát thương gây ra",
         "effectType": "lifesteal",
         "effectChance": 1,
         "effectDuration": 1
@@ -797,7 +797,7 @@
         "power": 95,
         "energyCost": 2,
         "category": "special",
-        "description": "Gây sát thương nặng và hồi 50% máu gây ra",
+        "description": "Gây sát thương nặng và hồi 25% máu gây ra",
         "effectType": "lifesteal",
         "effectChance": 1,
         "effectDuration": 1
@@ -815,7 +815,7 @@
     "passiveTrait": {
       "id": "thick_fat",
       "name": "Mộc Thần Vực Dậy",
-      "description": "Khi bị tấn công chí mạng, tự động hồi ngay 18% HP."
+      "description": "Khi bị tấn công chí mạng, tự động hồi ngay 5% HP."
     },
     "description": "Đóa đại hoa nở rực rỡ có khả năng điều khiển toàn bộ sinh khí của thảo mộc tự nhiên.",
     "modelUrl": "/assets/models/beasts/ember-lizard.glb",
@@ -1328,7 +1328,7 @@
     "passiveTrait": {
       "id": "rune_fortress",
       "name": "Trận Pháp Phù Văn",
-      "description": "Khởi đầu trận với Khiên Chắn +30% HP tối đa."
+      "description": "Khởi đầu trận với Khiên Chắn bằng 25% HP tối đa."
     },
     "description": "Được tạo thành từ các khối đá cổ ngữ lơ lửng, bức tường thành ma thuật không thể xuyên phá.",
     "modelUrl": "/assets/models/beasts/qm-Goleling-Evolved.gltf",
@@ -1434,13 +1434,11 @@
         "name": "Thần Hỏa Trị Liệu",
         "element": "fire",
         "power": 0,
-        "energyCost": 2,
+        "energyCost": 3,
         "category": "status",
-        "description": "Hồi 35% HP tối đa và tăng công cho toàn đội",
-        "healPercent": 35,
-        "healTarget": "all_allies",
-        "effectType": "atk_up",
-        "effectDuration": 2
+        "description": "Hồi 7% HP tối đa cho toàn đội.",
+        "healPercent": 7,
+        "healTarget": "all_allies"
       },
       {
         "id": "phoenix_cataclysm",
@@ -1694,8 +1692,8 @@
         "power": 0,
         "energyCost": 1,
         "category": "status",
-        "description": "Cú sương thổi hơi lạnh, hồi 22% HP tối đa cho đồng minh thấp máu nhất.",
-        "healPercent": 22,
+        "description": "Cú sương thổi hơi lạnh, hồi 10% HP tối đa cho đồng minh thấp máu nhất.",
+        "healPercent": 10,
         "healTarget": "lowest_hp_ally"
       },
       {
@@ -2417,8 +2415,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 18% HP đồng minh thấp máu nhất.",
-        "healPercent": 18,
+        "description": "Hồi 8% HP đồng minh thấp máu nhất.",
+        "healPercent": 8,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -2806,8 +2804,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 14% HP toàn đội.",
-        "healPercent": 14,
+        "description": "Hồi 6% HP toàn đội.",
+        "healPercent": 6,
         "healTarget": "all_allies"
       }
     ],
@@ -2937,8 +2935,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 12% HP toàn đội và tăng công 2 lượt.",
-        "healPercent": 12,
+        "description": "Hồi 6% HP toàn đội và tăng công 2 lượt.",
+        "healPercent": 6,
         "healTarget": "all_allies",
         "effectType": "atk_up",
         "effectChance": 1,
@@ -3042,12 +3040,12 @@
     "skills": [
       {
         "id": "lynx_claw",
-        "name": "Vuốt Trắng",
+        "name": "Vuốt Bạch Hổ",
         "element": "light",
         "power": 52,
         "energyCost": 0,
         "category": "physical",
-        "description": "Quẹt móng, hồi 1 Năng lượng."
+        "description": "Bạch Hổ vung vuốt quang, hồi 1 Năng lượng."
       },
       {
         "id": "glass_guard",
@@ -3076,8 +3074,8 @@
     ],
     "passiveTrait": {
       "id": "obsidian_guard",
-      "name": "Da Trắng",
-      "description": "Đấu sĩ Quang phản đòn. Hổ trắng phía Tây của Tứ Tượng."
+      "name": "Hộ Thể Bạch Hổ",
+      "description": "Bạch Hổ phương Tây giữ thế phản đòn, bảo vệ đội hình."
     },
     "description": "Bạch Hổ phía Tây của Tứ Tượng. Đứng cạnh Long, Chu Tước và Huyền Vũ.",
     "modelUrl": "/assets/models/beasts/white-tiger.glb",
@@ -3398,8 +3396,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 16% HP thấp máu nhất.",
-        "healPercent": 16,
+        "description": "Hồi 10% HP thấp máu nhất.",
+        "healPercent": 10,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -3980,8 +3978,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 14% HP thấp máu nhất.",
-        "healPercent": 14,
+        "description": "Hồi 9% HP thấp máu nhất.",
+        "healPercent": 9,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -4109,8 +4107,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 12% toàn đội.",
-        "healPercent": 12,
+        "description": "Hồi 6% toàn đội.",
+        "healPercent": 6,
         "healTarget": "all_allies"
       }
     ],
@@ -4448,7 +4446,7 @@
     "id": "cloud_ram",
     "pokedexId": 1059,
     "name": "Kỳ Lân",
-    "title": "Móng Điềm",
+    "title": "Lân Đạp Mây",
     "group": "mythic",
     "archetype": "wolf",
     "element": "light",
@@ -4468,12 +4466,12 @@
     "skills": [
       {
         "id": "ram_butt",
-        "name": "Khập Móng",
+        "name": "Lân Đạp Vân",
         "element": "light",
         "power": 48,
         "energyCost": 0,
         "category": "physical",
-        "description": "Khập móng, hồi 1 Năng lượng."
+        "description": "Kỳ Lân dậm móng trên mây, hồi 1 Năng lượng."
       },
       {
         "id": "gale_guard",
@@ -4560,8 +4558,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 14% HP thấp máu nhất.",
-        "healPercent": 14,
+        "description": "Hồi 9% HP thấp máu nhất.",
+        "healPercent": 9,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -4822,8 +4820,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 16% thấp máu nhất.",
-        "healPercent": 16,
+        "description": "Hồi 10% thấp máu nhất.",
+        "healPercent": 10,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -5079,8 +5077,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 14% HP cho đồng minh thấp máu nhất.",
-        "healPercent": 14,
+        "description": "Hồi 9% HP cho đồng minh thấp máu nhất.",
+        "healPercent": 9,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -5661,8 +5659,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 15% thấp máu nhất.",
-        "healPercent": 15,
+        "description": "Hồi 9% thấp máu nhất.",
+        "healPercent": 9,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -6052,8 +6050,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 14% thấp máu nhất.",
-        "healPercent": 14,
+        "description": "Hồi 9% thấp máu nhất.",
+        "healPercent": 9,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -6311,8 +6309,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 16% toàn đội và tăng công.",
-        "healPercent": 16,
+        "description": "Hồi 6% toàn đội và tăng công.",
+        "healPercent": 6,
         "healTarget": "all_allies",
         "effectType": "atk_up",
         "effectChance": 1,
@@ -6509,8 +6507,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 12% HP cho toàn đội.",
-        "healPercent": 12,
+        "description": "Hồi 6% HP cho toàn đội.",
+        "healPercent": 6,
         "healTarget": "all_allies"
       }
     ],
@@ -6675,12 +6673,12 @@
     "skills": [
       {
         "id": "solar_cleave",
-        "name": "Ưng Trảo Nhật Luân",
+        "name": "Sư Trảo Thái Dương",
         "element": "light",
         "power": 65,
         "energyCost": 0,
         "category": "physical",
-        "description": "Trảo quang chém rách không gian, hồi 1 Năng lượng."
+        "description": "Vuốt sư tử rực sáng quét ngang chiến trường, hồi 1 Năng lượng."
       },
       {
         "id": "celestial_roar",
@@ -6709,7 +6707,7 @@
       "name": "Uy Vũ Thái Dương",
       "description": "Bờm sáng rực rỡ tỏa ánh kim, tăng 25% công và miễn nhiễm giảm giáp."
     },
-    "description": "Đại bàng thần thánh tối thượng với sải cánh hoàng kim rực rỡ, tiếng thét vang rền xua tan mọi bóng tối và tà khí.",
+    "description": "Sư tử thần thánh tối thượng với chiếc bờm hoàng kim rực rỡ, tiếng gầm vang rền xua tan bóng tối và tà khí.",
     "modelUrl": "/assets/models/beasts/dawn-lion.glb",
     "artworkUrl": "./assets/beast-thumbnails/solar_lion_king.png",
     "spriteGif": "./assets/beast-thumbnails/solar_lion_king.png"
@@ -7147,8 +7145,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 10% HP cho đồng minh thấp máu nhất.",
-        "healPercent": 10,
+        "description": "Hồi 8% HP cho đồng minh thấp máu nhất.",
+        "healPercent": 8,
         "healTarget": "lowest_hp_ally"
       }
     ],
@@ -7212,8 +7210,8 @@
         "power": 0,
         "energyCost": 3,
         "category": "status",
-        "description": "Hồi 22% HP tối đa cho toàn đội bằng ngọn lửa ấm áp.",
-        "healPercent": 22,
+        "description": "Hồi 7% HP tối đa cho toàn đội bằng ngọn lửa ấm áp.",
+        "healPercent": 7,
         "healTarget": "all_allies"
       }
     ],
@@ -7329,9 +7327,9 @@
         "power": 0,
         "energyCost": 2,
         "category": "status",
-        "description": "Dựng khiên chắn hấp thụ sát thương bằng 30% HP cho toàn đội.",
+        "description": "Dựng khiên chắn hấp thụ sát thương tối đa bằng 25% HP cho toàn đội.",
         "effectType": "barrier",
-        "barrierPercent": 0.3,
+        "barrierPercent": 0.25,
         "effectDuration": 2
       },
       {
@@ -7392,8 +7390,8 @@
         "power": 0,
         "energyCost": 1,
         "category": "status",
-        "description": "Hồi 15% HP cho đồng minh thấp máu nhất.",
-        "healPercent": 15,
+        "description": "Hồi 10% HP cho đồng minh thấp máu nhất.",
+        "healPercent": 10,
         "healTarget": "lowest_hp_ally"
       },
       {
@@ -7454,8 +7452,8 @@
         "power": 0,
         "energyCost": 2,
         "category": "status",
-        "description": "Xóa bỏ toàn bộ bất lợi và hồi 25% HP cho toàn đội.",
-        "healPercent": 25,
+        "description": "Xóa bỏ toàn bộ bất lợi và hồi 7% HP cho toàn đội.",
+        "healPercent": 7,
         "healTarget": "all_allies"
       },
       {

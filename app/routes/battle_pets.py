@@ -576,6 +576,11 @@ class BattlePetConnectionManager:
                        "type": "physical", "energyCost": 0, "effectType": None, "effectChance": 0, "effectDuration": 0}]
         stat_multiplier = growth * shiny_multiplier
         max_hp = max(1, min(100000, round(stats["hp"] * hp_multiplier)))
+        formation_slot = raw_pet.get("formationSlot")
+        try:
+            formation_slot = max(0, min(7, int(formation_slot))) if formation_slot is not None else 0
+        except (ValueError, TypeError):
+            formation_slot = 0
         return {
             "petId": str(raw_pet.get("petId") or raw_pet.get("instanceId") or raw_pet.get("id") or f"pet_{species_id}")[:100],
             "level": level,
@@ -592,6 +597,7 @@ class BattlePetConnectionManager:
             "def": max(0, min(10000, round(stats["def"] * stat_multiplier))),
             "spd": max(1, min(10000, round(stats["spd"] + level * 2))),
             "skills": skills,
+            "formationSlot": formation_slot,
         }
 
     def _new_room_state(self, room_id: str, players: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -600,13 +606,26 @@ class BattlePetConnectionManager:
             pet = self._normalize_pet(player.get("pet"))
             if not pet:
                 return None
+            raw_team = player.get("team")
+            normalized_team = []
+            if isinstance(raw_team, list) and raw_team:
+                for idx, item in enumerate(raw_team[:4]):
+                    np = self._normalize_pet(item)
+                    if np:
+                        if not isinstance(item, dict) or item.get("formationSlot") is None:
+                            np["formationSlot"] = idx
+                        normalized_team.append(np)
+            if not normalized_team:
+                normalized_team = [pet]
+
             normalized[session_id] = {
                 "sessionId": session_id,
                 "guestId": player.get("guest_id", ""),
                 "nickname": player.get("nickname", "Huấn luyện viên"),
                 "rating": 1000,
                 "pet": pet,
-                "hp": pet["currentHp"],
+                "team": normalized_team,
+                "hp": sum(p["currentHp"] for p in normalized_team),
             }
         db = SessionLocal()
         try:
@@ -726,7 +745,15 @@ class BattlePetConnectionManager:
         self.rooms.pop(room_id, None)
         self.room_states.pop(room_id, None)
 
-    async def submit_duel_action(self, room_id: str, session_id: str, turn_id: int, skill_id: str, target_id: str):
+    async def submit_duel_action(
+        self,
+        room_id: str,
+        session_id: str,
+        turn_id: int,
+        skill_id: str,
+        target_id: str,
+        actor_pet_id: str = "",
+    ):
         state = self.room_states.get(room_id)
         room = self.rooms.get(room_id, {})
         if not state or state.get("finished") or session_id not in state.get("players", {}):
@@ -737,14 +764,24 @@ class BattlePetConnectionManager:
         opponent_id = next((sid for sid in players if sid != session_id), None)
         actor = players[session_id]
         opponent = players.get(opponent_id)
-        if not opponent or target_id != opponent["pet"]["petId"]:
+        if not opponent:
             return False, "invalid_target"
-        if not any(skill["id"] == skill_id for skill in actor["pet"]["skills"]):
+        actor_team = actor.get("team") or [actor["pet"]]
+        opp_team = opponent.get("team") or [opponent["pet"]]
+        actor_unit = next(
+            (pet for pet in actor_team if pet["petId"] == actor_pet_id and pet.get("currentHp", 0) > 0),
+            None,
+        )
+        if not actor_unit:
+            return False, "invalid_actor"
+        if not any(skill["id"] == skill_id for skill in actor_unit.get("skills", [])):
             return False, "invalid_skill"
+        if not any(p["petId"] == target_id and p.get("currentHp", 0) > 0 for p in opp_team):
+            return False, "invalid_target"
         actions = state["actions"]
         if session_id in actions:
             return False, "duplicate_action"
-        actions[session_id] = {"skillId": skill_id, "targetId": target_id}
+        actions[session_id] = {"skillId": skill_id, "targetId": target_id, "actorPetId": actor_pet_id}
         sender = room.get(session_id)
         if sender:
             try:
@@ -759,16 +796,30 @@ class BattlePetConnectionManager:
             attacker = players[attacker_id]
             target = players[target_player_id]
             action = actions[attacker_id]
-            skill = next(skill for skill in attacker["pet"]["skills"] if skill["id"] == action["skillId"])
+            att_team = attacker.get("team") or [attacker["pet"]]
+            tgt_team = target.get("team") or [target["pet"]]
+            att_unit = next((u for u in att_team if u.get("petId") == action.get("actorPetId")), att_team[0])
+            tgt_unit = next((u for u in tgt_team if u.get("petId") == action.get("targetId") and u.get("currentHp", 0) > 0), None)
+            if not tgt_unit:
+                tgt_unit = next((u for u in tgt_team if u.get("currentHp", 0) > 0), tgt_team[0])
+            skill = next((s for p in att_team for s in p.get("skills", []) if s["id"] == action["skillId"]), None)
+            if not skill:
+                skill = att_unit.get("skills", [{}])[0] or {"id": "strike", "power": 45}
             seed = f"{room_id}:{turn_id}:{attacker_id}:{action['skillId']}"
             roll = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
-            raw_damage = skill["power"] * (attacker["pet"]["atk"] / 50) * (0.9 + roll * 0.25)
-            damage = max(1, min(100000, round(raw_damage * 100 / (100 + target["pet"]["def"]))))
-            target["hp"] = max(0, target["hp"] - damage)
-            events.append({"actorId": attacker_id, "skillId": action["skillId"], "damageDealt": damage,
-                           "targetHpRemaining": target["hp"], "isCrit": False})
-        is_finished = any(player["hp"] <= 0 for player in players.values())
-        alive = [sid for sid, player in players.items() if player["hp"] > 0]
+            is_crit = roll > 0.8
+            raw_damage = (skill.get("power") or 45) * ((att_unit.get("atk") or 75) / 50) * (0.9 + roll * 0.25) * (1.5 if is_crit else 1.0)
+            damage = max(1, min(100000, round(raw_damage * 100 / (100 + (tgt_unit.get("def") or 50)))))
+            tgt_unit["currentHp"] = max(0, tgt_unit.get("currentHp", 0) - damage)
+            target["hp"] = sum(u.get("currentHp", 0) for u in tgt_team)
+            target_pet = next((unit for unit in tgt_team if unit.get("petId") == target["pet"].get("petId")), None)
+            if target_pet:
+                target["pet"]["currentHp"] = target_pet.get("currentHp", 0)
+            events.append({"actorId": attacker_id, "actorPetId": att_unit.get("petId"), "skillId": action["skillId"],
+                           "targetPetId": tgt_unit.get("petId"), "damageDealt": damage,
+                           "targetHpRemaining": tgt_unit["currentHp"], "isCrit": is_crit})
+        is_finished = any(all(u.get("currentHp", 0) <= 0 for u in p.get("team", [p["pet"]])) for p in players.values())
+        alive = [sid for sid, p in players.items() if any(u.get("currentHp", 0) > 0 for u in p.get("team", [p["pet"]]))]
         winner_id = alive[0] if is_finished and alive else None
         state["actions"] = {}
         state["current_turn"] += 1
@@ -1317,13 +1368,17 @@ async def battle_pets_websocket_pvp(
                         pet_pvp_manager.rooms[room_id] = {inviter_session: inviter_socket, accepter_session: websocket}
                         challenge["status"] = "accepted"
                         accepter_pet = msg_data.get("pet") or data.get("pet")
+                        inviter_team = challenge.get("team") or [challenge.get("pet")]
+                        accepter_team = msg_data.get("team") or data.get("team") or [accepter_pet]
                         pet_pvp_manager.room_states[room_id] = pet_pvp_manager._new_room_state(room_id, {
                             inviter_session: {"guest_id": inviter_peer.get("guestId", challenge.get("fromGuestId", "")),
                                               "nickname": challenge.get("fromName", "Huấn luyện viên"),
-                                              "rating": challenge.get("fromRating", 1000), "pet": challenge.get("pet")},
+                                              "rating": challenge.get("fromRating", 1000), "pet": challenge.get("pet"),
+                                              "team": inviter_team},
                             accepter_session: {"guest_id": accepter_peer.get("guestId", gid),
                                                "nickname": accepter_peer.get("displayName", pname),
-                                               "rating": msg_data.get("rating", 1000), "pet": accepter_pet},
+                                               "rating": msg_data.get("rating", 1000), "pet": accepter_pet,
+                                               "team": accepter_team},
                         })
                         room_state = pet_pvp_manager.room_states[room_id]
                         if not room_state:
@@ -1345,7 +1400,9 @@ async def battle_pets_websocket_pvp(
                                 "rating": room_state["players"][accepter_session]["rating"],
                                 "nickname": pet_pvp_manager.presence.get(accepter_session, {}).get("displayName", "Đối thủ"),
                                 "pet": room_state["players"][accepter_session]["pet"],
-                            }, "yourPet": room_state["players"][inviter_session]["pet"]},
+                                "team": room_state["players"][accepter_session].get("team", []),
+                            }, "yourPet": room_state["players"][inviter_session]["pet"],
+                               "yourTeam": room_state["players"][inviter_session].get("team", [])},
                         }
                         accepter_match = {
                             "type": "MATCH_FOUND",
@@ -1355,7 +1412,9 @@ async def battle_pets_websocket_pvp(
                                 "rating": room_state["players"][inviter_session]["rating"],
                                 "nickname": challenge.get("fromName", "Đối thủ"),
                                 "pet": room_state["players"][inviter_session]["pet"],
-                            }, "yourPet": room_state["players"][accepter_session]["pet"]},
+                                "team": room_state["players"][inviter_session].get("team", []),
+                            }, "yourPet": room_state["players"][accepter_session]["pet"],
+                               "yourTeam": room_state["players"][accepter_session].get("team", [])},
                         }
                         await inviter_socket.send_json(inviter_match)
                         await websocket.send_json(accepter_match)
@@ -1377,6 +1436,7 @@ async def battle_pets_websocket_pvp(
                     target_room, sender_session, turn_id,
                     str(msg_data.get("skillId") or "")[:80],
                     str(msg_data.get("targetId") or "")[:100],
+                    str(msg_data.get("petInstanceId") or "")[:100],
                 )
                 if not accepted:
                     await websocket.send_json({"type": "ACTION_REJECTED", "data": {"reason": reason, "roomId": target_room, "turnId": turn_id}})
