@@ -23,7 +23,18 @@ def test_production_requires_explicit_origins():
         validate_production_settings(Settings(_env_file=None, app_env="production", capital_flow_read_source="database", database_url="postgresql://db/app", cors_origins="*"))
 
 
-def test_cors_middleware_outermost_and_allows_cloud_hosts():
+def test_production_requires_https_frontend_origin():
+    with pytest.raises(RuntimeError, match="HTTPS frontend origin"):
+        validate_production_settings(Settings(
+            _env_file=None,
+            app_env="production",
+            capital_flow_read_source="database",
+            database_url="postgresql://db/app",
+            cors_origins="http://localhost:3000",
+        ))
+
+
+def test_cors_middleware_allows_only_configured_origins():
     from starlette.testclient import TestClient
     from app.main import create_app
     from app.database.session import engine
@@ -32,7 +43,6 @@ def test_cors_middleware_outermost_and_allows_cloud_hosts():
         _env_file=None,
         app_env="test",
         cors_origins="https://hipppo.vercel.app/",
-        cors_origin_regex=r"^https://.*\.vercel\.app$",
     )
     test_app = create_app(app_settings=test_settings, db_engine=engine)
     client = TestClient(test_app)
@@ -42,13 +52,11 @@ def test_cors_middleware_outermost_and_allows_cloud_hosts():
     assert resp_ok.status_code == 200
     assert resp_ok.headers.get("access-control-allow-origin") == "https://hipppo.vercel.app"
 
-    # Preview vercel domain via regex
-    resp_preview = client.get("/api/health", headers={"host": "any-cloud-host.onrender.com", "origin": "https://preview-deploy.vercel.app"})
-    assert resp_preview.status_code == 200
-    assert resp_preview.headers.get("access-control-allow-origin") == "https://preview-deploy.vercel.app"
+    resp_untrusted = client.get("/api/health", headers={"origin": "https://other.example.com"})
+    assert resp_untrusted.status_code == 200
+    assert "access-control-allow-origin" not in resp_untrusted.headers
 
 
 def test_database_url_normalizes_legacy_postgres_prefix():
     s = Settings(_env_file=None, database_url="postgres://user:pass@host:5432/db")
     assert s.database_url == "postgresql+psycopg://user:pass@host:5432/db"
-

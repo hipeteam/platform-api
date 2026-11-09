@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, WebSocket, WebSoc
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 
+from app.config.cors import is_origin_allowed
 from app.database.session import SessionLocal, get_db
 from app.models.battle_pet import (
     BattleRecord,
@@ -1060,6 +1061,14 @@ async def battle_pets_websocket_pvp(
     guest_id: Optional[str] = None,
     player_name: Optional[str] = None,
 ):
+    origin = websocket.headers.get("origin")
+    if origin and not is_origin_allowed(
+        origin,
+        websocket.app.state.cors_origins,
+    ):
+        await websocket.close(code=1008, reason="Origin not allowed")
+        return
+
     hex_guest = uuid.uuid4().hex[:8]
     gid = guest_id or f"guest_{hex_guest}"
     pname = player_name or "Tamer Chiến Binh"

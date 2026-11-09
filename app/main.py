@@ -8,6 +8,7 @@ from starlette.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from app.config.cors import parse_allowed_origins
 from app.config.settings import Settings, settings
 from app.database.session import Base, engine
 from app.models import version as version_models  # noqa: F401
@@ -32,21 +33,26 @@ def mask_database_url(database_url: str) -> str:
 
     host = parsed.hostname or ""
     port = f":{parsed.port}" if parsed.port else ""
-    username = parsed.username or ""
-    auth = f"{username}:***@" if username else ""
-    return urlunsplit((parsed.scheme, f"{auth}{host}{port}", parsed.path, "", ""))
+    netloc = f"***:***@{host}{port}" if (parsed.username or parsed.password) else f"{host}{port}"
+    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 
 
 def validate_production_settings(app_settings: Settings) -> None:
-    """Reject unsafe production defaults before the app starts serving traffic."""
     if app_settings.app_env.lower() != "production":
         return
+
     if app_settings.capital_flow_read_source != "database":
         raise RuntimeError("Production requires CAPITAL_FLOW_READ_SOURCE=database")
     if app_settings.database_url.startswith(("sqlite:", "sqlite+")):
         raise RuntimeError("Production requires a server database; SQLite is not supported")
-    if not app_settings.cors_origins or "*" in {origin.strip() for origin in app_settings.cors_origins.split(",") if origin.strip()}:
+    try:
+        origins = parse_allowed_origins(app_settings.cors_origins)
+    except ValueError as exc:
+        raise RuntimeError("Production requires explicit CORS_ORIGINS") from exc
+    if not origins:
         raise RuntimeError("Production requires explicit CORS_ORIGINS")
+    if not any(urlsplit(origin).scheme == "https" for origin in origins):
+        raise RuntimeError("Production CORS_ORIGINS must include an HTTPS frontend origin")
 
 
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
@@ -81,11 +87,8 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     if app_settings.app_env.lower() != "test":
         app.state.ai_hub_identity_verifier = AdminSessionVerifier(app_settings.ai_hub_admin_token_ttl_seconds)
 
-    origins_list = [
-        origin.strip().rstrip("/")
-        for origin in app_settings.cors_origins.split(",")
-        if origin.strip()
-    ]
+    origins_list = parse_allowed_origins(app_settings.cors_origins)
+    app.state.cors_origins = origins_list
     record_event("cors_configured", status="READY")
 
     app.middleware("http")(rate_limit_middleware)
@@ -109,9 +112,8 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins_list,
-        allow_origin_regex=app_settings.cors_origin_regex,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],
         expose_headers=["X-API-Version", "X-Request-ID"],
         max_age=600,

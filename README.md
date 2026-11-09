@@ -33,8 +33,10 @@ cp .env.example .env
 Sửa `.env`:
 ```env
 DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/dev_tool_platform
-CORS_ORIGINS=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 ```
+
+`CORS_ORIGINS` is a comma-separated allowlist of exact frontend origins (scheme, hostname, and optional port only). Set the production frontend origin explicitly in the backend deployment environment. The same origin rules protect browser WebSocket connections.
 
 ### 4. Chạy server
 ```bash
@@ -169,7 +171,7 @@ backend/
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `DATABASE_URL` | ✅ | - | PostgreSQL connection string |
-| `CORS_ORIGINS` | ❌ | `http://localhost:3000` | Comma-separated allowed origins |
+| `CORS_ORIGINS` | ❌ | Local development origins | Comma-separated exact frontend origins; also enforced for browser WebSockets |
 | `APP_NAME` | ❌ | `dev-tool-platform-api` | API name |
 | `APP_ENV` | ❌ | `development` | Environment |
 

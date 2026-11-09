@@ -13,6 +13,7 @@ from typing import Dict, Any
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
+from app.config.cors import is_origin_allowed
 from app.database.session import get_db
 from app.models.slither_arena import SlitherPlayerCareer, SlitherScoreRecord
 from app.services.slither_authority import DeathEvent, SlitherAuthority
@@ -725,6 +726,14 @@ async def slither_websocket_endpoint(
     player_name: Optional[str] = None,
     skin_id: Optional[str] = None,
 ):
+    origin = websocket.headers.get("origin")
+    if origin and not is_origin_allowed(
+        origin,
+        websocket.app.state.cors_origins,
+    ):
+        await websocket.close(code=1008, reason="Origin not allowed")
+        return
+
     pid = player_id or f"p_{uuid4().hex[:8]}"
     pname = (player_name or "Chiến Xà").strip()
     pskin = skin_id or "gold"

@@ -25,7 +25,6 @@ class Settings(BaseSettings):
         return v
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://hipppo.vercel.app"
-    cors_origin_regex: Optional[str] = r"^https://.*\.vercel\.app$"
     trusted_hosts: str = "localhost,127.0.0.1,testserver,devnexus-backend.onrender.com,dev-tool-platform-backend.onrender.com,*.onrender.com"
     max_request_body_bytes: int = 1_000_000
     github_org: str = "conghiep1997"
