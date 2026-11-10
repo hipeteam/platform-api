@@ -132,6 +132,7 @@ def test_faction_survival_ticket_authenticated_success(client: TestClient) -> No
     assert data["room_id"] == room_id
     assert "ticket" in data
     assert "ws_url" in data
+    assert data["ws_url"] == "ws://testserver/api/realtime/games/faction-survival/ws"
     assert data["expires_at"] > int(time.time() * 1000)
 
     # Decode and verify payload
@@ -152,6 +153,32 @@ def test_faction_survival_ticket_authenticated_success(client: TestClient) -> No
     ).digest()
     expected_sig = base64.urlsafe_b64encode(expected_sig_bytes).decode("utf-8").rstrip("=")
     assert sig == expected_sig
+
+
+def test_faction_survival_ticket_uses_forwarded_https_origin(client: TestClient) -> None:
+    registered = client.post(
+        "/api/anima/accounts/register",
+        json={
+            "username": "fs_test_forwarded",
+            "email": "fs-forwarded@example.com",
+            "display_name": "FS Forwarded",
+            "password": "secret_password_123",
+        },
+    )
+    assert registered.status_code == 201
+
+    response = client.post(
+        "/api/realtime/games/faction-survival/ticket",
+        headers={
+            "Authorization": f"Bearer {registered.json()['token']}",
+            "Host": "api.example.com",
+            "X-Forwarded-Proto": "https",
+        },
+        json={"room_id": "fs-room-forwarded"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["ws_url"] == "wss://api.example.com/api/realtime/games/faction-survival/ws"
 
 
 def test_faction_survival_ticket_without_preferred_role(client: TestClient) -> None:

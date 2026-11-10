@@ -219,21 +219,14 @@ def generate_faction_survival_ticket(
     """
     app_settings = request.app.state.settings
     secret = app_settings.faction_survival_ticket_secret
-    ws_url = app_settings.faction_survival_ws_url
     if app_settings.app_env.lower() != "production":
         secret = secret or _DEFAULT_DEV_SECRET
-        ws_url = ws_url or _websocket_url(request)
 
     is_production = app_settings.app_env.lower() == "production"
     if not secret or len(secret) < 32 or (is_production and "placeholder" in secret.lower()):
         raise HTTPException(
             status_code=500,
             detail="Realtime ticket secret is not configured correctly.",
-        )
-    if not ws_url or not ws_url.startswith(("ws://", "wss://")):
-        raise HTTPException(
-            status_code=500,
-            detail="Realtime WebSocket URL is not configured correctly.",
         )
     ticket, expires_at = _sign_ticket(
         player_id=str(current_player.id),
@@ -244,7 +237,7 @@ def generate_faction_survival_ticket(
 
     return FactionSurvivalTicketResponse(
         ticket=ticket,
-        ws_url=ws_url,
+        ws_url=_websocket_url(request),
         player_id=str(current_player.id),
         room_id=body.room_id,
         expires_at=expires_at,

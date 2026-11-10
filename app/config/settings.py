@@ -1,5 +1,6 @@
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ROOT_DIR = Path(__file__).resolve().parents[3]
@@ -68,7 +69,22 @@ class Settings(BaseSettings):
     database_reset_backup_dir: str = "./var/database-reset-backups"
     alembic_expected_head: str = "202611100006"
     faction_survival_ticket_secret: Optional[str] = None
-    faction_survival_ws_url: Optional[str] = None
+    scheduler_secret: Optional[str] = None
+    admin_api_key: Optional[str] = None
+    realtime_mode: Literal["AUTO", "ON_DEMAND", "ALWAYS_ON", "MANUAL"] = "AUTO"
+    app_timezone: str = "Asia/Ho_Chi_Minh"
+    world_boss_wake_lead_seconds: int = Field(default=300, ge=0)
+    world_boss_keepalive_interval_seconds: int = Field(default=600, ge=1)
+    world_boss_grace_period_seconds: int = Field(default=300, ge=0)
+
+    @field_validator("app_timezone")
+    @classmethod
+    def validate_app_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("APP_TIMEZONE must be a valid IANA timezone") from exc
+        return value
 
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False

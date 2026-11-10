@@ -40,37 +40,6 @@ jobs:
       - name: Run backend tests
         run: python -m pytest -q -p no:cacheprovider tests
 
-  realtime:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/realtime/package-lock.json
-
-      - name: Install realtime dependencies
-        working-directory: apps/realtime
-        run: npm ci
-
-      - name: Type-check realtime service
-        working-directory: apps/realtime
-        run: npm run typecheck
-
-      - name: Test realtime service
-        working-directory: apps/realtime
-        run: npm test
-
-      - name: Build realtime service
-        working-directory: apps/realtime
-        run: npm run build
-
   migration-postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

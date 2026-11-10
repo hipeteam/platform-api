@@ -134,22 +134,11 @@ The current protocol returns the same opaque credential as the bearer `access_to
 
 ## Realtime game service
 
-The Node.js/Fastify realtime runtime is maintained in this repository at `apps/realtime/`, but runs and deploys separately from the FastAPI application. It owns long-lived WebSocket connections and authoritative game-loop processing; FastAPI remains the HTTP/control-plane and Supabase persistence owner.
+Realtime WebSocket endpoints run in the existing FastAPI service; there is no separate Node/Fastify realtime deployment. Current game routes include Faction Survival (`/api/realtime/games/faction-survival/ws`), Anima Arena (`/api/battle-pets/ws/pvp/{room_id}`), and Slither Arena (`/api/slither/ws/{room_id}`). Faction Survival tickets derive their `ws_url` from the incoming API request, so `FACTION_SURVIVAL_WS_URL` is no longer required.
 
-Run its commands from that directory:
+Production must set `FACTION_SURVIVAL_TICKET_SECRET` to a non-placeholder value of at least 32 characters. The World Boss scheduled wake endpoint is `POST /api/scheduler/event-wake`; configure `SCHEDULER_SECRET` in FastAPI and set the GitHub Actions `REALTIME_SERVICE_URL` to the existing FastAPI public base URL. The scheduler retains the former default daily 19:00–20:00 `Asia/Ho_Chi_Minh` event window, five-minute wake lead/grace, and ten-minute keepalive deduplication. Use `REALTIME_MODE=ALWAYS_ON` to process triggers outside that window. `GET /api/scheduler/status`, `POST /api/admin/wake`, and `POST /api/realtime/wake` are served by FastAPI; admin wake requires a non-placeholder `ADMIN_API_KEY` of at least 32 characters.
 
-```powershell
-Set-Location apps/realtime
-npm ci
-npm run typecheck
-npm test
-npm run build
-npm start
-```
-
-The root `render.yaml` defines the realtime service as a Free Render Web Service, using `apps/realtime` as its root, `npm ci && npm run build` as its build command, and `npm start` as its start command. Render generates independent values for the realtime service's `TICKET_SECRET`, `FACTION_SURVIVAL_TICKET_SECRET`, `SCHEDULER_SECRET`, and `ADMIN_API_KEY`.
-
-The FastAPI application includes a Python Faction Survival runtime split into ticket validation, room/lobby orchestration, authoritative simulation, combat rules, and match inventory modules. Its test coverage follows the Node implementation for role assignment, movement, combat and infection, objectives and timeout, reconnect/removal, and resource/tool rules. The Node runtime remains the production WebSocket target until the remaining parity checks are completed; keep `FACTION_SURVIVAL_WS_URL` set to its public `wss://` URL ending in `/api/realtime/games/faction-survival/ws`. The FastAPI and realtime services must use the same `FACTION_SURVIVAL_TICKET_SECRET`; do not commit or share production secret values. Missing production secrets fail startup; development placeholders in `.env.example` are not deployable secrets. Node remains in place for other realtime games and is not removed as part of this migration.
+The Node runtime source and tests are retained only in the Git history; its deployment definition and CI job have been removed. Disable the existing standalone `devnexus-realtime` Render service after pointing scheduler traffic at the FastAPI service. Do not copy production secrets into source or documentation.
 
 ## 📁 Cấu trúc
 ```

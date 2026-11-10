@@ -12,6 +12,8 @@ Verified repository commands as of 2026-11-10:
 | Type-check | Not configured | No Python type checker is configured in the repository. |
 | Test backend | `python -m pytest -q -p no:cacheprovider tests` | This is the CI command. |
 
-The independent Node realtime runtime is maintained under `apps/realtime/`.
-Run its commands from that directory: `npm ci`, `npm run typecheck`,
-`npm test`, and `npm run build`.
+Realtime WebSocket endpoints are hosted by the FastAPI application in
+`app/routes/faction_survival.py`, `app/routes/battle_pets.py`, and
+`app/routes/slither_arena.py`. `app/routes/realtime_ops.py` handles the
+authenticated scheduler wake hook. The former standalone Node/Fastify runtime
+is retired; its Render deployment definition and CI job are removed.

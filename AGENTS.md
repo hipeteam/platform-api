@@ -25,7 +25,7 @@ Verify these paths before editing and update this section if the repository diff
 - `scripts/`: maintenance and seed scripts.
 - `scripts/create_tables.py`, `scripts/seed_versions.py`, and `scripts/migrate_to_github.py`: existing operational scripts; inspect before changing schema or removing APIs.
 - `tests/`: backend tests.
-- `apps/realtime/`: separate Node.js/TypeScript Fastify WebSocket runtime with its own package manifest, lockfile, tests, and deploy lifecycle. It is not imported by FastAPI.
+- `apps/realtime/README.md`: retirement note for the former Node.js/Fastify runtime. All active realtime endpoints are served by FastAPI.
 
 ## Skill Routing
 
@@ -95,10 +95,10 @@ Before changing a route, schema, model, or integration:
 
 ## Realtime service boundary
 
-- Keep FastAPI as the application HTTP/auth/persistence API. `apps/realtime/` is a backend runtime component for long-lived WebSocket connections and authoritative realtime simulation.
-- Install/build/test the Node service from `apps/realtime/` with `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`; do not add its dependencies to `requirements.txt` or start it from the FastAPI entry point.
-- Deploy the realtime directory as a separate Render Web Service using that directory as the service root, `npm ci && npm run build` as the build command, and `npm start` as the start command. FastAPI deployment remains independently configured.
-- The backend repository CI validates both Python and realtime Node suites. Keep `node_modules/`, generated `dist/`, and service secrets out of Git and Docker build contexts.
+- FastAPI serves active WebSocket endpoints for Faction Survival, Anima Arena, and Slither Arena in the existing application process.
+- Faction Survival tickets construct the WebSocket URL from the API request and use the persisted, single-use ticket nonce validator. Production does not require `FACTION_SURVIVAL_WS_URL`.
+- The authenticated scheduler endpoint is `POST /api/scheduler/event-wake`; configure a strong `SCHEDULER_SECRET` on FastAPI and the matching GitHub Actions secret.
+- The standalone Node/Fastify runtime and its unused generic `/ws` PvP 1v1/World Boss protocol are retired. Do not restore its deployment or CI job without a new product decision.
 
 ## Operational Guardrails
 

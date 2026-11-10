@@ -57,16 +57,15 @@ def test_production_rejects_realtime_development_placeholder_secret():
         ))
 
 
-def test_production_requires_realtime_service_url():
-    with pytest.raises(RuntimeError, match="FACTION_SURVIVAL_WS_URL"):
-        validate_production_settings(Settings(
-            _env_file=None,
-            app_env="production",
-            capital_flow_read_source="database",
-            database_url="postgresql://db/app",
-            cors_origins="https://app.example.com",
-            faction_survival_ticket_secret="production-ticket-secret-with-32-chars",
-        ))
+def test_production_uses_same_service_for_realtime_without_external_url():
+    validate_production_settings(Settings(
+        _env_file=None,
+        app_env="production",
+        capital_flow_read_source="database",
+        database_url="postgresql://db/app",
+        cors_origins="https://app.example.com",
+        faction_survival_ticket_secret="production-ticket-secret-with-32-chars",
+    ))
 
 
 def test_cors_middleware_allows_only_configured_origins():
