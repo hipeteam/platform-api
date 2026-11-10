@@ -229,7 +229,9 @@ class FactionSurvivalEngine:
             ack["reason"] = "Match is not active"
         elif actor is None:
             ack["reason"] = "Player not found in active match"
-        elif actor.is_downed or actor.is_eliminated:
+        elif actor.is_eliminated or (
+            actor.is_downed and message["actionType"] != "USE_ANTIDOTE"
+        ):
             ack["reason"] = "Cannot perform action while downed"
         else:
             kind = message["actionType"]
@@ -243,7 +245,7 @@ class FactionSurvivalEngine:
                 if actor.faction == "ZOMBIE":
                     ack["reason"] = "Zombies cannot use healing potions"
                 else:
-                    healing = round(250 * CLASS_STATS[actor.character_class][2])
+                    healing = round(250 * CLASS_STATS[actor.character_class][4])
                     actor.hp = min(actor.max_hp, actor.hp + healing)
                     ack["success"] = True
             elif kind == "USE_ANTIDOTE":

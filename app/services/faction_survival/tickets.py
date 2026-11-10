@@ -8,16 +8,27 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import datetime, timezone
 from typing import Any, Callable
+
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.database.session import SessionLocal
+from app.models.faction_survival_ticket import FactionSurvivalTicketNonce
 
 
 class FactionSurvivalTicketValidator:
-    def __init__(self, secret: str, clock_ms: Callable[[], int] | None = None) -> None:
+    def __init__(
+        self,
+        secret: str,
+        clock_ms: Callable[[], int] | None = None,
+        session_factory: Callable | None = None,
+    ) -> None:
         if not secret:
             raise ValueError("Faction Survival ticket secret is required")
         self._secret = secret.encode("utf-8")
         self._clock_ms = clock_ms or (lambda: int(time.time() * 1000))
-        self._used_nonces: dict[str, int] = {}
+        self._session_factory = session_factory or SessionLocal
 
     def validate(
         self,
@@ -60,6 +71,7 @@ class FactionSurvivalTicketValidator:
             or not player_id
             or not isinstance(nonce, str)
             or not nonce
+            or len(nonce) > 128
             or not isinstance(expires_at, int)
             or isinstance(expires_at, bool)
             or payload.get("gameId") != "faction-survival"
@@ -72,12 +84,20 @@ class FactionSurvivalTicketValidator:
             return None, "TICKET_INVALID"
 
         now = self._clock_ms()
-        self._used_nonces = {
-            used_nonce: expiry
-            for used_nonce, expiry in self._used_nonces.items()
-            if expiry >= now
-        }
-        if nonce in self._used_nonces:
+        now_datetime = datetime.fromtimestamp(now / 1000, tz=timezone.utc)
+        expires_datetime = datetime.fromtimestamp(expires_at / 1000, tz=timezone.utc)
+        try:
+            with self._session_factory() as db:
+                db.query(FactionSurvivalTicketNonce).filter(
+                    FactionSurvivalTicketNonce.expires_at < now_datetime
+                ).delete(synchronize_session=False)
+                db.add(FactionSurvivalTicketNonce(
+                    nonce=nonce,
+                    expires_at=expires_datetime,
+                ))
+                db.commit()
+        except IntegrityError:
             return None, "TICKET_ALREADY_USED"
-        self._used_nonces[nonce] = expires_at
+        except SQLAlchemyError:
+            return None, "TICKET_VALIDATION_UNAVAILABLE"
         return payload, None

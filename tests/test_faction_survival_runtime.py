@@ -141,6 +141,40 @@ def test_flag_requires_breached_gate_and_capture_concludes_match():
     assert result["outcome"]["reason"] == "FLAG_CAPTURED"
 
 
+def test_downed_player_can_use_antidote_and_tank_potion_uses_healing_multiplier():
+    engine = FactionSurvivalEngine("antidote-and-potion")
+    engine.add_player("tank", "BLUE", "TANK", now_ms=0, ready=True)
+    engine.add_player("enemy", "RED", "WARRIOR", now_ms=0, ready=True)
+    engine.start_match(rng=lambda: 0.1, now_ms=1_000)
+
+    tank = engine.players["tank"]
+    tank.hp = 100
+    potion = engine.handle_action("tank", {
+        "actionId": "00000000-0000-4000-8000-000000000501",
+        "actionType": "USE_POTION",
+    }, now_ms=1_100)
+    assert potion["success"] is True
+    assert tank.hp == 388
+
+    tank.infection = 100
+    tank.is_downed = True
+    tank.downed_until_ms = 9_000
+    blocked_attack = engine.handle_action("tank", {
+        "actionId": "00000000-0000-4000-8000-000000000502",
+        "actionType": "LIGHT_ATTACK",
+    }, now_ms=1_200)
+    antidote = engine.handle_action("tank", {
+        "actionId": "00000000-0000-4000-8000-000000000503",
+        "actionType": "USE_ANTIDOTE",
+    }, now_ms=1_300)
+
+    assert blocked_attack["success"] is False
+    assert antidote["success"] is True
+    assert tank.is_downed is False
+    assert tank.downed_until_ms is None
+    assert tank.infection == 60
+
+
 def test_timeout_uses_structure_damage_then_kills_and_draws_when_tied():
     structure_wins = FactionSurvivalEngine("structure-timeout")
     structure_wins.add_player("blue", "BLUE", ready=True)
@@ -432,6 +466,59 @@ def test_room_manager_join_ready_start_and_reconnect_grace():
     assert sent[-1][1]["code"] == "RECONNECT_GRACE_EXPIRED"
     assert closed[-1][0] is expired_connection
     assert closed[-1][1] == 1008
+
+
+def test_room_manager_rate_limits_malformed_messages():
+    sent = []
+    connection = Connection()
+    manager = FactionSurvivalRoomManager(
+        send=lambda client, message: sent.append(message),
+        clock=lambda: 1_000,
+    )
+    manager.register_connection(connection, "player")
+
+    for _ in range(120):
+        manager.handle_message(connection, {"type": "FS_PING", "timestamp": "invalid"})
+    manager.handle_message(connection, {"type": "FS_PING"})
+
+    assert sum(message["code"] == "INVALID_MESSAGE" for message in sent) == 120
+    assert sent[-1]["code"] == "RATE_LIMITED"
+
+
+def test_room_manager_ticks_only_active_rooms():
+    manager = FactionSurvivalRoomManager(clock=lambda: 1_000)
+
+    def add_ready_room(room_id):
+        connections = [Connection(), Connection()]
+        for connection, player_id in zip(connections, (f"{room_id}-one", f"{room_id}-two")):
+            manager.register_connection(connection, player_id)
+            manager.handle_message(connection, {
+                "type": "FS_JOIN",
+                "protocol": "v1",
+                "ticket": "validated-by-route",
+                "roomId": room_id,
+                "preferredRole": "AUTO",
+                "selectedClass": "WARRIOR",
+            })
+            manager.handle_message(connection, {
+                "type": "FS_SET_READY",
+                "roomId": room_id,
+                "ready": True,
+            })
+        return connections
+
+    active_connections = add_ready_room("active")
+    add_ready_room("waiting")
+    manager.handle_message(
+        active_connections[0],
+        {"type": "FS_START_MATCH", "roomId": "active"},
+    )
+
+    manager.tick(now_ms=1_033)
+
+    assert manager.rooms["active"].tick_count == 1
+    assert manager.rooms["waiting"].tick_count == 0
+    assert manager._tick_room_ids == {"active"}
 
 
 def test_room_manager_enforces_host_and_readiness_before_start():

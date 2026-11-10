@@ -61,6 +61,7 @@ class FactionSurvivalRoomManager:
         self._clock = clock or (lambda: int(time.time() * 1000))
         self._engine_factory = engine_factory
         self.rooms: dict[str, _Room] = {}
+        self._tick_room_ids: set[str] = set()
         self.clients: dict[object, _Client] = {}
         self.draining = False
 
@@ -75,10 +76,7 @@ class FactionSurvivalRoomManager:
         if client is None:
             self._error(connection, "UNAUTHORIZED", "Register and authenticate this connection first.")
             return
-        if not isinstance(message, dict) or not self._valid_message(message):
-            self._error(connection, "INVALID_MESSAGE", "Message does not match the game protocol.")
-            return
-        is_input = message["type"] == "FS_INPUT_INTENT"
+        is_input = isinstance(message, dict) and message.get("type") == "FS_INPUT_INTENT"
         message_times = client.input_message_times if is_input else client.control_message_times
         window_ms, limit = (1000, 30) if is_input else (60_000, 120)
         message_times[:] = [t for t in message_times if now - t < window_ms]
@@ -92,6 +90,9 @@ class FactionSurvivalRoomManager:
                     client.last_control_rate_notice = now
             return
         message_times.append(now)
+        if not isinstance(message, dict) or not self.is_valid_message(message):
+            self._error(connection, "INVALID_MESSAGE", "Message does not match the game protocol.")
+            return
         kind = message["type"]
         if kind == "FS_PING":
             response = {"protocol": FS_PROTOCOL_VERSION, "type": "FS_PONG"}
@@ -157,7 +158,11 @@ class FactionSurvivalRoomManager:
     def tick(self, now_ms: int | None = None) -> None:
         """Advance each active room once; invoke every 1000/30 ms externally."""
         now = self._clock() if now_ms is None else now_ms
-        for room in list(self.rooms.values()):
+        for room_id in tuple(self._tick_room_ids):
+            room = self.rooms.get(room_id)
+            if room is None:
+                self._tick_room_ids.discard(room_id)
+                continue
             for player_id, disconnected_at in list(room.disconnected_at.items()):
                 if now - disconnected_at >= self.reconnect_grace_ms:
                     room.disconnected_at.pop(player_id, None)
@@ -173,6 +178,10 @@ class FactionSurvivalRoomManager:
                 self._broadcast_events(room, result["events"])
                 if room.tick_count % 3 == 0 or result["isFinished"]:
                     self._broadcast(room, room.engine.generate_snapshot(now_ms=now))
+            if not room.engine.is_match_active and not room.disconnected_at:
+                self._tick_room_ids.discard(room_id)
+                if not room.clients:
+                    self.rooms.pop(room_id, None)
 
     def shutdown(self) -> None:
         self.draining = True
@@ -181,6 +190,7 @@ class FactionSurvivalRoomManager:
                 self._error(connection, "SERVER_DRAINING", "Server is restarting. Reconnect shortly.")
                 self._close(connection, 1012, "Server restarting")
         self.rooms.clear()
+        self._tick_room_ids.clear()
         self.clients.clear()
 
     def _join(self, connection: object, client: _Client, message: dict, now: int) -> None:
@@ -258,6 +268,7 @@ class FactionSurvivalRoomManager:
         except (ValueError, KeyError) as exc:
             self._error(connection, "MATCH_START_FAILED", str(exc))
             return
+        self._tick_room_ids.add(room.engine.room_id)
         self._broadcast_events(room, room.engine.drain_events())
         self._broadcast(room, room.engine.generate_snapshot(now_ms=now))
 
@@ -328,7 +339,7 @@ class FactionSurvivalRoomManager:
                 connection.close()
 
     @staticmethod
-    def _valid_message(message: dict) -> bool:
+    def is_valid_message(message: dict) -> bool:
         def number(value) -> bool:
             return (
                 isinstance(value, (int, float))

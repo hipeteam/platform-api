@@ -181,19 +181,27 @@ def test_faction_survival_ticket_without_preferred_role(client: TestClient) -> N
     assert payload["roomId"] == "fs-room-norole"
 
 
-def test_faction_survival_ticket_validator_scopes_expiration_and_replay():
+def test_faction_survival_ticket_validator_scopes_expiration_and_replay(client):
     now_ms = int(time.time() * 1000)
     ticket, _ = _sign_ticket("player-1", "room-1", None, "validator-secret-32-characters-long")
     clock = [now_ms]
+    session_factory = client.app.state.auth_session_factory
     validator = FactionSurvivalTicketValidator(
         "validator-secret-32-characters-long",
         clock_ms=lambda: clock[0],
+        session_factory=session_factory,
     )
 
     payload, error = validator.validate(ticket, "room-1")
     assert error is None
     assert payload["playerId"] == "player-1"
     assert validator.validate(ticket, "room-1") == (None, "TICKET_ALREADY_USED")
+    other_worker_validator = FactionSurvivalTicketValidator(
+        "validator-secret-32-characters-long",
+        clock_ms=lambda: clock[0],
+        session_factory=session_factory,
+    )
+    assert other_worker_validator.validate(ticket, "room-1") == (None, "TICKET_ALREADY_USED")
 
     other_ticket, _ = _sign_ticket("player-2", "room-1", None, "validator-secret-32-characters-long")
     assert validator.validate(other_ticket, "room-2") == (None, "TICKET_INVALID")

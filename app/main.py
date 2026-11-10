@@ -107,11 +107,12 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     )
     app.state.settings = app_settings
     app.state.faction_survival_room_manager = faction_survival_room_manager
-    app.state.faction_survival_ticket_validator = faction_survival.create_ticket_validator(
-        app_settings.faction_survival_ticket_secret
-    )
     auth_session_factory = sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
     app.state.auth_session_factory = auth_session_factory
+    app.state.faction_survival_ticket_validator = faction_survival.create_ticket_validator(
+        app_settings.faction_survival_ticket_secret,
+        session_factory=auth_session_factory,
+    )
     app.state.auth_session_verifier = AdminSessionVerifier(
         app_settings.ai_hub_admin_token_ttl_seconds,
         session_factory=auth_session_factory,

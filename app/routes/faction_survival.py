@@ -189,8 +189,14 @@ def _websocket_url(request: Request) -> str:
     return f"{websocket_scheme}://{request.url.netloc}{_WEBSOCKET_PATH}"
 
 
-def create_ticket_validator(secret: str | None) -> FactionSurvivalTicketValidator:
-    return FactionSurvivalTicketValidator(secret or _DEFAULT_DEV_SECRET)
+def create_ticket_validator(
+    secret: str | None,
+    session_factory=None,
+) -> FactionSurvivalTicketValidator:
+    return FactionSurvivalTicketValidator(
+        secret or _DEFAULT_DEV_SECRET,
+        session_factory=session_factory,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -293,11 +299,13 @@ async def faction_survival_websocket(websocket: WebSocket) -> None:
                     if (
                         isinstance(message, dict)
                         and message.get("type") == "FS_JOIN"
+                        and manager.is_valid_message(message)
                         and connection.player_id is None
                         and isinstance(message.get("ticket"), str)
                         and isinstance(message.get("roomId"), str)
                     ):
-                        payload, error_code = validator.validate(
+                        payload, error_code = await asyncio.to_thread(
+                            validator.validate,
                             message["ticket"],
                             message["roomId"],
                         )
@@ -308,7 +316,8 @@ async def faction_survival_websocket(websocket: WebSocket) -> None:
                                 "code": error_code or "TICKET_INVALID",
                                 "message": "Connection ticket is invalid or expired.",
                             })
-                            connection.close(1008, "Invalid connection ticket")
+                            close_code = 1011 if error_code == "TICKET_VALIDATION_UNAVAILABLE" else 1008
+                            connection.close(close_code, "Ticket validation failed")
                         else:
                             connection.player_id = payload["playerId"]
                             manager.register_connection(connection, connection.player_id)
