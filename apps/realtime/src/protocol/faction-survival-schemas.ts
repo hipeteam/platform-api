@@ -57,6 +57,7 @@ export const MatchEventTypeSchema = z.enum([
   "MATCH_START",
   "PLAYER_DAMAGE",
   "PLAYER_DOWNED",
+  "PLAYER_ELIMINATED",
   "PLAYER_RESCUED",
   "PLAYER_CONVERTED",
   "FACTION_CONVERSION",
@@ -96,6 +97,7 @@ export const FsInputIntentSchema = z.object({
   dx: z.number().min(-1).max(1),
   dy: z.number().min(-1).max(1),
   facing: z.enum(["LEFT", "RIGHT"]),
+  aimAngle: z.number().min(-Math.PI).max(Math.PI).optional(),
   isRunning: z.boolean(),
 });
 export type FsInputIntent = z.infer<typeof FsInputIntentSchema>;
@@ -138,6 +140,13 @@ export const FsStartMatchSchema = z.object({
 });
 export type FsStartMatch = z.infer<typeof FsStartMatchSchema>;
 
+export const FsLeaveMatchSchema = z.object({
+  protocol: z.literal(FS_PROTOCOL_VERSION).default(FS_PROTOCOL_VERSION),
+  type: z.literal("FS_LEAVE_MATCH"),
+  roomId: z.string().min(1).max(128),
+});
+export type FsLeaveMatch = z.infer<typeof FsLeaveMatchSchema>;
+
 export const FsPingSchema = z.object({
   protocol: z.literal(FS_PROTOCOL_VERSION).default(FS_PROTOCOL_VERSION),
   type: z.literal("FS_PING"),
@@ -152,6 +161,7 @@ export const FsInboundMessageSchema = z.discriminatedUnion("type", [
   FsRequestSnapshotSchema,
   FsSetReadySchema,
   FsStartMatchSchema,
+  FsLeaveMatchSchema,
   FsPingSchema,
 ]);
 export type FsInboundMessage = z.infer<typeof FsInboundMessageSchema>;
@@ -169,6 +179,7 @@ export const FsPlayerSnapshotSchema = z.object({
   vx: z.number(),
   vy: z.number(),
   facing: z.enum(["left", "right"]),
+  aimAngle: z.number().min(-Math.PI).max(Math.PI).default(0),
   hp: z.number().nonnegative(),
   maxHp: z.number().positive(),
   infectionMeter: z.number().min(0).max(100),

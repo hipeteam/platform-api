@@ -129,6 +129,22 @@ describe("Faction Survival — Objective & Castle/Flag State Machine", () => {
   });
 
   describe("Victory Conditions (§2)", () => {
+    it("starts its timeout clock when a delayed lobby actually starts", () => {
+      const sm = createMachine();
+      const delayedStartMs = startMs + 2 * DEFAULT_MATCH_DURATION_MS;
+      sm.startMatch(delayedStartMs);
+
+      const beforeTimeout = sm.checkMatchTimeout(
+        delayedStartMs + DEFAULT_MATCH_DURATION_MS - 1
+      );
+      expect(beforeTimeout.timedOut).toBe(false);
+      expect(sm.matchStartTimestamp).toBe(delayedStartMs);
+
+      const timeout = sm.checkMatchTimeout(delayedStartMs + DEFAULT_MATCH_DURATION_MS);
+      expect(timeout.timedOut).toBe(true);
+      expect(timeout.outcome?.matchDurationMs).toBe(DEFAULT_MATCH_DURATION_MS);
+    });
+
     it("awards Blue victory when Blue carries Red flag to Blue capture zone", () => {
       const sm = createMachine();
       sm.damageStructure("red_castle_gate", 2000, startMs + 1000);
@@ -157,6 +173,40 @@ describe("Faction Survival — Objective & Castle/Flag State Machine", () => {
       expect(zVictory.outcome?.winner).toBe("ZOMBIE");
       expect(zVictory.outcome?.reason).toBe("ALL_HUMANS_CONVERTED");
       expect(sm.isFinished).toBe(true);
+    });
+
+    it("awards Zombie victory when no human players remain, even without an active Zombie", () => {
+      const sm = createMachine();
+      const zVictory = sm.checkZombieConversionVictory(
+        0,
+        0,
+        startMs + 50000,
+        "ALL_HUMANS_ELIMINATED"
+      );
+
+      expect(zVictory.zombieWon).toBe(true);
+      expect(zVictory.outcome?.winner).toBe("ZOMBIE");
+      expect(zVictory.outcome?.reason).toBe("ALL_HUMANS_ELIMINATED");
+    });
+
+    it("uses structure damage before kills, then uses kills when structure damage is tied", () => {
+      const damageWinner = createMachine();
+      damageWinner.damageStructure("red_castle_gate", 300, startMs + 1000);
+      damageWinner.damageStructure("blue_castle_gate", 100, startMs + 1000);
+      damageWinner.recordKill("RED");
+      const damageResult = damageWinner.checkMatchTimeout(startMs + DEFAULT_MATCH_DURATION_MS);
+
+      expect(damageResult.outcome?.winner).toBe("BLUE");
+      expect(damageResult.outcome?.reason).toBe("TIMEOUT_STRUCTURE_DAMAGE");
+
+      const killsWinner = createMachine();
+      killsWinner.damageStructure("red_castle_gate", 300, startMs + 1000);
+      killsWinner.damageStructure("blue_castle_gate", 300, startMs + 1000);
+      killsWinner.recordKill("RED");
+      const killsResult = killsWinner.checkMatchTimeout(startMs + DEFAULT_MATCH_DURATION_MS);
+
+      expect(killsResult.outcome?.winner).toBe("RED");
+      expect(killsResult.outcome?.reason).toBe("TIMEOUT_KILLS");
     });
 
     it("ends as DRAW on timeout when no flag is carried, never gives auto-zombie victory (§2)", () => {

@@ -45,7 +45,10 @@ export interface MatchOutcome {
   reason:
     | "FLAG_CAPTURED"
     | "ALL_HUMANS_CONVERTED"
+    | "ALL_HUMANS_ELIMINATED"
     | "ALL_HUMANS_DISCONNECTED"
+    | "TIMEOUT_STRUCTURE_DAMAGE"
+    | "TIMEOUT_KILLS"
     | "TIMEOUT_DRAW";
   endedAt: number;
   matchDurationMs: number;
@@ -53,6 +56,10 @@ export interface MatchOutcome {
   statistics: {
     blueStructuresBreached: number;
     redStructuresBreached: number;
+    blueDamageToRedStructures: number;
+    redDamageToBlueStructures: number;
+    blueKills: number;
+    redKills: number;
     totalZombies: number;
     overtimeTriggered: boolean;
   };
@@ -88,6 +95,8 @@ export class FactionSurvivalObjectiveStateMachine {
   private isOvertimeActive = false;
   private isMatchFinished = false;
   private matchOutcome?: MatchOutcome;
+  private matchStartTimestampMs: number;
+  private readonly kills = { BLUE: 0, RED: 0 };
 
   public readonly structures: Map<string, CastleStructureState> = new Map();
   public readonly flags: Record<"BLUE" | "RED", FlagStateModel>;
@@ -95,7 +104,7 @@ export class FactionSurvivalObjectiveStateMachine {
 
   constructor(
     public readonly roomId: string,
-    public readonly matchStartTimestamp: number = Date.now(),
+    matchStartTimestamp: number = Date.now(),
     public readonly matchDurationMs: number = DEFAULT_MATCH_DURATION_MS,
     public readonly overtimeDurationMs: number = DEFAULT_OVERTIME_DURATION_MS,
     initialCoords: {
@@ -108,6 +117,7 @@ export class FactionSurvivalObjectiveStateMachine {
       captureRadius: 80,
     }
   ) {
+    this.matchStartTimestampMs = matchStartTimestamp;
     const radius = initialCoords.captureRadius ?? 80;
 
     this.flags = {
@@ -163,6 +173,14 @@ export class FactionSurvivalObjectiveStateMachine {
     });
   }
 
+  public get matchStartTimestamp(): number {
+    return this.matchStartTimestampMs;
+  }
+
+  public startMatch(nowMs: number): void {
+    this.matchStartTimestampMs = nowMs;
+  }
+
   public get nextSequenceNumber(): number {
     return ++this.sequenceNumber;
   }
@@ -181,6 +199,14 @@ export class FactionSurvivalObjectiveStateMachine {
 
   public addStructure(structure: CastleStructureState): void {
     this.structures.set(structure.id, { ...structure });
+  }
+
+  public recordKill(faction: "BLUE" | "RED"): void {
+    this.kills[faction] += 1;
+  }
+
+  public get killScores(): Readonly<{ BLUE: number; RED: number }> {
+    return this.kills;
   }
 
   // -------------------------------------------------------------------------
@@ -506,7 +532,8 @@ export class FactionSurvivalObjectiveStateMachine {
   public checkZombieConversionVictory(
     activeHumanCount: number,
     activeZombieCount: number,
-    nowMs: number
+    nowMs: number,
+    reason: "ALL_HUMANS_CONVERTED" | "ALL_HUMANS_ELIMINATED" = "ALL_HUMANS_CONVERTED"
   ): {
     zombieWon: boolean;
     outcome?: MatchOutcome;
@@ -516,10 +543,10 @@ export class FactionSurvivalObjectiveStateMachine {
       return { zombieWon: false, outcome: this.matchOutcome };
     }
 
-    if (activeHumanCount === 0 && activeZombieCount > 0) {
+    if (activeHumanCount === 0) {
       return {
         zombieWon: true,
-        ...this.concludeZombieVictory("ALL_HUMANS_CONVERTED", nowMs),
+        ...this.concludeZombieVictory(reason, nowMs),
       };
     }
 
@@ -527,7 +554,7 @@ export class FactionSurvivalObjectiveStateMachine {
   }
 
   public concludeZombieVictory(
-    reason: "ALL_HUMANS_CONVERTED" | "ALL_HUMANS_DISCONNECTED",
+    reason: "ALL_HUMANS_CONVERTED" | "ALL_HUMANS_ELIMINATED" | "ALL_HUMANS_DISCONNECTED",
     nowMs: number
   ): { outcome?: MatchOutcome; event?: MatchEventRecord } {
     if (this.isMatchFinished) return { outcome: this.matchOutcome };
@@ -594,8 +621,7 @@ export class FactionSurvivalObjectiveStateMachine {
         };
         return { timedOut: false, overtimeTriggered: true, event };
       } else {
-        // No active flag objective -> End as Draw
-        return this.triggerTimeoutDraw(nowMs);
+        return this.resolveTimeoutOutcome(nowMs);
       }
     }
 
@@ -604,26 +630,37 @@ export class FactionSurvivalObjectiveStateMachine {
       this.isOvertimeActive &&
       elapsed >= this.matchDurationMs + this.overtimeDurationMs
     ) {
-      return this.triggerTimeoutDraw(nowMs);
+      return this.resolveTimeoutOutcome(nowMs);
     }
 
     return { timedOut: false, overtimeTriggered: false };
   }
 
-  private triggerTimeoutDraw(nowMs: number): {
+  private resolveTimeoutOutcome(nowMs: number): {
     timedOut: boolean;
     overtimeTriggered: boolean;
     outcome: MatchOutcome;
     event: MatchEventRecord;
   } {
     this.isMatchFinished = true;
+    const statistics = this.gatherStatistics();
+    let winner: MatchOutcome["winner"] = "DRAW";
+    let reason: MatchOutcome["reason"] = "TIMEOUT_DRAW";
+    if (statistics.blueDamageToRedStructures !== statistics.redDamageToBlueStructures) {
+      winner = statistics.blueDamageToRedStructures > statistics.redDamageToBlueStructures ? "BLUE" : "RED";
+      reason = "TIMEOUT_STRUCTURE_DAMAGE";
+    } else if (statistics.blueKills !== statistics.redKills) {
+      winner = statistics.blueKills > statistics.redKills ? "BLUE" : "RED";
+      reason = "TIMEOUT_KILLS";
+    }
+
     const outcome: MatchOutcome = {
-      winner: "DRAW",
-      reason: "TIMEOUT_DRAW",
+      winner,
+      reason,
       endedAt: nowMs,
       matchDurationMs: nowMs - this.matchStartTimestamp,
       isOvertime: this.isOvertimeActive,
-      statistics: this.gatherStatistics(),
+      statistics,
     };
     this.matchOutcome = outcome;
 
@@ -632,8 +669,8 @@ export class FactionSurvivalObjectiveStateMachine {
       eventType: "MATCH_CONCLUDED",
       timestamp: nowMs,
       payload: {
-        winner: "DRAW",
-        reason: "TIMEOUT_DRAW",
+        winner,
+        reason,
       },
     };
 
@@ -648,7 +685,12 @@ export class FactionSurvivalObjectiveStateMachine {
   private gatherStatistics() {
     let blueBreached = 0;
     let redBreached = 0;
+    let blueDamageToRedStructures = 0;
+    let redDamageToBlueStructures = 0;
     for (const struct of this.structures.values()) {
+      const damage = struct.maxHp - struct.currentHp;
+      if (struct.faction === "RED") blueDamageToRedStructures += damage;
+      if (struct.faction === "BLUE") redDamageToBlueStructures += damage;
       if (struct.status === "BREACHED") {
         if (struct.faction === "BLUE") blueBreached++;
         if (struct.faction === "RED") redBreached++;
@@ -657,6 +699,10 @@ export class FactionSurvivalObjectiveStateMachine {
     return {
       blueStructuresBreached: blueBreached,
       redStructuresBreached: redBreached,
+      blueDamageToRedStructures,
+      redDamageToBlueStructures,
+      blueKills: this.kills.BLUE,
+      redKills: this.kills.RED,
       totalZombies: 0,
       overtimeTriggered: this.isOvertimeActive,
     };

@@ -140,6 +140,9 @@ export class FactionSurvivalRoomManager {
       case "FS_START_MATCH":
         this.startMatch(room, client.playerId, socket);
         break;
+      case "FS_LEAVE_MATCH":
+        this.leaveMatch(room, client.playerId, socket);
+        break;
     }
   }
 
@@ -373,6 +376,7 @@ export class FactionSurvivalRoomManager {
       this.sendError(socket, "HOST_ONLY", "Only the room host can start the match.");
       return;
     }
+
     const check = room.engine.lobby.canLock();
     if (!check.ok) {
       this.sendError(socket, "LOBBY_NOT_READY", check.reason ?? "All players must be ready before starting.");
@@ -388,6 +392,46 @@ export class FactionSurvivalRoomManager {
     } catch (error) {
       logger.error({ err: error, roomId: room.engine.roomId }, "Failed to start Faction Survival match");
       this.sendError(socket, "MATCH_START_FAILED", "The match could not be started.");
+    }
+  }
+
+  private leaveMatch(room: FactionSurvivalRoom, playerId: string, socket: WebSocket): void {
+    room.clients.delete(playerId);
+    room.expiredPlayerIds.add(playerId);
+    const timer = room.disconnectTimers.get(playerId);
+    if (timer) clearTimeout(timer);
+    room.disconnectTimers.delete(playerId);
+    room.disconnectedAt.delete(playerId);
+    room.joinedAt.delete(playerId);
+
+    if (room.engine.isMatchActive) {
+      const result = room.engine.removePlayerImmediately(playerId);
+      this.broadcastEvents(room, result.events);
+      this.broadcastSnapshot(room);
+      if (result.isFinished) {
+        if (room.tickTimer) clearInterval(room.tickTimer);
+        room.tickTimer = undefined;
+        this.clearDisconnectTimers(room);
+      }
+    } else if (!room.engine.lobby.isLocked) {
+      room.engine.lobby.removePlayer(playerId);
+      if (room.hostPlayerId === playerId) {
+        const nextHost = room.engine.getLobbyPlayers()
+          .sort((a, b) => (room.joinedAt.get(a.playerId) ?? 0) - (room.joinedAt.get(b.playerId) ?? 0))[0];
+        if (nextHost) room.hostPlayerId = nextHost.playerId;
+      }
+      this.broadcastLobbyState(room);
+    }
+
+    this.send(socket, {
+      protocol: FS_PROTOCOL_VERSION,
+      type: "FS_LEAVE_ACK",
+      roomId: room.engine.roomId,
+    });
+    socket.close(1000, "Player left the match");
+
+    if (room.clients.size === 0 && !room.engine.isMatchActive) {
+      this.removeRoom(room.engine.roomId);
     }
   }
 

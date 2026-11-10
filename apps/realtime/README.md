@@ -77,4 +77,6 @@ npm test
 
 Faction Survival uses the isolated `GET /api/realtime/games/faction-survival/ws` endpoint. The client joins with a short-lived, room-scoped ticket, receives `FS_ROOM_JOINED` and `FS_LOBBY_STATE`, marks itself ready with `FS_SET_READY`, and only the first connected room member (the host) may send `FS_START_MATCH` after at least two players are present and all joined players are ready. Rooms support up to ten players. This game-specific lifecycle does not change the existing `/ws` protocol.
 
+The client currently exposes these server-resolved class skills: Warrior `HEAVY_STRIKE` and `WHIRLWIND`; Ranger `MULTI_SHOT`; Tank `SHIELD_WALL` and `FORTIFY`. Multi Shot respects its configured hit count and aim/range; Whirlwind hits valid opponents in melee range; Shield Wall reduces incoming damage for nearby allies for its configured duration; Fortify boosts the Tank's repairs for its configured duration. Other catalogued skills are acknowledged as unsupported until their required AI, collision, area, or trap systems exist, and do not consume cooldowns.
+
 The in-memory room, ticket nonce, scheduler configuration and scheduler run history are process-local. Do not treat them as durable across service restarts; durable ticket consumption and match recovery remain separate production readiness gates.
