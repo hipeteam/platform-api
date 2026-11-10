@@ -1,9 +1,13 @@
-import os
-import pytest
-from app.services.love_lab.security import get_expected_love_lab_password, verify_love_lab_password
-
-
 def test_love_lab_unlock_flow(client):
+    from app.database.session import get_db
+    from app.services.system_users import create_admin_user
+
+    db = next(client.app.dependency_overrides[get_db]())
+    try:
+        create_admin_user(db, "admin", "OakRiver!72Cobalt_Sun")
+    finally:
+        db.close()
+
     # 1. Unlocked check should be false without cookie
     res = client.get("/api/love-lab/session")
     assert res.status_code == 200
@@ -13,8 +17,11 @@ def test_love_lab_unlock_flow(client):
     res = client.post("/api/love-lab/unlock", json={"password": "wrong"})
     assert res.status_code == 401
 
-    # 3. Unlock with valid password '1997'
-    res = client.post("/api/love-lab/unlock", json={"password": "1997"})
+    # 3. Unlock through the shared system-admin account.
+    res = client.post(
+        "/api/love-lab/unlock",
+        json={"username": "admin", "password": "OakRiver!72Cobalt_Sun"},
+    )
     assert res.status_code == 200
     data = res.json()
     assert data["authenticated"] is True
@@ -54,11 +61,9 @@ def test_love_lab_unlock_flow(client):
     assert res.json()["success"] is True
 
 
-def test_love_lab_env_password_override(monkeypatch):
-    monkeypatch.setenv("LOVE_LAB_ACCESS_PASSWORD", "custom_secret_pass_123")
-    assert get_expected_love_lab_password() == "custom_secret_pass_123"
-    assert verify_love_lab_password("custom_secret_pass_123") is True
-    assert verify_love_lab_password("1997") is False
+def test_love_lab_rejects_legacy_shared_pin(client):
+    response = client.post("/api/love-lab/unlock", json={"password": "1997"})
+    assert response.status_code == 401
 
 
 def test_virtual_pet_flow(client):

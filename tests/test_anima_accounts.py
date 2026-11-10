@@ -92,6 +92,7 @@ def test_register_rejects_duplicate_username_and_bad_password(client: TestClient
     assert missing.status_code == 404
     assert weak.status_code == 422
     assert short.status_code == 422
+    client.cookies.clear()
     assert client.get("/api/anima/accounts/save").status_code == 401
 
 
@@ -164,6 +165,10 @@ def test_player_session_refresh(client: TestClient) -> None:
     new_token = refreshed.json()["token"]
     assert new_token != ""
     assert refreshed.json()["player"]["username"] == "player_ref"
+
+    revoked = client.get("/api/anima/accounts/save", headers={"Authorization": f"Bearer {old_token}"})
+    assert revoked.status_code == 401
+    old_token = new_token
 
     # Also check /api/auth/refresh works
     refreshed_auth = client.post(

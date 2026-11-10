@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,15 @@ from app.services.anima_save_guard import guard_snapshot
 from app.services.system_user_passwords import verify_password as verify_sys_password
 from app.services.otp_email import send_otp_email
 from app.services.password_reset_otp import PasswordResetOtpService
+from app.services.ai_hub.security import (
+    AdminSessionVerifier,
+    AuthenticatedIdentity,
+    delete_session_cookies,
+    get_identity_verifier,
+    get_session_token,
+    require_identity,
+    set_session_cookie,
+)
 
 router = APIRouter(prefix="/anima/accounts", tags=["Anima Accounts"])
 auth_router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -126,6 +135,9 @@ class ChangePasswordBody(BaseModel):
 
 class AuthResponse(BaseModel):
     token: str
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
     player: PlayerResponse
 
 
@@ -212,12 +224,37 @@ def player_from_token(token: str, db: Session) -> AnimaPlayer:
 
 
 def require_player(
-    authorization: Optional[str] = Header(default=None),
+    identity: AuthenticatedIdentity = Depends(require_identity),
     db: Session = Depends(get_db),
 ) -> AnimaPlayer:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="Cần đăng nhập để đồng bộ.")
-    return player_from_token(authorization.split(" ", 1)[1].strip(), db)
+    player = db.query(AnimaPlayer).filter(AnimaPlayer.id == identity.subject).one_or_none()
+    if player is None or not player.is_active:
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.")
+    return player
+
+
+def issue_shared_session(player: AnimaPlayer, request: Request, response: Response) -> tuple[str, int]:
+    verifier = getattr(request.app.state, "auth_session_verifier", None)
+    if not isinstance(verifier, AdminSessionVerifier):
+        raise HTTPException(status_code=503, detail="Authentication service is unavailable")
+    client_key = request.client.host if request.client else "unknown"
+    roles = (player.role,) if player.role else ()
+    scopes = ("ai_hub:admin",) if player.role == "admin" else ()
+    identity = AuthenticatedIdentity(
+        issuer="db://system-users",
+        subject=str(player.id),
+        email=player.email,
+        display_name=player.display_name or player.username,
+        roles=roles,
+        scopes=scopes,
+    )
+    token, expires_in = verifier.issue(
+        identity,
+        client_key,
+        getattr(request.app.state, "auth_session_factory", None),
+    )
+    set_session_cookie(response, request, token, expires_in)
+    return token, expires_in
 
 
 def to_player(player: AnimaPlayer, db: Optional[Session] = None) -> PlayerResponse:
@@ -272,7 +309,12 @@ def change_password(
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
-def register_account(payload: AccountBody, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+def register_account(
+    payload: AccountBody,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
     limit_auth_attempts(request, "register", 5)
     username = payload.username.strip().lower()
     email = payload.email.strip().lower()
@@ -291,34 +333,77 @@ def register_account(payload: AccountBody, request: Request, db: Session = Depen
     )
     db.add(player)
     db.commit()
-    return AuthResponse(token=issue_token(player.id), player=to_player(player, db))
+    token, expires_in = issue_shared_session(player, request, response)
+    return AuthResponse(
+        token=token,
+        access_token=token,
+        expires_in=expires_in,
+        player=to_player(player, db),
+    )
 
 
 @router.post("/login", response_model=AuthResponse)
-def login_account(payload: LoginBody, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+def login_account(
+    payload: LoginBody,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
     limit_auth_attempts(request, "login", 10)
     username = payload.username.strip().lower()
     player = (
         db.query(AnimaPlayer).filter(AnimaPlayer.username == username).first()
         or db.query(AnimaPlayer).filter(AnimaPlayer.email == username).first()
     )
-    if player is None:
+    if player is None or not player.is_active:
         raise HTTPException(status_code=404, detail="Tài khoản không có trên máy chủ.")
     if not verify_password(payload.password, player.password_hash):
         raise HTTPException(status_code=401, detail="Mật khẩu không đúng.")
     player.last_login_at = datetime.utcnow()
     db.commit()
-    return AuthResponse(token=issue_token(player.id), player=to_player(player, db))
+    token, expires_in = issue_shared_session(player, request, response)
+    return AuthResponse(
+        token=token,
+        access_token=token,
+        expires_in=expires_in,
+        player=to_player(player, db),
+    )
 
 
 @router.post("/refresh", response_model=AuthResponse)
 @auth_router.post("/refresh", response_model=AuthResponse)
 def refresh_player_session(
+    request: Request,
+    response: Response,
     player: AnimaPlayer = Depends(require_player),
     db: Session = Depends(get_db),
 ) -> AuthResponse:
-    token = issue_token(player.id)
-    return AuthResponse(token=token, player=to_player(player, db))
+    old_token = get_session_token(request)
+    verifier = get_identity_verifier(request)
+    if not isinstance(verifier, AdminSessionVerifier):
+        raise HTTPException(status_code=503, detail="Authentication service is unavailable")
+    token, expires_in = verifier.refresh(old_token, request)
+    set_session_cookie(response, request, token, expires_in)
+    return AuthResponse(
+        token=token,
+        access_token=token,
+        expires_in=expires_in,
+        player=to_player(player, db),
+    )
+
+
+@auth_router.post("/logout", status_code=204)
+def logout_session(request: Request, response: Response) -> None:
+    try:
+        token = get_session_token(request)
+    except HTTPException as error:
+        if error.status_code != 401:
+            raise
+        token = None
+    verifier = get_identity_verifier(request)
+    if token and isinstance(verifier, AdminSessionVerifier):
+        verifier.revoke(token, request)
+    delete_session_cookies(response, request)
 
 
 @router.patch("/profile", response_model=PlayerResponse)
@@ -444,4 +529,3 @@ for r in (auth_router, accounts_router):
 accounts_router.add_api_route("/claim-starter", claim_starter_pack, methods=["POST"], response_model=dict[str, Any])
 accounts_router.add_api_route("/save", read_save, methods=["GET"], response_model=SaveResponse)
 accounts_router.add_api_route("/save", write_save, methods=["PUT"], response_model=SaveResponse)
-

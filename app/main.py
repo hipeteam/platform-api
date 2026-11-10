@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -7,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import sessionmaker
 
 from app.config.cors import parse_allowed_origins
 from app.config.settings import Settings, settings
@@ -23,6 +25,7 @@ from app.routes import ai_hub, anima_accounts, battle_pets, capital_flow, factio
 from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import AdminSessionVerifier
+from app.services.faction_survival.room_manager import FactionSurvivalRoomManager
 
 
 
@@ -59,6 +62,7 @@ def validate_production_settings(app_settings: Settings) -> None:
         or "placeholder" in app_settings.faction_survival_ticket_secret.lower()
     ):
         raise RuntimeError("Production requires FACTION_SURVIVAL_TICKET_SECRET with at least 32 characters")
+
     if not app_settings.faction_survival_ws_url or not app_settings.faction_survival_ws_url.startswith("wss://"):
         raise RuntimeError("Production requires FACTION_SURVIVAL_WS_URL using wss://")
 
@@ -66,6 +70,7 @@ def validate_production_settings(app_settings: Settings) -> None:
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
     configure_logging()
     is_production = app_settings.app_env.lower() == "production"
+    faction_survival_room_manager = FactionSurvivalRoomManager()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -80,7 +85,16 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         except Exception:
             record_event("database_connection_failed", status="FAILED")
             raise
-        yield
+        tick_task = asyncio.create_task(_run_faction_survival_ticks(faction_survival_room_manager))
+        try:
+            yield
+        finally:
+            tick_task.cancel()
+            try:
+                await tick_task
+            except asyncio.CancelledError:
+                pass
+            faction_survival_room_manager.shutdown()
 
     app = FastAPI(
         title=app_settings.app_name,
@@ -92,8 +106,18 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         lifespan=lifespan,
     )
     app.state.settings = app_settings
+    app.state.faction_survival_room_manager = faction_survival_room_manager
+    app.state.faction_survival_ticket_validator = faction_survival.create_ticket_validator(
+        app_settings.faction_survival_ticket_secret
+    )
+    auth_session_factory = sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
+    app.state.auth_session_factory = auth_session_factory
+    app.state.auth_session_verifier = AdminSessionVerifier(
+        app_settings.ai_hub_admin_token_ttl_seconds,
+        session_factory=auth_session_factory,
+    )
     if app_settings.app_env.lower() != "test":
-        app.state.ai_hub_identity_verifier = AdminSessionVerifier(app_settings.ai_hub_admin_token_ttl_seconds)
+        app.state.ai_hub_identity_verifier = app.state.auth_session_verifier
 
     origins_list = parse_allowed_origins(app_settings.cors_origins)
     app.state.cors_origins = origins_list
@@ -156,6 +180,22 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         return {"status": "ready", "service": app_settings.app_name}
 
     return app
+
+
+async def _run_faction_survival_ticks(manager: FactionSurvivalRoomManager) -> None:
+    loop = asyncio.get_running_loop()
+    interval = 1 / 30
+    next_tick = loop.time()
+    while True:
+        next_tick += interval
+        await asyncio.sleep(max(0, next_tick - loop.time()))
+        try:
+            manager.tick()
+        except Exception:
+            record_event("faction_survival_tick_failed", status="FAILED")
+            raise
+        if loop.time() - next_tick >= interval:
+            next_tick = loop.time()
 
 
 app = create_app()

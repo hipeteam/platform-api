@@ -119,7 +119,18 @@ The migration chain is `20261109110000` (B2R baseline), `20261109120000` (one-ti
 
 Feature tables use namespaced names such as `ai_hub_*`, `anima_*`, `battle_*`, `user_pet_*`, and `slither_*`. Capital Flow tables retain their domain names and are referenced directly by its services. B2R's `versions` and `version_changelog_items` names are retained because the API and scripts use them. The admin-managed AI platform quota reset page is `/admin/ai-hub/quota-resets`; its records are stored in `ai_hub_platform_quota_resets` and require AI Hub admin access.
 
-Admins authenticate against `system_users` in every non-test environment. Create the first account once with `python -m app.cli.seed_admin` after migrations; the command prompts for the username and password without echoing the password, stores a salted PBKDF2 hash, and refuses to overwrite an existing username. No admin username or password is read from `.env`. Common passwords are rejected. Admin sessions use short-lived bearer tokens and rate-limit repeated failed logins.
+Admins authenticate against the unified `users` table in every non-test environment. Create the first account once with `python -m app.cli.seed_admin` after migrations; the command prompts for the username and password without echoing the password, stores a salted PBKDF2 hash, and refuses to overwrite an existing username. No admin username or password is read from `.env`. Common passwords are rejected. Session issuance rate-limits repeated failed logins.
+
+### Shared application authentication
+
+The frontend and protected application modules use the same database-backed session identity:
+
+- `POST /api/auth/login` and `POST /api/auth/register` issue a session and set the HttpOnly `devnexus_session` cookie. The response includes `access_token` (and the legacy `token` alias).
+- Frontend requests use the shared in-memory bearer token. On startup and after an authorized request expires, the frontend calls `POST /api/auth/refresh`; the backend rotates and revokes the previous session token. `POST /api/auth/logout` revokes the session and clears session cookies.
+- `GET /api/auth/me`, Anima account/save routes, Love Lab admin routes, AI Hub admin routes, and realtime ticket creation all derive identity from the same active `users` record. Authorization checks use the current role in that record.
+- AI Hub and older Anima/Love Lab login routes remain compatibility endpoints. Legacy signed Anima tokens are accepted during transition; new sessions use opaque persisted tokens.
+
+The current protocol returns the same opaque credential as the bearer `access_token` and the HttpOnly session cookie; refresh rotates that credential rather than using a distinct refresh-token credential. Realtime WebSocket tickets remain separate, short-lived, and single-use credentials issued only after shared-session authentication.
 
 ## Realtime game service
 
@@ -136,9 +147,9 @@ npm run build
 npm start
 ```
 
-For Render, set the service root directory to `apps/realtime`, build command to `npm ci && npm run build`, and start command to `npm start`. Do not include `node_modules`, generated `dist`, or `.env` secrets in Git.
+The root `render.yaml` defines the realtime service as a Free Render Web Service, using `apps/realtime` as its root, `npm ci && npm run build` as its build command, and `npm start` as its start command. Render generates independent values for the realtime service's `TICKET_SECRET`, `FACTION_SURVIVAL_TICKET_SECRET`, `SCHEDULER_SECRET`, and `ADMIN_API_KEY`.
 
-Production must set `TICKET_SECRET`, `FACTION_SURVIVAL_TICKET_SECRET`, `SCHEDULER_SECRET`, and `ADMIN_API_KEY` to independent values of at least 32 characters in both services that consume them. FastAPI also requires `FACTION_SURVIVAL_WS_URL` to be the public `wss://` URL of the realtime service. Missing production secrets fail startup; development placeholders in `.env.example` are not deployable secrets.
+The FastAPI application includes a Python Faction Survival runtime split into ticket validation, room/lobby orchestration, authoritative simulation, combat rules, and match inventory modules. Its test coverage follows the Node implementation for role assignment, movement, combat and infection, objectives and timeout, reconnect/removal, and resource/tool rules. The Node runtime remains the production WebSocket target until the remaining parity checks are completed; keep `FACTION_SURVIVAL_WS_URL` set to its public `wss://` URL ending in `/api/realtime/games/faction-survival/ws`. The FastAPI and realtime services must use the same `FACTION_SURVIVAL_TICKET_SECRET`; do not commit or share production secret values. Missing production secrets fail startup; development placeholders in `.env.example` are not deployable secrets. Node remains in place for other realtime games and is not removed as part of this migration.
 
 ## 📁 Cấu trúc
 ```

@@ -2,10 +2,13 @@ from dataclasses import dataclass
 import hashlib
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
 from typing import Protocol
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
+
+LEGACY_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
 
 
 @dataclass(frozen=True)
@@ -43,15 +46,11 @@ class AdminSessionVerifier:
     Cache entries are evicted when they expire so memory stays bounded.
     """
 
-    def __init__(self, ttl_seconds: int = 3600) -> None:
+    def __init__(self, ttl_seconds: int = 3600, session_factory: Callable | None = None) -> None:
         self.ttl_seconds = ttl_seconds
+        self._session_factory = session_factory
         # in-memory: token_hash -> (expires_monotonic, identity)
-        self._cache: dict[str, tuple[float, AuthenticatedIdentity]] = {}
         self._failed_attempts: dict[str, tuple[float, int]] = {}
-
-    def _evict_expired(self) -> None:
-        now = time.monotonic()
-        self._cache = {k: v for k, v in self._cache.items() if v[0] > now}
 
     def check_login_allowed(self, client_key: str) -> None:
         now = time.monotonic()
@@ -74,23 +73,26 @@ class AdminSessionVerifier:
                 if now - entry[0] < 300
             }
 
-    def issue(self, identity: AuthenticatedIdentity, client_key: str) -> tuple[str, int]:
+    def issue(
+        self,
+        identity: AuthenticatedIdentity,
+        client_key: str,
+        session_factory: Callable | None = None,
+    ) -> tuple[str, int]:
         self.check_login_allowed(client_key)
         self._failed_attempts.pop(client_key, None)
-        self._evict_expired()
 
         token = secrets.token_urlsafe(32)
         token_hash = _hash_token(token)
         now_wall = datetime.now(timezone.utc)
         expires_wall = datetime.fromtimestamp(now_wall.timestamp() + self.ttl_seconds, tz=timezone.utc)
-        now_mono = time.monotonic()
-
         # Persist to DB
         try:
             from app.database.session import SessionLocal
             from app.models.ai_hub.identity import AdminSession
 
-            with SessionLocal() as db:
+            factory = session_factory or self._session_factory or SessionLocal
+            with factory() as db:
                 db.add(AdminSession(
                     token_hash=token_hash,
                     subject=identity.subject,
@@ -103,89 +105,83 @@ class AdminSessionVerifier:
                     revoked=False,
                 ))
                 db.commit()
-        except Exception:
-            # Fall back to in-memory-only on DB error (e.g. during tests)
-            pass
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service is unavailable",
+            ) from exc
 
-        self._cache[token_hash] = (now_mono + self.ttl_seconds, identity)
         return token, self.ttl_seconds
 
-    def _load_from_db(self, token_hash: str) -> AuthenticatedIdentity | None:
-        """Try to restore a valid session from the DB into the in-memory cache."""
+    def _load_from_db(self, token_hash: str, request: Request) -> AuthenticatedIdentity | None:
         try:
             from app.database.session import SessionLocal
             from app.models.ai_hub.identity import AdminSession
+            from app.models.user import User
 
-            with SessionLocal() as db:
-                row = db.query(AdminSession).filter(
-                    AdminSession.token_hash == token_hash,
-                    AdminSession.revoked.is_(False),
-                ).first()
+            factory = getattr(request.app.state, "auth_session_factory", None) or self._session_factory or SessionLocal
+            with factory() as db:
+                row = db.query(AdminSession).filter(AdminSession.token_hash == token_hash).first()
                 if row is None:
                     return None
+                if row.revoked:
+                    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
                 now_wall = datetime.now(timezone.utc)
                 if row.expires_at.replace(tzinfo=timezone.utc) <= now_wall:
                     return None
-                remaining = (row.expires_at.replace(tzinfo=timezone.utc) - now_wall).total_seconds()
+                user = db.query(User).filter(User.id == row.subject).one_or_none()
+                if user is None or not user.is_active:
+                    return None
+                roles = (user.role,) if user.role else ()
+                scopes = ("ai_hub:admin",) if user.role == "admin" else ()
                 identity = AuthenticatedIdentity(
                     issuer="db://system-users",
                     subject=row.subject,
-                    display_name=row.display_name,
-                    email=row.email,
-                    roles=tuple(r for r in row.roles.split(",") if r),
-                    scopes=tuple(s for s in row.scopes.split(",") if s),
+                    display_name=user.display_name or user.username,
+                    email=user.email,
+                    roles=roles,
+                    scopes=scopes,
                 )
-                self._cache[token_hash] = (time.monotonic() + remaining, identity)
                 return identity
-        except Exception:
-            return None
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service is unavailable",
+            ) from exc
 
     def verify(self, token: str, request: Request) -> AuthenticatedIdentity:
         token_hash = _hash_token(token)
 
-        # 1. Fast path: in-memory cache
-        entry = self._cache.get(token_hash)
-        if entry is not None and entry[0] > time.monotonic():
-            return entry[1]
-
-        # 2. DB fallback (handles post-restart scenario)
-        identity = self._load_from_db(token_hash)
+        identity = self._load_from_db(token_hash, request)
         if identity is not None:
             return identity
 
-        # 3. JWT fallback for Supabase / game player tokens (token contains ".")
+        # Accept legacy game tokens during the transition; new sessions use
+        # persisted opaque tokens issued by this verifier.
         if "." in token:
             try:
                 from app.database.session import SessionLocal
                 from app.routes.anima_accounts import player_from_token
 
-                with SessionLocal() as db:
+                factory = getattr(request.app.state, "auth_session_factory", None) or self._session_factory or SessionLocal
+                with factory() as db:
                     player = player_from_token(token, db)
-                    if player and player.role == "admin" and getattr(player, "is_active", True):
-                        identity = AuthenticatedIdentity(
+                    if player and getattr(player, "is_active", True):
+                        roles = (player.role,) if player.role else ()
+                        scopes = ("ai_hub:admin",) if player.role == "admin" else ()
+                        return AuthenticatedIdentity(
                             issuer="db://system-users",
                             subject=str(player.id),
                             email=player.email,
-                            display_name=player.username,
-                            roles=("admin",),
-                            scopes=("ai_hub:admin",),
+                            display_name=player.display_name or player.username,
+                            roles=roles,
+                            scopes=scopes,
                         )
-                        app_settings = getattr(request.app.state, "settings", None)
-                        if app_settings is not None:
-                            from app.services.ai_hub.workspaces import ensure_admin_workspace
-
-                            ensure_admin_workspace(
-                                db,
-                                identity,
-                                name=app_settings.ai_hub_admin_workspace_name,
-                                slug=app_settings.ai_hub_admin_workspace_slug,
-                            )
-                        return identity
             except Exception:
                 pass
 
-        # Evict stale cache entry if present
-        self._cache.pop(token_hash, None)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
     def refresh(self, old_token: str, request: Request) -> tuple[str, int]:
@@ -196,46 +192,113 @@ class AdminSessionVerifier:
         identity = self.verify(old_token, request)
         # Determine client key for rate-limit bookkeeping (refresh resets failure count)
         client_key = request.client.host if request.client else "unknown"
-        new_token, expires_in = self.issue(identity, client_key)
-        self.revoke(old_token)
+        session_factory = getattr(request.app.state, "auth_session_factory", None)
+        new_token, expires_in = self.issue(identity, client_key, session_factory)
+        self.revoke(old_token, request, session_factory)
         return new_token, expires_in
 
-    def revoke(self, token: str) -> None:
+    def revoke(
+        self,
+        token: str,
+        request: Request | None = None,
+        session_factory: Callable | None = None,
+    ) -> None:
         token_hash = _hash_token(token)
-        self._cache.pop(token_hash, None)
         try:
             from app.database.session import SessionLocal
             from app.models.ai_hub.identity import AdminSession
 
-            with SessionLocal() as db:
-                db.query(AdminSession).filter(AdminSession.token_hash == token_hash).update({"revoked": True})
+            factory = (
+                session_factory
+                or (getattr(request.app.state, "auth_session_factory", None) if request else None)
+                or self._session_factory
+                or SessionLocal
+            )
+            with factory() as db:
+                if request is not None:
+                    self.verify(token, request)
+                session = db.query(AdminSession).filter(AdminSession.token_hash == token_hash).one_or_none()
+                if session is None:
+                    db.add(AdminSession(
+                        token_hash=token_hash,
+                        subject="revoked-legacy-session",
+                        display_name=None,
+                        email=None,
+                        roles="",
+                        scopes="",
+                        expires_at=datetime.now(timezone.utc) + timedelta(seconds=LEGACY_SESSION_TTL_SECONDS),
+                        revoked=True,
+                    ))
+                else:
+                    session.revoked = True
                 db.commit()
-        except Exception:
-            pass
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service is unavailable",
+            ) from exc
 
 
-def _session_token(request: Request) -> str:
+def get_session_token(request: Request) -> str:
     app_settings = getattr(request.app.state, "settings", None)
-    cookie_name = getattr(app_settings, "ai_hub_session_cookie_name", "ai_hub_session")
-    cookie_token = request.cookies.get(cookie_name)
-    if cookie_token:
-        return cookie_token
     header = request.headers.get("Authorization", "")
     scheme, _, token = header.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-    return token.strip()
+    if scheme.lower() == "bearer" and token.strip():
+        return token.strip()
+    cookie_names = (
+        getattr(app_settings, "session_cookie_name", "devnexus_session"),
+        getattr(app_settings, "ai_hub_session_cookie_name", "ai_hub_session"),
+        "devnexus_love_lab_session",
+    )
+    for cookie_name in cookie_names:
+        cookie_token = request.cookies.get(cookie_name)
+        if cookie_token:
+            return cookie_token
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
 
 def get_identity_verifier(request: Request) -> IdentityVerifier:
-    return getattr(request.app.state, "ai_hub_identity_verifier", UnconfiguredIdentityVerifier())
+    return (
+        getattr(request.app.state, "ai_hub_identity_verifier", None)
+        or getattr(request.app.state, "auth_session_verifier", None)
+        or UnconfiguredIdentityVerifier()
+    )
+
+
+def set_session_cookie(response: Response, request: Request, token: str, expires_in: int) -> None:
+    app_settings = request.app.state.settings
+    response.set_cookie(
+        key=getattr(app_settings, "session_cookie_name", "devnexus_session"),
+        value=token,
+        max_age=expires_in,
+        httponly=True,
+        secure=app_settings.app_env.lower() == "production" or app_settings.ai_hub_session_cookie_secure,
+        samesite=(
+            "none"
+            if app_settings.app_env.lower() == "production"
+            else app_settings.ai_hub_session_cookie_samesite
+        ),
+        path="/",
+    )
+
+
+def delete_session_cookies(response: Response, request: Request) -> None:
+    app_settings = request.app.state.settings
+    for name in {
+        getattr(app_settings, "session_cookie_name", "devnexus_session"),
+        getattr(app_settings, "ai_hub_session_cookie_name", "ai_hub_session"),
+        "devnexus_love_lab_session",
+    }:
+        response.delete_cookie(name, path="/")
 
 
 def require_identity(
     request: Request,
     verifier: IdentityVerifier = Depends(get_identity_verifier),
 ) -> AuthenticatedIdentity:
-    return verifier.verify(_session_token(request), request)
+    return verifier.verify(get_session_token(request), request)
 
 
 def require_ai_hub_admin(identity: AuthenticatedIdentity = Depends(require_identity)) -> AuthenticatedIdentity:

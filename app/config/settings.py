@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False
     ai_hub_session_cookie_samesite: str = "lax"
+    session_cookie_name: str = "devnexus_session"
 
     # Love Lab (Xưởng tình yêu) access credentials
     love_lab_access_password: str = "1997"

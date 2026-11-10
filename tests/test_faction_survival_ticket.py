@@ -13,6 +13,7 @@ from app.routes.faction_survival import (
     _PROTOCOL_VERSION,
     _sign_ticket,
 )
+from app.services.faction_survival.tickets import FactionSurvivalTicketValidator
 
 
 def _decode_ticket(ticket: str) -> tuple[dict, str]:
@@ -178,3 +179,26 @@ def test_faction_survival_ticket_without_preferred_role(client: TestClient) -> N
     payload, _ = _decode_ticket(data["ticket"])
     assert "preferredRole" not in payload
     assert payload["roomId"] == "fs-room-norole"
+
+
+def test_faction_survival_ticket_validator_scopes_expiration_and_replay():
+    now_ms = int(time.time() * 1000)
+    ticket, _ = _sign_ticket("player-1", "room-1", None, "validator-secret-32-characters-long")
+    clock = [now_ms]
+    validator = FactionSurvivalTicketValidator(
+        "validator-secret-32-characters-long",
+        clock_ms=lambda: clock[0],
+    )
+
+    payload, error = validator.validate(ticket, "room-1")
+    assert error is None
+    assert payload["playerId"] == "player-1"
+    assert validator.validate(ticket, "room-1") == (None, "TICKET_ALREADY_USED")
+
+    other_ticket, _ = _sign_ticket("player-2", "room-1", None, "validator-secret-32-characters-long")
+    assert validator.validate(other_ticket, "room-2") == (None, "TICKET_INVALID")
+    assert validator.validate("malformed", "room-1") == (None, "TICKET_INVALID")
+
+    expired_ticket, expired_at = _sign_ticket("player-3", "room-1", None, "validator-secret-32-characters-long")
+    clock[0] = expired_at + 1
+    assert validator.validate(expired_ticket, "room-1") == (None, "TICKET_EXPIRED")

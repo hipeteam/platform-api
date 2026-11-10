@@ -13,14 +13,16 @@ from app.models.love_pet import (
     LoveExperienceType,
 )
 from app.models.user import User
-from app.services.love_lab.security import (
-    LOVE_LAB_COOKIE_NAME,
-    SESSION_TTL_SECONDS,
-    generate_session_token,
-    verify_love_lab_password,
-    verify_session_token,
-)
 from app.services.system_users import authenticate_admin_user
+from app.services.ai_hub.security import (
+    AdminSessionVerifier,
+    AuthenticatedIdentity,
+    delete_session_cookies,
+    get_identity_verifier,
+    get_session_token,
+    require_identity,
+    set_session_cookie,
+)
 
 router = APIRouter(prefix="/love-lab", tags=["Love Lab"])
 
@@ -38,6 +40,8 @@ class UnlockResponse(BaseModel):
     authenticated: bool
     message: str
     token: Optional[str] = None
+    access_token: Optional[str] = None
+    expires_in: Optional[int] = None
 
 
 class SessionCheckResponse(BaseModel):
@@ -87,59 +91,26 @@ class PublicExperienceResponse(BaseModel):
 
 
 def get_current_love_lab_admin(request: Request, db: Session) -> Optional[User]:
-    token = request.cookies.get(LOVE_LAB_COOKIE_NAME)
-    if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ", 1)[1]
-    if not token:
-        return None
-    # 1. Signed token check
-    if verify_session_token(token):
-        parts = token.split(":")
-        subject = parts[0]
-        user = db.query(User).filter((User.id == subject) | (User.username == subject)).first()
-        if user and user.role == "admin":
-            return user
-        # Legacy fallback if subject is creator or admin
-        admin_row = db.query(User).filter(User.role == "admin").first()
-        return admin_row
-    # 2. Check AI Hub admin verifier
-    verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
-    if verifier:
-        try:
-            identity = verifier.verify(token)
-            if identity and "admin" in identity.roles:
-                user = db.query(User).filter(User.id == identity.subject).first()
-                if user:
-                    return user
-                return db.query(User).filter(User.role == "admin").first()
-        except Exception:
-            pass
-    # 3. Check Anima account token
     try:
-        from app.routes.anima_accounts import player_from_token
-        player = player_from_token(token, db)
-        if player and player.role == "admin":
-            return player
-    except Exception:
-        pass
-    return None
+        identity = get_identity_verifier(request).verify(get_session_token(request), request)
+    except HTTPException as error:
+        if error.status_code == status.HTTP_401_UNAUTHORIZED:
+            return None
+        raise
+    if "admin" not in {role.lower() for role in identity.roles}:
+        return None
+    return db.query(User).filter(User.id == identity.subject, User.is_active.is_(True)).one_or_none()
 
 
-def require_love_lab_session(request: Request, db: Session = Depends(get_db)) -> User:
-    admin = get_current_love_lab_admin(request, db)
+def require_love_lab_session(
+    identity: AuthenticatedIdentity = Depends(require_identity),
+    db: Session = Depends(get_db),
+) -> User:
+    if "admin" not in {role.lower() for role in identity.roles}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    admin = db.query(User).filter(User.id == identity.subject, User.is_active.is_(True)).one_or_none()
     if admin is None:
-        token = request.cookies.get(LOVE_LAB_COOKIE_NAME) or (request.headers.get("Authorization") or "").replace("Bearer ", "").strip()
-        if token and verify_session_token(token):
-            fallback_admin = db.query(User).filter(User.role == "admin").first()
-            if fallback_admin:
-                return fallback_admin
-            return User(id="admin", username="admin", role="admin")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Xưởng Tình Yêu yêu cầu quyền Quản trị viên (Admin). Vui lòng đăng nhập tài khoản Admin.",
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     return admin
 
 
@@ -148,52 +119,65 @@ def require_love_lab_session(request: Request, db: Session = Depends(get_db)) ->
 # -----------------------------------------------------------------------------
 
 @router.post("/unlock", response_model=UnlockResponse)
-def unlock_love_lab(payload: UnlockRequest, response: Response, db: Session = Depends(get_db)):
-    """Verify Admin credentials (or fallback PIN) and set signed HttpOnly session cookie."""
+def unlock_love_lab(payload: UnlockRequest, response: Response, request: Request, db: Session = Depends(get_db)):
+    """Compatibility login endpoint that issues the shared administrator session."""
+    verifier = getattr(request.app.state, "auth_session_verifier", None)
+    if not isinstance(verifier, AdminSessionVerifier):
+        raise HTTPException(status_code=503, detail="Authentication service is unavailable")
+    client_key = request.client.host if request.client else "unknown"
+    verifier.check_login_allowed(client_key)
     admin_user = authenticate_admin_user(db, payload.username or "admin", payload.password)
-    is_legacy_valid = verify_love_lab_password(payload.password)
-    if admin_user is None and not is_legacy_valid:
+    if admin_user is None:
+        verifier.record_failed_login(client_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Thông tin xác thực Quản trị viên không chính xác. Quyền truy cập bị từ chối.",
         )
-    subject = str(admin_user.id) if admin_user else "admin"
-    token = generate_session_token(subject)
-    response.set_cookie(
-        key=LOVE_LAB_COOKIE_NAME,
-        value=token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=False,
+    identity = AuthenticatedIdentity(
+        issuer="db://system-users",
+        subject=str(admin_user.id),
+        email=admin_user.email,
+        display_name=admin_user.display_name or admin_user.username,
+        roles=(admin_user.role,),
+        scopes=("ai_hub:admin",),
     )
+    token, expires_in = verifier.issue(
+        identity,
+        client_key,
+        getattr(request.app.state, "auth_session_factory", None),
+    )
+    set_session_cookie(response, request, token, expires_in)
     return UnlockResponse(
         authenticated=True,
         message="Mở khóa Xưởng Tình Yêu thành công. Chào mừng Quản trị viên!",
         token=token,
+        access_token=token,
+        expires_in=expires_in,
     )
 
 
 @router.post("/lock")
-def lock_love_lab(response: Response):
-    """End the Love Lab session."""
-    response.delete_cookie(LOVE_LAB_COOKIE_NAME)
+def lock_love_lab(response: Response, request: Request):
+    try:
+        token = get_session_token(request)
+    except HTTPException as error:
+        if error.status_code != status.HTTP_401_UNAUTHORIZED:
+            raise
+        token = None
+    verifier = get_identity_verifier(request)
+    if token and isinstance(verifier, AdminSessionVerifier):
+        verifier.revoke(token, request)
+    delete_session_cookies(response, request)
     return {"authenticated": False, "message": "Love Lab locked."}
 
 
 @router.get("/session", response_model=SessionCheckResponse)
 def check_session(request: Request, db: Session = Depends(get_db)):
-    """Check if current client has a valid Love Lab session."""
+    """Compatibility check for the shared administrator session."""
     admin = get_current_love_lab_admin(request, db)
     if admin is not None:
         return SessionCheckResponse(authenticated=True)
-    token = request.cookies.get(LOVE_LAB_COOKIE_NAME)
-    if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ", 1)[1]
-    is_valid = verify_session_token(token)
-    return SessionCheckResponse(authenticated=is_valid)
+    return SessionCheckResponse(authenticated=False)
 
 
 # -----------------------------------------------------------------------------

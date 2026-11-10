@@ -49,7 +49,16 @@ from app.schemas.ai_hub import (
 )
 from app.services.ai_hub.gateway_keys import create_gateway_key
 from app.services.ai_hub.platform_quota_resets import list_platform_quota_resets, save_platform_quota_reset
-from app.services.ai_hub.security import AdminSessionVerifier, AuthenticatedIdentity, require_ai_hub_admin, require_identity
+from app.services.ai_hub.security import (
+    AdminSessionVerifier,
+    AuthenticatedIdentity,
+    delete_session_cookies,
+    get_identity_verifier,
+    get_session_token,
+    require_ai_hub_admin,
+    require_identity,
+    set_session_cookie,
+)
 from app.services.ai_hub.usage import list_usage
 from app.services.ai_hub.workspaces import ensure_admin_workspace, require_workspace_membership, require_workspace_role
 from app.services.system_user_passwords import hash_password as hash_sys_password
@@ -76,9 +85,14 @@ def admin_login(payload: AdminLoginRequest, response: Response, request: Request
             roles=(user.role,),
             scopes=("ai_hub:admin",) if user.role == "admin" else (),
         )
-        token, expires_in = verifier.issue(identity, client_key)
+        token, expires_in = verifier.issue(
+            identity,
+            client_key,
+            getattr(request.app.state, "auth_session_factory", None),
+        )
     else:
         raise HTTPException(status_code=404, detail="Admin login is not configured")
+
     app_settings = request.app.state.settings
     try:
         membership = ensure_admin_workspace(
@@ -88,37 +102,24 @@ def admin_login(payload: AdminLoginRequest, response: Response, request: Request
             slug=app_settings.ai_hub_admin_workspace_slug,
         )
     except Exception:
-        verifier.revoke(token)
+        verifier.revoke(token, request)
         raise
-    _set_session_cookie(response, request, token, expires_in)
+    set_session_cookie(response, request, token, expires_in)
     return AdminLoginResponse(access_token=token, expires_in=expires_in, workspace_id=membership.workspace_id)
-
-
-def _set_session_cookie(response: Response, request: Request, token: str, expires_in: int) -> None:
-    app_settings = request.app.state.settings
-    response.set_cookie(
-        key=app_settings.ai_hub_session_cookie_name,
-        value=token,
-        max_age=expires_in,
-        httponly=True,
-        secure=app_settings.ai_hub_session_cookie_secure or app_settings.app_env.lower() == "production",
-        samesite="none" if app_settings.app_env.lower() == "production" else app_settings.ai_hub_session_cookie_samesite,
-        path="/",
-    )
 
 
 @router.post("/auth/logout", status_code=204)
 def logout(response: Response, request: Request) -> None:
-    cookie_name = request.app.state.settings.ai_hub_session_cookie_name
-    token = request.cookies.get(cookie_name)
-    if not token:
-        scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() == "bearer":
-            token = bearer.strip()
-    verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
+    try:
+        token = get_session_token(request)
+    except HTTPException as error:
+        if error.status_code != status.HTTP_401_UNAUTHORIZED:
+            raise
+        token = None
+    verifier = get_identity_verifier(request)
     if token and isinstance(verifier, AdminSessionVerifier):
-        verifier.revoke(token)
-    response.delete_cookie(cookie_name, path="/")
+        verifier.revoke(token, request)
+    delete_session_cookies(response, request)
 
 
 @router.post("/auth/refresh", response_model=AdminRefreshResponse)
@@ -128,22 +129,14 @@ def refresh_session(response: Response, request: Request) -> AdminRefreshRespons
     Accepts the token from the session cookie or Authorization header (same as /auth/me).
     Sets a fresh session cookie on the response.
     """
-    verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
+    verifier = get_identity_verifier(request)
     if not isinstance(verifier, AdminSessionVerifier):
         raise HTTPException(status_code=404, detail="Admin session management is not configured")
 
-    app_settings = request.app.state.settings
-    cookie_name = app_settings.ai_hub_session_cookie_name
-    old_token = request.cookies.get(cookie_name)
-    if not old_token:
-        scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() == "bearer":
-            old_token = bearer.strip()
-    if not old_token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+    old_token = get_session_token(request)
 
     new_token, expires_in = verifier.refresh(old_token, request)
-    _set_session_cookie(response, request, new_token, expires_in)
+    set_session_cookie(response, request, new_token, expires_in)
     return AdminRefreshResponse(access_token=new_token, expires_in=expires_in)
 
 
