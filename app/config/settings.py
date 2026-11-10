@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     ai_hub_admin_workspace_name: str = "AI Hub Administration"
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
     database_reset_backup_dir: str = "./var/database-reset-backups"
-    alembic_expected_head: str = "202611100006"
+    alembic_expected_head: str = "202611100005"
     faction_survival_ticket_secret: Optional[str] = None
     scheduler_secret: Optional[str] = None
     admin_api_key: Optional[str] = None

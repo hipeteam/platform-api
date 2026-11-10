@@ -7,8 +7,31 @@ from app.services.ai_hub.security import AdminSessionVerifier, AuthenticatedIden
 from app.services.system_users import create_admin_user
 
 
+def _configure_admin_session_verifier(client):
+    verifier = AdminSessionVerifier(session_factory=client.app.state.auth_session_factory)
+    client.app.state.ai_hub_identity_verifier = verifier
+    return verifier
+
+
+def _ensure_admin_user(db):
+    admin = db.query(SystemUser).filter_by(username="admin").one_or_none()
+    if admin is None:
+        admin = SystemUser(
+            username="admin",
+            email="admin@devnexus.local",
+            display_name="Admin",
+            password_hash="dummy",
+            role="admin",
+            is_active=True,
+        )
+        db.add(admin)
+        db.commit()
+        db.refresh(admin)
+    return admin
+
+
 def test_ai_hub_roles_endpoint(client):
-    client.app.state.ai_hub_identity_verifier = AdminSessionVerifier()
+    verifier = _configure_admin_session_verifier(client)
     db = next(client.app.dependency_overrides[get_db]())
     try:
         # Ensure default roles exist in test DB
@@ -17,10 +40,10 @@ def test_ai_hub_roles_endpoint(client):
                 db.add(Role(code=code, name=name, permissions_json=["*"]))
         db.commit()
 
-        verifier = client.app.state.ai_hub_identity_verifier
+        admin = _ensure_admin_user(db)
         identity = AuthenticatedIdentity(
             issuer="test",
-            subject="1",
+            subject=admin.id,
             display_name="admin",
             roles=("admin",),
             scopes=("ai_hub:admin",),
@@ -37,27 +60,15 @@ def test_ai_hub_roles_endpoint(client):
 
 
 def test_ai_hub_users_crud_and_reset(client):
-    client.app.state.ai_hub_identity_verifier = AdminSessionVerifier()
+    verifier = _configure_admin_session_verifier(client)
     db = next(client.app.dependency_overrides[get_db]())
     try:
         # Ensure admin user exists in test DB
-        if not db.query(SystemUser).filter_by(username="admin").first():
-            db.add(
-                SystemUser(
-                    username="admin",
-                    email="admin@devnexus.local",
-                    display_name="Admin",
-                    password_hash="dummy",
-                    role="admin",
-                    is_active=True,
-                )
-            )
-            db.commit()
+        admin = _ensure_admin_user(db)
 
-        verifier = client.app.state.ai_hub_identity_verifier
         identity = AuthenticatedIdentity(
             issuer="test",
-            subject="1",
+            subject=admin.id,
             display_name="admin",
             roles=("admin",),
             scopes=("ai_hub:admin",),
@@ -109,13 +120,13 @@ def test_ai_hub_users_crud_and_reset(client):
 
 
 def test_ai_hub_user_quotas_and_passive_sync(client):
-    client.app.state.ai_hub_identity_verifier = AdminSessionVerifier()
+    verifier = _configure_admin_session_verifier(client)
     db = next(client.app.dependency_overrides[get_db]())
     try:
-        verifier = client.app.state.ai_hub_identity_verifier
+        admin = _ensure_admin_user(db)
         identity = AuthenticatedIdentity(
             issuer="test",
-            subject="1",
+            subject=admin.id,
             display_name="admin",
             roles=("admin",),
             scopes=("ai_hub:admin",),

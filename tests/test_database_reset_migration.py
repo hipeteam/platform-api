@@ -40,7 +40,7 @@ def test_fresh_database_upgrade_creates_complete_feature_schema(tmp_path):
             "battle_species_catalog",
             "password_reset_tokens",
         }.issubset(tables)
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "202611100004"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "202611100005"
         # Verify seeded data
         assert connection.execute(text("SELECT count(*) FROM roles")).scalar_one() == 3
         assert connection.execute(text("SELECT count(*) FROM users WHERE username='admin'")).scalar_one() == 1
