@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
     database_reset_backup_dir: str = "./var/database-reset-backups"
     alembic_expected_head: str = "202611100006"
+    faction_survival_ticket_secret: Optional[str] = None
+    faction_survival_ws_url: Optional[str] = None
 
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False
@@ -75,6 +77,16 @@ class Settings(BaseSettings):
     # Love Lab (Xưởng tình yêu) access credentials
     love_lab_access_password: str = "1997"
     love_lab_secret_salt: str = "devnexus_love_lab_secret_salt_2026"
+
+
+    # Gmail SMTP for transactional emails (forgot-password OTP etc.)
+    # Use a Google App Password (16 chars) -- never your real Gmail password.
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: Optional[str] = None
+    smtp_password: Optional[str] = None
+    smtp_from_name: str = "DevNexus Support"
+    frontend_url: str = "https://hipppo.vercel.app"
 
     model_config = SettingsConfigDict(env_file=(_BACKEND_DIR / ".env", _ROOT_DIR / ".env", ".env", "dev-backend/.env"), env_file_encoding="utf-8", extra="ignore")
 

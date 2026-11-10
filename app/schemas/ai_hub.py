@@ -16,6 +16,12 @@ class AdminLoginResponse(BaseModel):
     workspace_id: int
 
 
+class AdminRefreshResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
 class CurrentIdentityResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

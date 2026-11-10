@@ -141,3 +141,34 @@ def test_profile_update_changes_name_and_email_without_changing_username(client:
     )
     assert relogin.status_code == 200
     assert relogin.json()["player"]["display_name"] == "Hiệp Mới"
+
+
+def test_player_session_refresh(client: TestClient) -> None:
+    registered = client.post(
+        "/api/anima/accounts/register",
+        json={
+            "username": "player_ref",
+            "email": "player_ref@example.com",
+            "display_name": "PlayerRef",
+            "password": "secret123",
+        },
+    )
+    assert registered.status_code == 201
+    old_token = registered.json()["token"]
+
+    refreshed = client.post(
+        "/api/anima/accounts/refresh",
+        headers={"Authorization": f"Bearer {old_token}"},
+    )
+    assert refreshed.status_code == 200
+    new_token = refreshed.json()["token"]
+    assert new_token != ""
+    assert refreshed.json()["player"]["username"] == "player_ref"
+
+    # Also check /api/auth/refresh works
+    refreshed_auth = client.post(
+        "/api/auth/refresh",
+        headers={"Authorization": f"Bearer {new_token}"},
+    )
+    assert refreshed_auth.status_code == 200
+    assert refreshed_auth.json()["player"]["username"] == "player_ref"

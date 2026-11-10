@@ -24,6 +24,8 @@ def test_production_starts_with_database_admin_sessions():
         database_url="postgresql://db.example/app",
         trusted_hosts="api.example.com",
         cors_origins="https://app.example.com",
+        faction_survival_ticket_secret="test_faction_survival_secret_32_characters",
+        faction_survival_ws_url="wss://realtime.example.com/api/realtime/games/faction-survival/ws",
     )
     validate_production_settings(production)
     app = create_app(production, create_engine("sqlite://"))

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import secrets
 from uuid import uuid4
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -25,6 +25,7 @@ from app.schemas.ai_hub import (
     ActivityEventResponse,
     AdminLoginRequest,
     AdminLoginResponse,
+    AdminRefreshResponse,
     AdminUserCreateRequest,
     AdminUserItemResponse,
     AdminUserUpdateRequest,
@@ -118,6 +119,32 @@ def logout(response: Response, request: Request) -> None:
     if token and isinstance(verifier, AdminSessionVerifier):
         verifier.revoke(token)
     response.delete_cookie(cookie_name, path="/")
+
+
+@router.post("/auth/refresh", response_model=AdminRefreshResponse)
+def refresh_session(response: Response, request: Request) -> AdminRefreshResponse:
+    """Issue a new session token for the currently authenticated admin, revoking the old one.
+
+    Accepts the token from the session cookie or Authorization header (same as /auth/me).
+    Sets a fresh session cookie on the response.
+    """
+    verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
+    if not isinstance(verifier, AdminSessionVerifier):
+        raise HTTPException(status_code=404, detail="Admin session management is not configured")
+
+    app_settings = request.app.state.settings
+    cookie_name = app_settings.ai_hub_session_cookie_name
+    old_token = request.cookies.get(cookie_name)
+    if not old_token:
+        scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() == "bearer":
+            old_token = bearer.strip()
+    if not old_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+
+    new_token, expires_in = verifier.refresh(old_token, request)
+    _set_session_cookie(response, request, new_token, expires_in)
+    return AdminRefreshResponse(access_token=new_token, expires_in=expires_in)
 
 
 @router.get("/auth/me", response_model=CurrentIdentityResponse)
@@ -456,6 +483,23 @@ def _apply_quota_values(record: UserQuotaRecord, windows, *, derive_status: bool
         record.status = "EXHAUSTED" if min(remaining_values) == 0 else "ACTIVE"
 
 
+def calculate_default_reset_at(platform_key: str, plan_tier: str | None = None) -> datetime:
+    """Calculate default reset timestamp based on platform & plan tier policy:
+    - codex, cursor, copilot: Free = 1 month (30 days), Pro = 1 week (7 days)
+    - antigravity: 1 week (7 days)
+    """
+    now = datetime.now(timezone.utc)
+    key = (platform_key or "").strip().lower()
+    tier = (plan_tier or "").strip().lower()
+    is_pro = any(tag in tier for tag in ("pro", "ultra", "plus", "paid", "team"))
+
+    if key == "antigravity":
+        return now + timedelta(days=7)
+    if key in {"codex", "cursor", "copilot"}:
+        return now + timedelta(days=7 if is_pro else 30)
+    return now + timedelta(days=7)
+
+
 @router.post("/user-quotas", response_model=UserQuotaResponse, status_code=201)
 def create_user_quota(payload: UserQuotaRequest, identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), db: Session = Depends(get_db)) -> UserQuotaRecord:
     existing = db.query(UserQuotaRecord).filter(
@@ -464,6 +508,10 @@ def create_user_quota(payload: UserQuotaRequest, identity: AuthenticatedIdentity
     ).first()
     if existing:
         raise HTTPException(status_code=409, detail=f"Quota record for {payload.platform_key}/{payload.account_name} already exists.")
+    target_reset_at = payload.reset_at
+    if target_reset_at is None and not payload.quota_windows:
+        target_reset_at = calculate_default_reset_at(payload.platform_key, payload.plan_tier)
+
     record = UserQuotaRecord(
         platform_key=payload.platform_key,
         account_name=payload.account_name,
@@ -472,7 +520,7 @@ def create_user_quota(payload: UserQuotaRequest, identity: AuthenticatedIdentity
         quota_remaining=payload.quota_remaining,
         quota_limit=payload.quota_limit,
         quota_unit=payload.quota_unit,
-        reset_at=payload.reset_at,
+        reset_at=target_reset_at,
         timezone=payload.timezone,
         status=payload.status,
         note=payload.note,
@@ -642,3 +690,50 @@ def passive_sync_user_quota(payload: UserQuotaPassiveSyncRequest, identity: Auth
     db.commit()
     db.refresh(record)
     return record
+
+
+@router.post("/user-quotas/rollover-resets")
+def rollover_user_quota_resets(
+    identity: AuthenticatedIdentity = Depends(require_ai_hub_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Auto-advance expired reset dates according to platform policy:
+    - Codex, Cursor, Copilot: Pro = +7 days, Free = +30 days
+    - Antigravity: +7 days
+    """
+    now = datetime.now(timezone.utc)
+    records = db.query(UserQuotaRecord).all()
+    updated_count = 0
+
+    for record in records:
+        if not record.reset_at:
+            record.reset_at = calculate_default_reset_at(record.platform_key, record.plan_tier)
+            updated_count += 1
+            continue
+
+        reset_at = record.reset_at
+        if reset_at.tzinfo is None:
+            reset_at = reset_at.replace(tzinfo=timezone.utc)
+
+        if reset_at < now:
+            key = (record.platform_key or "").strip().lower()
+            tier = (record.plan_tier or "").strip().lower()
+            is_pro = any(tag in tier for tag in ("pro", "ultra", "plus", "paid", "team"))
+            step_days = 7 if (key == "antigravity" or is_pro) else 30
+
+            next_reset = reset_at
+            while next_reset < now:
+                next_reset += timedelta(days=step_days)
+
+            record.reset_at = next_reset
+            if record.quota_windows_json and isinstance(record.quota_windows_json, list):
+                windows = [dict(w) for w in record.quota_windows_json if isinstance(w, dict)]
+                for w in windows:
+                    w["resets_at"] = next_reset.isoformat()
+                record.quota_windows_json = windows
+            updated_count += 1
+
+    if updated_count > 0:
+        db.commit()
+
+    return {"ok": True, "updated_count": updated_count, "evaluated_at": now.isoformat()}

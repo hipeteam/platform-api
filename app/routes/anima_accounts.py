@@ -18,6 +18,8 @@ from app.database.session import get_db
 from app.models.anima_account import AnimaCloudSave, AnimaPlayer
 from app.services.anima_save_guard import guard_snapshot
 from app.services.system_user_passwords import verify_password as verify_sys_password
+from app.services.otp_email import send_otp_email
+from app.services.password_reset_otp import PasswordResetOtpService
 
 router = APIRouter(prefix="/anima/accounts", tags=["Anima Accounts"])
 auth_router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -131,6 +133,25 @@ class SaveResponse(BaseModel):
     revision: int
     snapshot: Optional[dict[str, Any]] = None
     updated_at: Optional[str] = None
+
+
+class ForgotPasswordBody(BaseModel):
+    email: str = Field(..., min_length=5, max_length=120)
+
+
+class ResetPasswordBody(BaseModel):
+    email: str = Field(..., min_length=5, max_length=120)
+    otp: str = Field(..., min_length=6, max_length=6)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def check_reset_password(self) -> "ResetPasswordBody":
+        lowered = self.new_password.lower()
+        has_letter = re.search(r"[A-Za-z]", self.new_password) is not None
+        has_digit = re.search(r"\d", self.new_password) is not None
+        if not has_letter or not has_digit or lowered in COMMON_PASSWORDS:
+            raise ValueError("Mật khẩu mới cần từ 8 ký tự, có cả chữ và số, và không quá dễ đoán.")
+        return self
 
 
 class SaveWriteBody(BaseModel):
@@ -290,6 +311,16 @@ def login_account(payload: LoginBody, request: Request, db: Session = Depends(ge
     return AuthResponse(token=issue_token(player.id), player=to_player(player, db))
 
 
+@router.post("/refresh", response_model=AuthResponse)
+@auth_router.post("/refresh", response_model=AuthResponse)
+def refresh_player_session(
+    player: AnimaPlayer = Depends(require_player),
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    token = issue_token(player.id)
+    return AuthResponse(token=token, player=to_player(player, db))
+
+
 @router.patch("/profile", response_model=PlayerResponse)
 def update_profile(
     payload: ProfileBody,
@@ -354,6 +385,52 @@ def write_save(
     return SaveResponse(revision=row.revision, snapshot=row.snapshot, updated_at=row.updated_at.isoformat())
 
 
+@router.post("/forgot-password", response_model=dict[str, str])
+def forgot_password(
+    payload: ForgotPasswordBody,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    limit_auth_attempts(request, "forgot-password", 5)
+    email = payload.email.strip().lower()
+    player = db.query(AnimaPlayer).filter(AnimaPlayer.email == email).first()
+    if player is None:
+        raise HTTPException(status_code=404, detail="Email này chưa được đăng ký trong hệ thống.")
+
+    otp_service = PasswordResetOtpService(db)
+    otp = otp_service.create_otp(email)
+    display = player.display_name or player.username
+    send_otp_email(to_email=email, display_name=display, otp=otp)
+    return {"message": "Mã xác thực OTP 6 số đã được gửi đến email của bạn."}
+
+
+@router.post("/reset-password", response_model=dict[str, str])
+def reset_password(
+    payload: ResetPasswordBody,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    limit_auth_attempts(request, "reset-password", 10)
+    email = payload.email.strip().lower()
+    otp = payload.otp.strip()
+
+    otp_service = PasswordResetOtpService(db)
+    if not otp_service.verify_and_consume(email, otp):
+        raise HTTPException(status_code=400, detail="Mã OTP không chính xác hoặc đã hết hạn (10 phút).")
+
+    player = db.query(AnimaPlayer).filter(AnimaPlayer.email == email).first()
+    if player is None:
+        raise HTTPException(status_code=404, detail="Tài khoản không tồn tại.")
+
+    if payload.new_password.lower() in {player.username.lower(), player.email.lower()}:
+        raise HTTPException(status_code=422, detail="Mật khẩu mới không được trùng tên đăng nhập hoặc email.")
+
+    player.password_hash = hash_password(payload.new_password)
+    player.updated_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bằng mật khẩu mới."}
+
+
 # Register core authentication and account routes across /auth and /accounts
 for r in (auth_router, accounts_router):
     r.add_api_route("/me", read_current_profile, methods=["GET"], response_model=PlayerResponse)
@@ -361,6 +438,8 @@ for r in (auth_router, accounts_router):
     r.add_api_route("/register", register_account, methods=["POST"], response_model=AuthResponse, status_code=201)
     r.add_api_route("/login", login_account, methods=["POST"], response_model=AuthResponse)
     r.add_api_route("/profile", update_profile, methods=["PATCH"], response_model=PlayerResponse)
+    r.add_api_route("/forgot-password", forgot_password, methods=["POST"], response_model=dict[str, str])
+    r.add_api_route("/reset-password", reset_password, methods=["POST"], response_model=dict[str, str])
 
 accounts_router.add_api_route("/claim-starter", claim_starter_pack, methods=["POST"], response_model=dict[str, Any])
 accounts_router.add_api_route("/save", read_save, methods=["GET"], response_model=SaveResponse)

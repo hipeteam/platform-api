@@ -19,7 +19,7 @@ from app.models import battle_pet as battle_pet_models  # noqa: F401
 from app.models import slither_arena as slither_arena_models  # noqa: F401
 from app.models import anima_account as anima_account_models  # noqa: F401
 from app.models import system_user as system_user_models  # noqa: F401
-from app.routes import ai_hub, anima_accounts, battle_pets, capital_flow, gateway, love_lab, pet_world, versions, slither_arena
+from app.routes import ai_hub, anima_accounts, battle_pets, capital_flow, faction_survival, gateway, love_lab, pet_world, versions, slither_arena
 from app.security import rate_limit_middleware
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import AdminSessionVerifier
@@ -53,6 +53,14 @@ def validate_production_settings(app_settings: Settings) -> None:
         raise RuntimeError("Production requires explicit CORS_ORIGINS")
     if not any(urlsplit(origin).scheme == "https" for origin in origins):
         raise RuntimeError("Production CORS_ORIGINS must include an HTTPS frontend origin")
+    if (
+        not app_settings.faction_survival_ticket_secret
+        or len(app_settings.faction_survival_ticket_secret) < 32
+        or "placeholder" in app_settings.faction_survival_ticket_secret.lower()
+    ):
+        raise RuntimeError("Production requires FACTION_SURVIVAL_TICKET_SECRET with at least 32 characters")
+    if not app_settings.faction_survival_ws_url or not app_settings.faction_survival_ws_url.startswith("wss://"):
+        raise RuntimeError("Production requires FACTION_SURVIVAL_WS_URL using wss://")
 
 
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
@@ -126,6 +134,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.include_router(love_lab.router, prefix="/api")
     app.include_router(pet_world.router, prefix="/api")
     app.include_router(battle_pets.router, prefix="/api")
+    app.include_router(faction_survival.router, prefix="/api")
     app.include_router(slither_arena.router, prefix="/api")
     app.include_router(anima_accounts.auth_router, prefix="/api")
     app.include_router(anima_accounts.accounts_router, prefix="/api")

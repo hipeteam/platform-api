@@ -200,6 +200,11 @@ def test_ai_hub_user_quotas_and_passive_sync(client):
         )
         assert denied_sync.status_code == 401
 
+        # Test rollover resets endpoint
+        rollover_res = client.post("/api/ai-hub/user-quotas/rollover-resets", headers=headers)
+        assert rollover_res.status_code == 200
+        assert "updated_count" in rollover_res.json()
+
         # Cleanup
         del_res = client.delete(f"/api/ai-hub/user-quotas/{quota_id}", headers=headers)
         assert del_res.status_code == 204

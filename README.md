@@ -121,6 +121,25 @@ Feature tables use namespaced names such as `ai_hub_*`, `anima_*`, `battle_*`, `
 
 Admins authenticate against `system_users` in every non-test environment. Create the first account once with `python -m app.cli.seed_admin` after migrations; the command prompts for the username and password without echoing the password, stores a salted PBKDF2 hash, and refuses to overwrite an existing username. No admin username or password is read from `.env`. Common passwords are rejected. Admin sessions use short-lived bearer tokens and rate-limit repeated failed logins.
 
+## Realtime game service
+
+The Node.js/Fastify realtime runtime is maintained in this repository at `apps/realtime/`, but runs and deploys separately from the FastAPI application. It owns long-lived WebSocket connections and authoritative game-loop processing; FastAPI remains the HTTP/control-plane and Supabase persistence owner.
+
+Run its commands from that directory:
+
+```powershell
+Set-Location apps/realtime
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm start
+```
+
+For Render, set the service root directory to `apps/realtime`, build command to `npm ci && npm run build`, and start command to `npm start`. Do not include `node_modules`, generated `dist`, or `.env` secrets in Git.
+
+Production must set `TICKET_SECRET`, `FACTION_SURVIVAL_TICKET_SECRET`, `SCHEDULER_SECRET`, and `ADMIN_API_KEY` to independent values of at least 32 characters in both services that consume them. FastAPI also requires `FACTION_SURVIVAL_WS_URL` to be the public `wss://` URL of the realtime service. Missing production secrets fail startup; development placeholders in `.env.example` are not deployable secrets.
+
 ## 📁 Cấu trúc
 ```
 backend/

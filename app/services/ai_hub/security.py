@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+import hashlib
 import secrets
 import time
+from datetime import datetime, timezone
 from typing import Protocol
 
 from fastapi import Depends, HTTPException, Request, status
@@ -30,13 +32,26 @@ class UnconfiguredIdentityVerifier:
         )
 
 
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 class AdminSessionVerifier:
-    """Short-lived bearer sessions for database-backed production admin users."""
+    """Bearer sessions persisted to DB so they survive backend restarts.
+
+    An in-memory cache layer avoids a DB round-trip on every request.
+    Cache entries are evicted when they expire so memory stays bounded.
+    """
 
     def __init__(self, ttl_seconds: int = 3600) -> None:
         self.ttl_seconds = ttl_seconds
-        self._tokens: dict[str, tuple[float, AuthenticatedIdentity]] = {}
+        # in-memory: token_hash -> (expires_monotonic, identity)
+        self._cache: dict[str, tuple[float, AuthenticatedIdentity]] = {}
         self._failed_attempts: dict[str, tuple[float, int]] = {}
+
+    def _evict_expired(self) -> None:
+        now = time.monotonic()
+        self._cache = {k: v for k, v in self._cache.items() if v[0] > now}
 
     def check_login_allowed(self, client_key: str) -> None:
         now = time.monotonic()
@@ -62,17 +77,83 @@ class AdminSessionVerifier:
     def issue(self, identity: AuthenticatedIdentity, client_key: str) -> tuple[str, int]:
         self.check_login_allowed(client_key)
         self._failed_attempts.pop(client_key, None)
-        now = time.monotonic()
-        self._tokens = {token: entry for token, entry in self._tokens.items() if entry[0] > now}
+        self._evict_expired()
+
         token = secrets.token_urlsafe(32)
-        self._tokens[token] = (now + self.ttl_seconds, identity)
+        token_hash = _hash_token(token)
+        now_wall = datetime.now(timezone.utc)
+        expires_wall = datetime.fromtimestamp(now_wall.timestamp() + self.ttl_seconds, tz=timezone.utc)
+        now_mono = time.monotonic()
+
+        # Persist to DB
+        try:
+            from app.database.session import SessionLocal
+            from app.models.ai_hub.identity import AdminSession
+
+            with SessionLocal() as db:
+                db.add(AdminSession(
+                    token_hash=token_hash,
+                    subject=identity.subject,
+                    display_name=identity.display_name,
+                    email=identity.email,
+                    roles=",".join(identity.roles),
+                    scopes=",".join(identity.scopes),
+                    issued_at=now_wall,
+                    expires_at=expires_wall,
+                    revoked=False,
+                ))
+                db.commit()
+        except Exception:
+            # Fall back to in-memory-only on DB error (e.g. during tests)
+            pass
+
+        self._cache[token_hash] = (now_mono + self.ttl_seconds, identity)
         return token, self.ttl_seconds
 
+    def _load_from_db(self, token_hash: str) -> AuthenticatedIdentity | None:
+        """Try to restore a valid session from the DB into the in-memory cache."""
+        try:
+            from app.database.session import SessionLocal
+            from app.models.ai_hub.identity import AdminSession
+
+            with SessionLocal() as db:
+                row = db.query(AdminSession).filter(
+                    AdminSession.token_hash == token_hash,
+                    AdminSession.revoked.is_(False),
+                ).first()
+                if row is None:
+                    return None
+                now_wall = datetime.now(timezone.utc)
+                if row.expires_at.replace(tzinfo=timezone.utc) <= now_wall:
+                    return None
+                remaining = (row.expires_at.replace(tzinfo=timezone.utc) - now_wall).total_seconds()
+                identity = AuthenticatedIdentity(
+                    issuer="db://system-users",
+                    subject=row.subject,
+                    display_name=row.display_name,
+                    email=row.email,
+                    roles=tuple(r for r in row.roles.split(",") if r),
+                    scopes=tuple(s for s in row.scopes.split(",") if s),
+                )
+                self._cache[token_hash] = (time.monotonic() + remaining, identity)
+                return identity
+        except Exception:
+            return None
+
     def verify(self, token: str, request: Request) -> AuthenticatedIdentity:
-        entry = self._tokens.get(token)
+        token_hash = _hash_token(token)
+
+        # 1. Fast path: in-memory cache
+        entry = self._cache.get(token_hash)
         if entry is not None and entry[0] > time.monotonic():
             return entry[1]
 
+        # 2. DB fallback (handles post-restart scenario)
+        identity = self._load_from_db(token_hash)
+        if identity is not None:
+            return identity
+
+        # 3. JWT fallback for Supabase / game player tokens (token contains ".")
         if "." in token:
             try:
                 from app.database.session import SessionLocal
@@ -103,12 +184,34 @@ class AdminSessionVerifier:
             except Exception:
                 pass
 
-        if entry is not None:
-            self._tokens.pop(token, None)
+        # Evict stale cache entry if present
+        self._cache.pop(token_hash, None)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
+    def refresh(self, old_token: str, request: Request) -> tuple[str, int]:
+        """Issue a new token for the same identity and revoke the old one.
+
+        Returns (new_token, expires_in). Raises HTTP 401 if old token is invalid.
+        """
+        identity = self.verify(old_token, request)
+        # Determine client key for rate-limit bookkeeping (refresh resets failure count)
+        client_key = request.client.host if request.client else "unknown"
+        new_token, expires_in = self.issue(identity, client_key)
+        self.revoke(old_token)
+        return new_token, expires_in
+
     def revoke(self, token: str) -> None:
-        self._tokens.pop(token, None)
+        token_hash = _hash_token(token)
+        self._cache.pop(token_hash, None)
+        try:
+            from app.database.session import SessionLocal
+            from app.models.ai_hub.identity import AdminSession
+
+            with SessionLocal() as db:
+                db.query(AdminSession).filter(AdminSession.token_hash == token_hash).update({"revoked": True})
+                db.commit()
+        except Exception:
+            pass
 
 
 def _session_token(request: Request) -> str:

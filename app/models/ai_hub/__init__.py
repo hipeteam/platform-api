@@ -1,4 +1,4 @@
-from .identity import UserIdentity
+from .identity import AdminSession, UserIdentity
 from .workspace import Workspace, WorkspaceMembership
 from .domain import (
     ActivityEvent,
@@ -14,7 +14,7 @@ from .domain import (
 )
 
 __all__ = [
-    "UserIdentity", "Workspace", "WorkspaceMembership", "Provider", "ProviderAccount",
+    "AdminSession", "UserIdentity", "Workspace", "WorkspaceMembership", "Provider", "ProviderAccount",
     "CredentialReference", "UsageEvent", "RoutingPolicy", "GatewayApiKey", "ActivityEvent", "PlatformQuotaReset",
     "UserQuotaRecord", "UserQuotaAgent",
 ]

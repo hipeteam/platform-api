@@ -158,11 +158,11 @@ async def collect_once(api_url: str, token: str) -> None:
 
 
 async def main() -> int:
-    parser = argparse.ArgumentParser(description="Sync Codex quota from the signed-in local Codex CLI to AI Hub.")
-    parser.add_argument("--server", default=os.environ.get("CODEX_QUOTA_API_URL"), help="AI Hub API base URL, including /api")
-    parser.add_argument("--token", default=os.environ.get("CODEX_QUOTA_AGENT_TOKEN"), help="One-time-issued quota pairing token")
-    parser.add_argument("--interval", type=int, default=300, help="Polling interval in seconds (minimum 60)")
-    parser.add_argument("--once", action="store_true", help="Collect once and exit")
+    parser = argparse.ArgumentParser(description="Sync Codex quota from the signed-in local Codex CLI to AI Hub on demand.")
+    parser.add_argument("--server", default=os.environ.get("CODEX_QUOTA_API_URL") or os.environ.get("AI_HUB_API_URL"), help="AI Hub API base URL, including /api")
+    parser.add_argument("--token", default=os.environ.get("CODEX_QUOTA_AGENT_TOKEN") or os.environ.get("AI_HUB_PAIRING_TOKEN"), help="One-time-issued quota pairing token")
+    parser.add_argument("--daemon", action="store_true", help="Run repeatedly in background (default is single on-demand check)")
+    parser.add_argument("--interval", type=int, default=86400, help="Polling interval in seconds if --daemon is set (default 86400 = 1 day)")
     args = parser.parse_args()
     if not args.server:
         parser.error("--server is required (or set CODEX_QUOTA_API_URL).")
@@ -176,15 +176,21 @@ async def main() -> int:
     if args.interval < 60:
         parser.error("--interval must be at least 60 seconds.")
 
+    # Default is ON-DEMAND single run:
+    if not args.daemon:
+        try:
+            await collect_once(args.server, args.token)
+            return 0
+        except Exception as error:
+            print(str(error), file=sys.stderr)
+            return 1
+
+    # Optional background daemon mode:
     while True:
         try:
             await collect_once(args.server, args.token)
         except Exception as error:  # User-safe local CLI error; no response body or credentials are printed.
             print(str(error), file=sys.stderr)
-            if args.once:
-                return 1
-        if args.once:
-            return 0
         await asyncio.sleep(args.interval)
 
 

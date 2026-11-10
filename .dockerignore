@@ -5,3 +5,6 @@ __pycache__
 .tmp-pytest
 var
 *.db
+node_modules
+apps/realtime/node_modules
+apps/realtime/dist

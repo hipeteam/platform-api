@@ -34,6 +34,31 @@ def test_production_requires_https_frontend_origin():
         ))
 
 
+def test_production_requires_realtime_ticket_secret_and_secure_websocket_url():
+    with pytest.raises(RuntimeError, match="FACTION_SURVIVAL_TICKET_SECRET"):
+        validate_production_settings(Settings(
+            _env_file=None,
+            app_env="production",
+            capital_flow_read_source="database",
+            database_url="postgresql://db/app",
+            cors_origins="https://app.example.com",
+            faction_survival_ws_url="wss://realtime.example.com/ws",
+        ))
+
+
+def test_production_rejects_realtime_development_placeholder_secret():
+    with pytest.raises(RuntimeError, match="FACTION_SURVIVAL_TICKET_SECRET"):
+        validate_production_settings(Settings(
+            _env_file=None,
+            app_env="production",
+            capital_flow_read_source="database",
+            database_url="postgresql://db/app",
+            cors_origins="https://app.example.com",
+            faction_survival_ticket_secret="dev_fs_placeholder_32chars_secret!",
+            faction_survival_ws_url="wss://realtime.example.com/ws",
+        ))
+
+
 def test_cors_middleware_allows_only_configured_origins():
     from starlette.testclient import TestClient
     from app.main import create_app
