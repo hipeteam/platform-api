@@ -56,3 +56,9 @@ var/versions-backup*.json
 graphify-out/
 .graphifyrc
 .graphifyignore
+
+# Test output
+test_output.txt
+
+# Temporary scripts
+*.cjs
