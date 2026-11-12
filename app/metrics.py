@@ -55,15 +55,15 @@ class _MetricsRegistry:
                 )
             lines.append("# HELP devnexus_http_request_duration_ms_sum Total HTTP request duration in milliseconds.")
             lines.append("# TYPE devnexus_http_request_duration_ms_sum counter")
-            for (method, route, sc), value in sorted(self.http_request_duration_ms_sum.items()):
+            for (sum_method, sum_route, sum_sc), sum_value in sorted(self.http_request_duration_ms_sum.items()):
                 lines.append(
-                    f'devnexus_http_request_duration_ms_sum{{method="{_esc(method)}",route="{_esc(route)}",status_code="{_esc(sc)}"}} {value}'
+                    f'devnexus_http_request_duration_ms_sum{{method="{_esc(sum_method)}",route="{_esc(sum_route)}",status_code="{_esc(sum_sc)}"}} {sum_value}'
                 )
             lines.append("# HELP devnexus_http_request_duration_ms_count Total HTTP request observations.")
             lines.append("# TYPE devnexus_http_request_duration_ms_count counter")
-            for (method, route, sc), value in sorted(self.http_request_duration_ms_count.items()):
+            for (count_method, count_route, count_sc), count_value in sorted(self.http_request_duration_ms_count.items()):
                 lines.append(
-                    f'devnexus_http_request_duration_ms_count{{method="{_esc(method)}",route="{_esc(route)}",status_code="{_esc(sc)}"}} {value}'
+                    f'devnexus_http_request_duration_ms_count{{method="{_esc(count_method)}",route="{_esc(count_route)}",status_code="{_esc(count_sc)}"}} {count_value}'
                 )
             lines.append("# HELP devnexus_http_requests_in_progress In-progress HTTP requests.")
             lines.append("# TYPE devnexus_http_requests_in_progress gauge")
