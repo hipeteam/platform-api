@@ -1,7 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, urlunsplit
-from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,7 +11,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config.cors import parse_allowed_origins
 from app.config.settings import Settings, settings
-from app.database.session import Base, engine
+from app.database.session import Base, engine, dispose_engine
+from app.errors import APIError, ERR_INTERNAL_SERVER_ERROR, HTTP_500_INTERNAL_SERVER_ERROR
 from app.models import version as version_models  # noqa: F401
 from app.models import ai_hub as ai_hub_models  # noqa: F401
 from app.models import capital_flow_persistence as capital_flow_models  # noqa: F401
@@ -34,7 +34,7 @@ from app.routes import (
     slither_arena,
     versions,
 )
-from app.security import rate_limit_middleware
+from app.security import rate_limit_middleware, sanitize_request_id
 from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import AdminSessionVerifier
 from app.services.faction_survival.room_manager import FactionSurvivalRoomManager
@@ -105,6 +105,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
             except asyncio.CancelledError:
                 pass
             faction_survival_room_manager.shutdown()
+            dispose_engine()
 
     app = FastAPI(
         title=app_settings.app_name,
@@ -139,18 +140,21 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
-        request_id = request.headers.get("X-Request-ID") or str(uuid4())
+        request_id = sanitize_request_id(request.headers.get("X-Request-ID"))
         request.state.request_id = request_id
+        record_event("request_started", request_id=request_id, path=request.url.path, method=request.method)
         content_length = request.headers.get("content-length")
         if content_length and content_length.isdigit() and int(content_length) > app_settings.max_request_body_bytes:
             response = JSONResponse({"detail": "Request body too large"}, status_code=413)
             response.headers["X-Request-ID"] = request_id
+            record_event("request_too_large", request_id=request_id, status="REJECTED")
             return response
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = "default-src 'self'"
+        record_event("request_completed", request_id=request_id, status_code=response.status_code)
         return response
 
     app.add_middleware(
@@ -162,6 +166,34 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         expose_headers=["X-API-Version", "X-Request-ID"],
         max_age=600,
     )
+
+    @app.exception_handler(APIError)
+    async def api_error_handler(request: Request, exc: APIError) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        response = JSONResponse(
+            status_code=exc.status_code,
+            content=exc.to_dict(),
+        )
+        if request_id:
+            response.headers["X-Request-ID"] = request_id
+        return response
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        response = JSONResponse(
+            status_code=HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "error": {
+                    "code": ERR_INTERNAL_SERVER_ERROR,
+                    "message": "An internal server error occurred.",
+                    "status_code": HTTP_500_INTERNAL_SERVER_ERROR,
+                }
+            },
+        )
+        if request_id:
+            response.headers["X-Request-ID"] = request_id
+        return response
 
     app.include_router(versions.router, prefix="/api")
     app.include_router(capital_flow.router, prefix="/api")
@@ -179,18 +211,56 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
 
     @app.get("/api/health")
     def health_check():
+        """Liveness probe: process is alive, no dependency checks."""
         return {"status": "ok", "service": app_settings.app_name}
 
     @app.get("/api/ready")
     def readiness_check():
-        with db_engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-            if is_production:
-                version = connection.execute(text("SELECT version_num FROM alembic_version LIMIT 1")).scalar_one_or_none()
+        """Readiness probe: required dependencies are available.
+
+        Only checks dependencies required for service operation.
+        Optional/unconfigured dependencies (Redis, Google Drive, email provider)
+        are not reported as failures.
+        """
+        checks = {}
+        overall_ready = True
+
+        # Required: database connectivity
+        try:
+            with db_engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+            checks["database"] = "ok"
+        except Exception:
+            checks["database"] = "unavailable"
+            overall_ready = False
+
+        # Required in production: migration head matches expected revision
+        if is_production and overall_ready:
+            try:
+                with db_engine.connect() as connection:
+                    version = connection.execute(
+                        text("SELECT version_num FROM alembic_version LIMIT 1")
+                    ).scalar_one_or_none()
                 expected_revision = app_settings.alembic_expected_head
                 if version != expected_revision:
-                    return JSONResponse({"status": "not_ready", "reason": "DATABASE_MIGRATION_REQUIRED", "expected_revision": expected_revision, "current_revision": version}, status_code=503)
-        return {"status": "ready", "service": app_settings.app_name}
+                    checks["migrations"] = "behind"
+                    overall_ready = False
+                else:
+                    checks["migrations"] = "ok"
+            except Exception:
+                checks["migrations"] = "unavailable"
+                overall_ready = False
+
+        # Optional/unconfigured dependencies are NOT reported as failures:
+        # Redis (H2/H3 blocked — not configured), Google Drive (optional),
+        # email provider (optional — SMTP credentials may be absent).
+
+        if overall_ready:
+            return {"status": "ready", "service": app_settings.app_name, "checks": checks}
+        return JSONResponse(
+            {"status": "not_ready", "service": app_settings.app_name, "checks": checks},
+            status_code=503,
+        )
 
     return app
 

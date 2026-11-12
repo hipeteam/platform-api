@@ -1,16 +1,31 @@
+import re
 import time
 from collections import deque
+from uuid import uuid4
 
 from fastapi import Request, status
 from starlette.responses import Response
-
-
 
 # Per-process protection. Use a shared store at the edge for multi-worker deployments.
 request_history: dict[str, deque[float]] = {}
 MAX_REQUESTS = 300
 WINDOW_SECONDS = 60
 MAX_TRACKED_CLIENTS = 10_000
+
+# Safe request ID: UUID or alphanumeric, 8-128 chars. Prevents header injection
+# and unbounded identifiers from untrusted clients.
+_REQUEST_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{8,128}$")
+
+
+def sanitize_request_id(incoming: str | None) -> str:
+    """Return a safe request ID.
+
+    If *incoming* is None or fails validation, a new UUID4 is generated.
+    Otherwise the incoming value is returned unchanged.
+    """
+    if incoming and _REQUEST_ID_RE.match(incoming):
+        return incoming
+    return str(uuid4())
 
 
 async def rate_limit_middleware(request: Request, call_next):

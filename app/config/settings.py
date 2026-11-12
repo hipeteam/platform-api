@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 from typing import Any, Dict, Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -31,10 +31,6 @@ class Settings(BaseSettings):
     github_org: str = "conghiep1997"
     github_repo: str = "b2r"
     github_release_asset_pattern: str = "Backlog2Redmine-v{version}.zip"
-    google_drive_credentials: Optional[Dict[str, Any]] = None
-    
-    # Legacy field - no longer used but kept for backward compatibility
-    google_drive_file_id: Optional[str] = None
     capital_flow_raw_storage_root: str = "./var/capital-flow-artifacts"
     capital_flow_http_timeout_seconds: float = 20.0
     capital_flow_http_max_bytes: int = 20_000_000
@@ -76,6 +72,12 @@ class Settings(BaseSettings):
     world_boss_wake_lead_seconds: int = Field(default=300, ge=0)
     world_boss_keepalive_interval_seconds: int = Field(default=600, ge=1)
     world_boss_grace_period_seconds: int = Field(default=300, ge=0)
+
+    # Database connection pooling (PostgreSQL only; SQLite uses StaticPool)
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
+    db_pool_timeout: int = Field(default=30, ge=1)
+    db_pool_recycle: int = Field(default=300, ge=60)
 
     @field_validator("app_timezone")
     @classmethod

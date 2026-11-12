@@ -1,37 +1,19 @@
 """Gmail SMTP email sender for OTP / transactional messages.
 
+Backward-compatible wrapper around :class:`app.services.smtp_email.SmtpEmailProvider`.
 Configuration via environment variables (see Settings):
-  SMTP_HOST     – default smtp.gmail.com
-  SMTP_PORT     – default 587 (STARTTLS)
-  SMTP_USER     – Gmail address used as sender
-  SMTP_PASSWORD – Google App Password (16-char, no spaces)
-  SMTP_FROM_NAME – display name in From header (default "DevNexus Support")
-  FRONTEND_URL  – used to build support links in mail body
+  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM_NAME, FRONTEND_URL
 """
 
 from __future__ import annotations
 
 import logging
-import smtplib
-import ssl
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from typing import Optional
 
+from app.services.email_provider import EmailProviderConfigurationError
+from app.services.smtp_email import smtp_provider
+
 logger = logging.getLogger(__name__)
-
-
-def _get_smtp_settings() -> tuple[str, int, str, str, str, str]:
-    """Return (host, port, user, password, from_name, frontend_url) from env/settings."""
-    from app.config.settings import settings as _s  # local import avoids circular deps
-
-    host: str = getattr(_s, "smtp_host", "smtp.gmail.com")
-    port: int = int(getattr(_s, "smtp_port", 587))
-    user: str = getattr(_s, "smtp_user", "") or ""
-    password: str = getattr(_s, "smtp_password", "") or ""
-    from_name: str = getattr(_s, "smtp_from_name", "DevNexus Support")
-    frontend_url: str = getattr(_s, "frontend_url", "https://hipppo.vercel.app")
-    return host, port, user, password, from_name, frontend_url
 
 
 def send_otp_email(to_email: str, display_name: str, otp: str) -> bool:
@@ -39,19 +21,15 @@ def send_otp_email(to_email: str, display_name: str, otp: str) -> bool:
 
     Returns True on success, False if SMTP is not configured or delivery failed.
     Errors are logged but never raised – the caller decides how to handle.
-    """
-    host, port, user, password, from_name, frontend_url = _get_smtp_settings()
 
-    if not user or not password:
-        logger.warning(
-            "SMTP not configured (SMTP_USER / SMTP_PASSWORD missing). "
-            "OTP for %s: %s",
-            to_email,
-            otp,
-        )
+    Security: the OTP value is never written to server logs.
+    """
+    if not smtp_provider.validate_recipient(to_email):
+        logger.warning("Invalid recipient address: %s", to_email)
         return False
 
-    subject = "Mã OTP đặt lại mật khẩu" if True else "Password Reset OTP"  # noqa: SIM210
+    subject = "Mã OTP đặt lại mật khẩu"
+    frontend_url = getattr(smtp_provider, "_frontend_url", "https://localhost")
 
     html_body = f"""<!DOCTYPE html>
 <html lang="vi">
@@ -94,22 +72,27 @@ def send_otp_email(to_email: str, display_name: str, otp: str) -> bool:
         f"Nếu bạn không yêu cầu, hãy bỏ qua email này."
     )
 
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
-    msg["From"] = f"{from_name} <{user}>"
-    msg["To"] = to_email
-    msg.attach(MIMEText(text_body, "plain", "utf-8"))
-    msg.attach(MIMEText(html_body, "html", "utf-8"))
-
     try:
-        context = ssl.create_default_context()
-        with smtplib.SMTP(host, port, timeout=10) as smtp:
-            smtp.ehlo()
-            smtp.starttls(context=context)
-            smtp.login(user, password)
-            smtp.sendmail(user, to_email, msg.as_string())
-        logger.info("OTP email sent to %s", to_email)
-        return True
+        return smtp_provider.send_email(
+            to_email=to_email,
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+        )
+    except EmailProviderConfigurationError:
+        logger.warning(
+            "SMTP not configured (SMTP_USER / SMTP_PASSWORD missing). "
+            "OTP for %s not delivered.",
+            to_email,
+        )
+        return False
     except Exception:
         logger.exception("Failed to send OTP email to %s", to_email)
         return False
+
+
+def get_email_provider() -> Optional[object]:
+    """Return the configured email provider, or None if not configured."""
+    if smtp_provider._is_configured():
+        return smtp_provider
+    return None

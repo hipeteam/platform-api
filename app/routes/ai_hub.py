@@ -180,7 +180,10 @@ def accounts(workspace_id: int = Query(..., ge=1), identity: AuthenticatedIdenti
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail="Workspace access denied") from exc
     rows = db.query(ProviderAccount).filter(ProviderAccount.workspace_id == workspace_id).order_by(ProviderAccount.id.asc()).all()
-    return [AccountResponse(id=row.id, workspace_id=row.workspace_id, provider_id=row.provider_id, name=row.name, state=row.state, enabled=row.enabled, credential_status="CONFIGURED" if db.query(CredentialReference).filter(CredentialReference.account_id == row.id).first() else "MISSING") for row in rows]
+    credential_account_ids = {
+        row[0] for row in db.query(CredentialReference.account_id).filter(CredentialReference.account_id.in_([r.id for r in rows])).all()
+    } if rows else set()
+    return [AccountResponse(id=row.id, workspace_id=row.workspace_id, provider_id=row.provider_id, name=row.name, state=row.state, enabled=row.enabled, credential_status="CONFIGURED" if row.id in credential_account_ids else "MISSING") for row in rows]
 
 
 @router.post("/accounts", response_model=AccountResponse, status_code=201)

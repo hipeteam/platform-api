@@ -1,0 +1,61 @@
+[project]
+name = "devnexus-api"
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["app", "scripts"]
+
+lint.select = ["E", "F", "I", "W"]
+lint.ignore = [
+    "E501",
+    "E741",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+known-third-party = ["fastapi", "sqlalchemy", "pydantic", "uvicorn", "alembic", "google", "pytest", "httpx"]
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "lf"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    "E501",
+]
+"alembic/**" = [
+    "E501",
+    "F401",
+]
+"scripts/**" = [
+    "E501",
+]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_ignores = true
+disallow_untyped_defs = false
+disallow_any_generics = false
+strict_optional = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+exclude = [
+    "venv",
+    ".venv",
+    "__pycache__",
+    ".git",
+    ".pytest_cache",
+    "alembic",
+    "scripts",
+    "tests",
+]
+follow_imports = "normal"
+
+[tool.pytest.ini_options]
+addopts = ["-m", "not live", "-p", "no:cacheprovider"]
+markers = [
+    "live: calls official public source endpoints and is excluded from default tests",
+]
