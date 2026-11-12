@@ -38,6 +38,29 @@ except (OSError, ValueError, KeyError, TypeError):
     logger.exception("Unable to load canonical PvP beast catalog")
     PVP_BEAST_CATALOG = {}
 
+PVP_ELEMENT_CHART = {
+    "fire": {"strong": ["nature", "ice"], "weak": ["water", "earth"]},
+    "water": {"strong": ["fire", "earth"], "weak": ["lightning", "nature"]},
+    "nature": {"strong": ["water", "lightning"], "weak": ["fire", "dark"]},
+    "wind": {"strong": ["earth", "light"], "weak": ["ice", "lightning"]},
+    "earth": {"strong": ["lightning", "fire"], "weak": ["water", "wind"]},
+    "ice": {"strong": ["wind", "dark"], "weak": ["fire", "light"]},
+    "lightning": {"strong": ["water", "wind"], "weak": ["nature", "earth"]},
+    "light": {"strong": ["dark", "ice"], "weak": ["wind", "water"]},
+    "dark": {"strong": ["light", "nature"], "weak": ["ice", "earth"]},
+}
+
+def get_pvp_element_multiplier(attack_elem: str, target_elem: str) -> float:
+    chart = PVP_ELEMENT_CHART.get(str(attack_elem).lower())
+    if not chart:
+        return 1.0
+    tgt = str(target_elem).lower()
+    if tgt in chart["strong"]:
+        return 1.4
+    if tgt in chart["weak"]:
+        return 0.75
+    return 1.0
+
 
 # -----------------------------------------------------------------------------
 # Schemas
@@ -543,6 +566,18 @@ class BattlePetConnectionManager:
             winner_id = next(session_id for session_id in players if session_id != missing[0])
             await self._finish_match(room_id, winner_id, "turn_timeout")
 
+    async def schedule_disconnect_timeout(self, room_id: str, grace_seconds: int = 30):
+        await asyncio.sleep(grace_seconds)
+        state = self.room_states.get(room_id)
+        if not state or state.get("finished"):
+            return
+        room = self.rooms.get(room_id, {})
+        if len(room) == 1:
+            remaining_sid = list(room.keys())[0]
+            await self._finish_match(room_id, remaining_sid, "opponent_disconnected")
+        elif len(room) == 0:
+            await self._finish_match(room_id, None, "all_players_disconnected")
+
     @staticmethod
     def _normalize_pet(raw_pet: Any) -> Optional[Dict[str, Any]]:
         if not isinstance(raw_pet, dict):
@@ -567,13 +602,17 @@ class BattlePetConnectionManager:
         skills = [
             {"id": skill["id"], "name": skill["name"], "power": bounded_int(skill.get("power"), 0, 0, 200),
              "element": skill.get("element", species.get("element", "fire")), "type": skill.get("category", "physical"),
+             "category": skill.get("category", skill.get("type", "physical")),
              "energyCost": bounded_int(skill.get("energyCost"), 0, 0, 3), "effectType": skill.get("effectType"),
-             "effectChance": skill.get("effectChance", 0), "effectDuration": skill.get("effectDuration", 0)}
+             "effectChance": skill.get("effectChance", 0), "effectDuration": skill.get("effectDuration", 0),
+             "healPercent": bounded_int(skill.get("healPercent"), 0, 0, 100),
+             "healTarget": skill.get("healTarget")}
             for skill in species.get("skills", []) if isinstance(skill, dict) and skill.get("id")
         ]
         if not skills:
             skills = [{"id": f"{species_id}_strike", "name": "Đòn Đánh Cơ Bản", "power": 45, "element": str(species.get("element", "fire")),
-                       "type": "physical", "energyCost": 0, "effectType": None, "effectChance": 0, "effectDuration": 0}]
+                       "type": "physical", "category": "physical", "energyCost": 0, "effectType": None, "effectChance": 0, "effectDuration": 0,
+                       "healPercent": 0, "healTarget": None}]
         stat_multiplier = growth * shiny_multiplier
         max_hp = max(1, min(100000, round(stats["hp"] * hp_multiplier)))
         formation_slot = raw_pet.get("formationSlot")
@@ -773,15 +812,40 @@ class BattlePetConnectionManager:
             None,
         )
         if not actor_unit:
+            actor_unit = next((pet for pet in actor_team if pet.get("currentHp", 0) > 0), None)
+        if not actor_unit:
             return False, "invalid_actor"
-        if not any(skill["id"] == skill_id for skill in actor_unit.get("skills", [])):
+        selected_skill = next((skill for skill in actor_unit.get("skills", []) if skill["id"] == skill_id), None)
+        if not selected_skill:
             return False, "invalid_skill"
-        if not any(p["petId"] == target_id and p.get("currentHp", 0) > 0 for p in opp_team):
-            return False, "invalid_target"
+
+        is_friendly_action = bool(
+            selected_skill.get("category") == "status"
+            or selected_skill.get("healPercent")
+            or selected_skill.get("healTarget")
+            or selected_skill.get("effectType") in ("heal", "barrier", "cleanse", "shield", "atk_up", "buff")
+            or selected_skill.get("power", 0) == 0
+        )
+
+        if is_friendly_action:
+            friendly_target = next((p for p in actor_team if p["petId"] == target_id and p.get("currentHp", 0) > 0), None)
+            if not friendly_target:
+                alive_allies = [p for p in actor_team if p.get("currentHp", 0) > 0]
+                if not alive_allies:
+                    return False, "invalid_target"
+                friendly_target = min(alive_allies, key=lambda p: p.get("currentHp", 0) / max(1, p.get("maxHp", 1)))
+                target_id = friendly_target["petId"]
+        else:
+            if not any(p["petId"] == target_id and p.get("currentHp", 0) > 0 for p in opp_team):
+                alive_enemies = [p for p in opp_team if p.get("currentHp", 0) > 0]
+                if not alive_enemies:
+                    return False, "invalid_target"
+                target_id = alive_enemies[0]["petId"]
+
         actions = state["actions"]
         if session_id in actions:
             return False, "duplicate_action"
-        actions[session_id] = {"skillId": skill_id, "targetId": target_id, "actorPetId": actor_pet_id}
+        actions[session_id] = {"skillId": skill_id, "targetId": target_id, "actorPetId": actor_unit["petId"]}
         sender = room.get(session_id)
         if sender:
             try:
@@ -799,25 +863,92 @@ class BattlePetConnectionManager:
             att_team = attacker.get("team") or [attacker["pet"]]
             tgt_team = target.get("team") or [target["pet"]]
             att_unit = next((u for u in att_team if u.get("petId") == action.get("actorPetId")), att_team[0])
-            tgt_unit = next((u for u in tgt_team if u.get("petId") == action.get("targetId") and u.get("currentHp", 0) > 0), None)
-            if not tgt_unit:
-                tgt_unit = next((u for u in tgt_team if u.get("currentHp", 0) > 0), tgt_team[0])
-            skill = next((s for p in att_team for s in p.get("skills", []) if s["id"] == action["skillId"]), None)
+            skill = next((s for s in att_unit.get("skills", []) if s["id"] == action["skillId"]), None)
             if not skill:
-                skill = att_unit.get("skills", [{}])[0] or {"id": "strike", "power": 45}
-            seed = f"{room_id}:{turn_id}:{attacker_id}:{action['skillId']}"
-            roll = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
-            is_crit = roll > 0.8
-            raw_damage = (skill.get("power") or 45) * ((att_unit.get("atk") or 75) / 50) * (0.9 + roll * 0.25) * (1.5 if is_crit else 1.0)
-            damage = max(1, min(100000, round(raw_damage * 100 / (100 + (tgt_unit.get("def") or 50)))))
-            tgt_unit["currentHp"] = max(0, tgt_unit.get("currentHp", 0) - damage)
-            target["hp"] = sum(u.get("currentHp", 0) for u in tgt_team)
-            target_pet = next((unit for unit in tgt_team if unit.get("petId") == target["pet"].get("petId")), None)
-            if target_pet:
-                target["pet"]["currentHp"] = target_pet.get("currentHp", 0)
-            events.append({"actorId": attacker_id, "actorPetId": att_unit.get("petId"), "skillId": action["skillId"],
-                           "targetPetId": tgt_unit.get("petId"), "damageDealt": damage,
-                           "targetHpRemaining": tgt_unit["currentHp"], "isCrit": is_crit})
+                skill = next((s for p in att_team for s in p.get("skills", []) if s["id"] == action["skillId"]), None)
+            if not skill:
+                skill = att_unit.get("skills", [{}])[0] or {"id": "strike", "power": 45, "category": "physical"}
+
+            is_heal_or_status = bool(
+                skill.get("category") == "status"
+                or (skill.get("healPercent") and skill.get("power", 0) == 0)
+                or skill.get("effectType") in ("heal", "barrier", "cleanse", "shield", "atk_up", "buff")
+                or skill.get("power", 0) == 0
+            )
+
+            if is_heal_or_status:
+                heal_tgt = next((u for u in att_team if u.get("petId") == action.get("targetId") and u.get("currentHp", 0) > 0), None)
+                if not heal_tgt:
+                    alive_allies = [u for u in att_team if u.get("currentHp", 0) > 0]
+                    heal_tgt = min(alive_allies, key=lambda u: u.get("currentHp", 0) / max(1, u.get("maxHp", 1))) if alive_allies else att_unit
+
+                heal_percent = skill.get("healPercent")
+                if heal_percent:
+                    heal_amount = max(1, round(heal_tgt.get("maxHp", 500) * (heal_percent / 100.0)))
+                    heal_tgt["currentHp"] = min(heal_tgt.get("maxHp", 500), heal_tgt.get("currentHp", 0) + heal_amount)
+                else:
+                    heal_amount = 0
+
+                attacker["hp"] = sum(u.get("currentHp", 0) for u in att_team)
+                att_lead = next((unit for unit in att_team if unit.get("petId") == attacker["pet"].get("petId")), None)
+                if att_lead:
+                    attacker["pet"]["currentHp"] = att_lead.get("currentHp", 0)
+
+                events.append({
+                    "actorId": attacker_id,
+                    "actorPetId": att_unit.get("petId"),
+                    "skillId": action["skillId"],
+                    "actionType": "heal" if heal_amount > 0 or heal_percent else "support",
+                    "targetPetId": heal_tgt.get("petId"),
+                    "damageDealt": 0,
+                    "healAmount": heal_amount,
+                    "targetHpRemaining": heal_tgt["currentHp"],
+                    "isCrit": False,
+                })
+            else:
+                tgt_unit = next((u for u in tgt_team if u.get("petId") == action.get("targetId") and u.get("currentHp", 0) > 0), None)
+                if not tgt_unit:
+                    tgt_unit = next((u for u in tgt_team if u.get("currentHp", 0) > 0), tgt_team[0])
+                seed = f"{room_id}:{turn_id}:{attacker_id}:{action['skillId']}"
+                roll = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+                is_crit = roll > 0.8
+                power = skill.get("power", 45)
+                att_elem = skill.get("element") or att_unit.get("element", "fire")
+                tgt_elem = tgt_unit.get("element", "nature")
+                elem_mult = get_pvp_element_multiplier(att_elem, tgt_elem)
+                species_bonus = 1.15 if skill.get("element") == att_unit.get("element") else 1.0
+                raw_damage = power * ((att_unit.get("atk") or 75) / 50) * elem_mult * species_bonus * (0.9 + roll * 0.25) * (1.5 if is_crit else 1.0)
+                damage = max(1, min(100000, round(raw_damage * 100 / (100 + (tgt_unit.get("def") or 50)))))
+                tgt_unit["currentHp"] = max(0, tgt_unit.get("currentHp", 0) - damage)
+                target["hp"] = sum(u.get("currentHp", 0) for u in tgt_team)
+                target_pet = next((unit for unit in tgt_team if unit.get("petId") == target["pet"].get("petId")), None)
+                if target_pet:
+                    target["pet"]["currentHp"] = target_pet.get("currentHp", 0)
+
+                heal_amount = 0
+                if skill.get("healPercent"):
+                    alive_allies = [u for u in att_team if u.get("currentHp", 0) > 0]
+                    if alive_allies:
+                        heal_tgt = min(alive_allies, key=lambda u: u.get("currentHp", 0) / max(1, u.get("maxHp", 1)))
+                        heal_amount = max(1, round(heal_tgt.get("maxHp", 500) * (skill["healPercent"] / 100.0)))
+                        heal_tgt["currentHp"] = min(heal_tgt.get("maxHp", 500), heal_tgt.get("currentHp", 0) + heal_amount)
+                        attacker["hp"] = sum(u.get("currentHp", 0) for u in att_team)
+                        att_lead = next((unit for unit in att_team if unit.get("petId") == attacker["pet"].get("petId")), None)
+                        if att_lead:
+                            attacker["pet"]["currentHp"] = att_lead.get("currentHp", 0)
+
+                events.append({
+                    "actorId": attacker_id,
+                    "actorPetId": att_unit.get("petId"),
+                    "skillId": action["skillId"],
+                    "actionType": "attack",
+                    "targetPetId": tgt_unit.get("petId"),
+                    "damageDealt": damage,
+                    "healAmount": heal_amount,
+                    "elementMultiplier": elem_mult,
+                    "targetHpRemaining": tgt_unit["currentHp"],
+                    "isCrit": is_crit,
+                })
         is_finished = any(all(u.get("currentHp", 0) <= 0 for u in p.get("team", [p["pet"]])) for p in players.values())
         alive = [sid for sid, p in players.items() if any(u.get("currentHp", 0) > 0 for u in p.get("team", [p["pet"]]))]
         winner_id = alive[0] if is_finished and alive else None
@@ -904,10 +1035,13 @@ class BattlePetConnectionManager:
             for pid in disconnected:
                 del room[pid]
             if disconnected:
+                disc_id = disconnected[0]
                 await self.broadcast_to_room(room_id, {
                     "type": "OPPONENT_DISCONNECTED",
-                    "data": {"disconnectedPlayerId": guest_id, "graceSeconds": 30},
+                    "data": {"disconnectedPlayerId": disc_id, "guestId": guest_id, "graceSeconds": 30},
                 })
+                if room_id in self.room_states and not self.room_states[room_id].get("finished") and len(room) == 1:
+                    asyncio.create_task(self.schedule_disconnect_timeout(room_id, 30))
             if not room:
                 del self.rooms[room_id]
                 self.room_states.pop(room_id, None)
@@ -1256,18 +1390,22 @@ async def battle_pets_websocket_pvp(
                     if host_ws and guest_ws:
                         match_room_id = f"room_{room_code}_{int(time.time())}"
                         pet_pvp_manager.rooms[match_room_id] = {host_session: host_ws, guest_session: guest_ws}
+                        host_team = room_obj.get("hostTeam") or [room_obj["hostPet"]]
+                        guest_team = room_obj.get("guestTeam") or [room_obj["guestPet"]]
                         pet_pvp_manager.room_states[match_room_id] = pet_pvp_manager._new_room_state(match_room_id, {
                             host_session: {
                                 "guest_id": room_obj["hostGuestId"],
                                 "nickname": room_obj["hostName"],
                                 "rating": room_obj["hostRating"],
                                 "pet": room_obj["hostPet"],
+                                "team": host_team,
                             },
                             guest_session: {
                                 "guest_id": room_obj["guestGuestId"],
                                 "nickname": room_obj["guestName"],
                                 "rating": room_obj["guestRating"],
                                 "pet": room_obj["guestPet"],
+                                "team": guest_team,
                             },
                         })
                         room_state = pet_pvp_manager.room_states[match_room_id]
@@ -1283,8 +1421,10 @@ async def battle_pets_websocket_pvp(
                                         "rating": room_obj["guestRating"],
                                         "nickname": room_obj["guestName"],
                                         "pet": room_state["players"][guest_session]["pet"],
+                                        "team": room_state["players"][guest_session].get("team", [room_state["players"][guest_session]["pet"]]),
                                     },
                                     "yourPet": room_state["players"][host_session]["pet"],
+                                    "yourTeam": room_state["players"][host_session].get("team", [room_state["players"][host_session]["pet"]]),
                                 }
                             }
                             guest_match = {
@@ -1298,8 +1438,10 @@ async def battle_pets_websocket_pvp(
                                         "rating": room_obj["hostRating"],
                                         "nickname": room_obj["hostName"],
                                         "pet": room_state["players"][host_session]["pet"],
+                                        "team": room_state["players"][host_session].get("team", [room_state["players"][host_session]["pet"]]),
                                     },
                                     "yourPet": room_state["players"][guest_session]["pet"],
+                                    "yourTeam": room_state["players"][guest_session].get("team", [room_state["players"][guest_session]["pet"]]),
                                 }
                             }
                             await host_ws.send_json(host_match)

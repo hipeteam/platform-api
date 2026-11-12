@@ -109,15 +109,11 @@ pip install pytest pytest-asyncio httpx
 pytest tests/
 ```
 
-## Capital Flow Radar
-
-Run migrations with `python -m alembic upgrade head`, then use `python scripts/ingest_capital_flow.py --help` for source ingestion and `python scripts/schedule_capital_flow.py --once --dry-run` for scheduler validation. Capital Flow API reads are database-backed by default and never fall back to fixtures. Deployment, source semantics, AI research activation, and known blockers are documented under `docs/capital-flow-radar/`.
-
 ### Database reset and current schema
 
 The migration chain is `20261109110000` (B2R baseline), `20261109120000` (one-time reset), and `20261109130000` (current feature schema), followed by `20261109140000` (global system users). Before removing application tables, the reset writes their rows to a JSON backup and verifies its SHA-256 digest. B2R versions and changelog rows are restored; other application tables start empty. By default the backup is under `var/database-reset-backups/`; set `DATABASE_RESET_BACKUP_DIR` to durable storage before deploying because container filesystems may be ephemeral. Keep the backup independently. The destructive reset migration is intentionally irreversible. On a new database, `python -m alembic upgrade head` creates the B2R tables and all current feature tables; repeating the command is a no-op.
 
-Feature tables use namespaced names such as `ai_hub_*`, `anima_*`, `battle_*`, `user_pet_*`, and `slither_*`. Capital Flow tables retain their domain names and are referenced directly by its services. B2R's `versions` and `version_changelog_items` names are retained because the API and scripts use them. The admin-managed AI platform quota reset page is `/admin/ai-hub/quota-resets`; its records are stored in `ai_hub_platform_quota_resets` and require AI Hub admin access.
+Feature tables use namespaced names such as `ai_hub_*`, `anima_*`, `battle_*`, `user_pet_*`, and `slither_*`. B2R's `versions` and `version_changelog_items` names are retained because the API and scripts use them. The admin-managed AI platform quota reset page is `/admin/ai-hub/quota-resets`; its records are stored in `ai_hub_platform_quota_resets` and require AI Hub admin access.
 
 Admins authenticate against the unified `users` table in every non-test environment. Create the first account once with `python -m app.cli.seed_admin` after migrations; the command prompts for the username and password without echoing the password, stores a salted PBKDF2 hash, and refuses to overwrite an existing username. No admin username or password is read from `.env`. Common passwords are rejected. Session issuance rate-limits repeated failed logins.
 

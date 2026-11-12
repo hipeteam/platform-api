@@ -119,16 +119,16 @@ def require_love_lab_session(
 # -----------------------------------------------------------------------------
 
 @router.post("/unlock", response_model=UnlockResponse)
-def unlock_love_lab(payload: UnlockRequest, response: Response, request: Request, db: Session = Depends(get_db)):
+async def unlock_love_lab(payload: UnlockRequest, response: Response, request: Request, db: Session = Depends(get_db)):
     """Compatibility login endpoint that issues the shared administrator session."""
     verifier = getattr(request.app.state, "auth_session_verifier", None)
     if not isinstance(verifier, AdminSessionVerifier):
         raise HTTPException(status_code=503, detail="Authentication service is unavailable")
     client_key = request.client.host if request.client else "unknown"
-    verifier.check_login_allowed(client_key)
+    await verifier.check_login_allowed(client_key)
     admin_user = authenticate_admin_user(db, payload.username or "admin", payload.password)
     if admin_user is None:
-        verifier.record_failed_login(client_key)
+        await verifier.record_failed_login(client_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Thông tin xác thực Quản trị viên không chính xác. Quyền truy cập bị từ chối.",
@@ -141,7 +141,7 @@ def unlock_love_lab(payload: UnlockRequest, response: Response, request: Request
         roles=(admin_user.role,),
         scopes=("ai_hub:admin",),
     )
-    token, expires_in = verifier.issue(
+    token, expires_in = await verifier.issue(
         identity,
         client_key,
         getattr(request.app.state, "auth_session_factory", None),
@@ -157,7 +157,7 @@ def unlock_love_lab(payload: UnlockRequest, response: Response, request: Request
 
 
 @router.post("/lock")
-def lock_love_lab(response: Response, request: Request):
+async def lock_love_lab(response: Response, request: Request):
     try:
         token = get_session_token(request)
     except HTTPException as error:
@@ -166,7 +166,7 @@ def lock_love_lab(response: Response, request: Request):
         token = None
     verifier = get_identity_verifier(request)
     if token and isinstance(verifier, AdminSessionVerifier):
-        verifier.revoke(token, request)
+        await verifier.revoke(token, request)
     delete_session_cookies(response, request)
     return {"authenticated": False, "message": "Love Lab locked."}
 

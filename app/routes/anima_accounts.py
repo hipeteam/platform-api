@@ -233,7 +233,7 @@ def require_player(
     return player
 
 
-def issue_shared_session(player: AnimaPlayer, request: Request, response: Response) -> tuple[str, int]:
+async def issue_shared_session(player: AnimaPlayer, request: Request, response: Response) -> tuple[str, int]:
     verifier = getattr(request.app.state, "auth_session_verifier", None)
     if not isinstance(verifier, AdminSessionVerifier):
         raise HTTPException(status_code=503, detail="Authentication service is unavailable")
@@ -248,7 +248,7 @@ def issue_shared_session(player: AnimaPlayer, request: Request, response: Respon
         roles=roles,
         scopes=scopes,
     )
-    token, expires_in = verifier.issue(
+    token, expires_in = await verifier.issue(
         identity,
         client_key,
         getattr(request.app.state, "auth_session_factory", None),
@@ -309,7 +309,7 @@ def change_password(
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
-def register_account(
+async def register_account(
     payload: AccountBody,
     request: Request,
     response: Response,
@@ -333,7 +333,7 @@ def register_account(
     )
     db.add(player)
     db.commit()
-    token, expires_in = issue_shared_session(player, request, response)
+    token, expires_in = await issue_shared_session(player, request, response)
     return AuthResponse(
         token=token,
         access_token=token,
@@ -343,7 +343,7 @@ def register_account(
 
 
 @router.post("/login", response_model=AuthResponse)
-def login_account(
+async def login_account(
     payload: LoginBody,
     request: Request,
     response: Response,
@@ -361,7 +361,7 @@ def login_account(
         raise HTTPException(status_code=401, detail="Mật khẩu không đúng.")
     player.last_login_at = datetime.utcnow()
     db.commit()
-    token, expires_in = issue_shared_session(player, request, response)
+    token, expires_in = await issue_shared_session(player, request, response)
     return AuthResponse(
         token=token,
         access_token=token,
@@ -372,7 +372,7 @@ def login_account(
 
 @router.post("/refresh", response_model=AuthResponse)
 @auth_router.post("/refresh", response_model=AuthResponse)
-def refresh_player_session(
+async def refresh_player_session(
     request: Request,
     response: Response,
     player: AnimaPlayer = Depends(require_player),
@@ -382,7 +382,7 @@ def refresh_player_session(
     verifier = get_identity_verifier(request)
     if not isinstance(verifier, AdminSessionVerifier):
         raise HTTPException(status_code=503, detail="Authentication service is unavailable")
-    token, expires_in = verifier.refresh(old_token, request)
+    token, expires_in = await verifier.refresh(old_token, request)
     set_session_cookie(response, request, token, expires_in)
     return AuthResponse(
         token=token,
@@ -393,7 +393,7 @@ def refresh_player_session(
 
 
 @auth_router.post("/logout", status_code=204)
-def logout_session(request: Request, response: Response) -> None:
+async def logout_session(request: Request, response: Response) -> None:
     try:
         token = get_session_token(request)
     except HTTPException as error:
@@ -402,7 +402,7 @@ def logout_session(request: Request, response: Response) -> None:
         token = None
     verifier = get_identity_verifier(request)
     if token and isinstance(verifier, AdminSessionVerifier):
-        verifier.revoke(token, request)
+        await verifier.revoke(token, request)
     delete_session_cookies(response, request)
 
 

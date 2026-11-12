@@ -1,3 +1,4 @@
+import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine
 
@@ -39,7 +40,7 @@ def test_development_uses_database_admin_sessions_without_password_env():
 
 def test_seeded_admin_logs_in_and_receives_admin_bearer_session(client):
     client.app.state.settings.app_env = "production"
-    verifier = AdminSessionVerifier()
+    verifier = AdminSessionVerifier(session_factory=client.app.state.auth_session_factory)
     client.app.state.ai_hub_identity_verifier = verifier
     db = next(client.app.dependency_overrides[get_db]())
     try:
@@ -79,7 +80,9 @@ def test_seeded_admin_logs_in_and_receives_admin_bearer_session(client):
 
 
 def test_database_admin_login_rejects_wrong_password(client):
-    client.app.state.ai_hub_identity_verifier = AdminSessionVerifier()
+    client.app.state.ai_hub_identity_verifier = AdminSessionVerifier(
+        session_factory=client.app.state.auth_session_factory
+    )
     db = next(client.app.dependency_overrides[get_db]())
     try:
         create_admin_user(db, "admin", "OakRiver!72Cobalt_Sun")
@@ -106,13 +109,30 @@ def test_admin_dependency_rejects_non_admin_identity(client):
     assert response.json()["detail"] == "AI Hub admin access required"
 
 
-def test_admin_session_rate_limits_repeated_failed_logins():
-    verifier = AdminSessionVerifier()
-    for _ in range(10):
-        verifier.record_failed_login("192.0.2.15")
+@pytest.mark.asyncio
+async def test_admin_session_rate_limits_repeated_failed_logins():
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.database.session import Base
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     try:
-        verifier.check_login_allowed("192.0.2.15")
-    except HTTPException as exc:
-        assert exc.status_code == 429
-    else:
-        raise AssertionError("Repeated failed logins were not rate-limited")
+        verifier = AdminSessionVerifier(session_factory=session_factory)
+        for _ in range(10):
+            await verifier.record_failed_login("192.0.2.15")
+        try:
+            await verifier.check_login_allowed("192.0.2.15")
+        except HTTPException as exc:
+            assert exc.status_code == 429
+        else:
+            raise AssertionError("Repeated failed logins were not rate-limited")
+    finally:
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()

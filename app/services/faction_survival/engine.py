@@ -11,6 +11,8 @@ import random
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
+from typing import Literal
 
 from .lobby import Faction, FactionSurvivalLobby, LobbyPlayer
 from .inventory import MatchInventoryManager
@@ -34,6 +36,20 @@ BASE_RUN_SPEED = 260
 TICK_MS = 1000 / 30
 MATCH_DURATION_MS = 20 * 60 * 1000
 OVERTIME_DURATION_MS = 75 * 1000
+
+class MatchMode(str, Enum):
+    CTF = "CTF"
+    CONTROL = "CONTROL"
+
+class MapVariantId(str, Enum):
+    PLAINS_VALLEY = "PLAINS_VALLEY"
+    ROCKY_HIGHLANDS = "ROCKY_HIGHLANDS"
+    FOREST_EDGE = "FOREST_EDGE"
+    GRAVEYARD_FOG = "GRAVEYARD_FOG"
+
+DEFAULT_MAP_VARIANT = MapVariantId.PLAINS_VALLEY
+DEFAULT_MATCH_MODE = MatchMode.CTF
+
 CLASS_STATS = {
     class_id: (
         stats["meleeDamageMultiplier"], stats["maxHpMultiplier"],
@@ -62,6 +78,8 @@ UNSUPPORTED_SKILLS = {
 MELEE_RANGE = 75
 RANGED_RANGE = 520
 STRUCTURE_RANGE = 120
+CONTROL_POINT_CAPTURE_RADIUS = 180
+CONTROL_POINT_CAPTURE_SPEED = 1000  # ms per 1% capture progress
 
 
 def _iso(now_ms: int) -> str:
@@ -104,7 +122,15 @@ class Player:
 class FactionSurvivalEngine:
     """Room simulation. Call :meth:`update` at 30 Hz; all times are ms."""
 
-    def __init__(self, room_id: str, *, match_duration_ms: int = MATCH_DURATION_MS, overtime_duration_ms: int = OVERTIME_DURATION_MS):
+    def __init__(
+        self,
+        room_id: str,
+        *,
+        match_duration_ms: int = MATCH_DURATION_MS,
+        overtime_duration_ms: int = OVERTIME_DURATION_MS,
+        match_mode: MatchMode = DEFAULT_MATCH_MODE,
+        map_variant: MapVariantId = DEFAULT_MAP_VARIANT,
+    ):
         self.room_id = room_id
         self.lobby = FactionSurvivalLobby(room_id)
         self.inventory_manager = MatchInventoryManager()
@@ -113,6 +139,8 @@ class FactionSurvivalEngine:
         self.match_start_ms: int | None = None
         self.match_duration_ms = match_duration_ms
         self.overtime_duration_ms = overtime_duration_ms
+        self.match_mode = match_mode
+        self.map_variant = map_variant
         self.is_overtime = False
         self.is_finished = False
         self.server_tick = 0
@@ -129,6 +157,10 @@ class FactionSurvivalEngine:
             for faction, x in (("BLUE", 105), ("RED", 1495))
         }
         self.capture_zones = {"BLUE": (105, 520, 80), "RED": (1495, 520, 80)}
+        # Control mode: central control point
+        self.control_points = {
+            "central": {"id": "central", "x": 800, "y": 450, "radius": CONTROL_POINT_CAPTURE_RADIUS, "captureProgress": {"BLUE": 0.0, "RED": 0.0}, "owner": None}
+        }
         self.action_acks: dict[str, tuple[dict, int]] = {}
         self.outcome: dict | None = None
 
@@ -173,12 +205,20 @@ class FactionSurvivalEngine:
         self.events.append(event)
         return event
 
-    def start_match(self, *, rng=None, now_ms: int | None = None) -> dict:
+    def start_match(self, *, rng=None, now_ms: int | None = None, match_mode: MatchMode | None = None, map_variant: MapVariantId | None = None) -> dict:
         now = _now_ms() if now_ms is None else now_ms
+        if match_mode is not None:
+            self.match_mode = match_mode
+        if map_variant is not None:
+            self.map_variant = map_variant
         assignment = self.lobby.lock_and_assign(rng=rng, now_ms=now)
         self.match_start_ms = now
         self.is_match_active = True
         self.is_finished = False
+        # Reset control points for new match
+        for cp in self.control_points.values():
+            cp["captureProgress"] = {"BLUE": 0.0, "RED": 0.0}
+            cp["owner"] = None
         for role in assignment["assignedRoles"].values():
             faction = role["faction"]
             x, y = (118, 510) if faction == "BLUE" else (1482, 510) if faction == "RED" else (800, 450)
@@ -191,7 +231,7 @@ class FactionSurvivalEngine:
                 defense=20 if faction != "ZOMBIE" else 10,
             )
             self.inventory_manager.register_player(role["playerId"], faction)
-        self._emit("MATCH_START", {"playerCount": len(self.players), "assignmentEvidence": assignment["evidence"]}, now)
+        self._emit("MATCH_START", {"playerCount": len(self.players), "assignmentEvidence": assignment["evidence"], "matchMode": self.match_mode.value, "mapVariant": self.map_variant.value}, now)
         return assignment
 
     def handle_input(self, player_id: str, message: dict) -> None:
@@ -621,6 +661,9 @@ class FactionSurvivalEngine:
                     )
                     self._conclude(player.faction, "FLAG_CAPTURED", now)
                     return {"isFinished": True, "outcome": self.outcome, "events": list(self.events)}
+        # Control mode: handle control point capture
+        if self.match_mode == MatchMode.CONTROL:
+            self._update_control_points(now, seconds)
         humans = [p for p in self.players.values() if p.faction != "ZOMBIE" and not p.is_eliminated]
         if not humans:
             reason = "ALL_HUMANS_ELIMINATED" if any(p.is_eliminated and p.faction != "ZOMBIE" for p in self.players.values()) else "ALL_HUMANS_CONVERTED"
@@ -636,6 +679,48 @@ class FactionSurvivalEngine:
         elif self.is_overtime and elapsed >= self.match_duration_ms + self.overtime_duration_ms:
             self._timeout(now)
         return {"isFinished": self.is_finished, "outcome": self.outcome, "events": list(self.events)}
+
+    def _update_control_points(self, now: int, seconds: float) -> None:
+        """Update control point capture progress for Control mode."""
+        for cp in self.control_points.values():
+            # Count players in capture radius per faction
+            blue_count = 0
+            red_count = 0
+            for player in self.players.values():
+                if player.is_downed or player.is_eliminated or player.faction == "ZOMBIE":
+                    continue
+                dist = math.hypot(player.x - cp["x"], player.y - cp["y"])
+                if dist <= cp["radius"]:
+                    if player.faction == "BLUE":
+                        blue_count += 1
+                    elif player.faction == "RED":
+                        red_count += 1
+            
+            # Update capture progress
+            if blue_count > 0 and red_count == 0:
+                cp["captureProgress"]["BLUE"] = min(100.0, cp["captureProgress"]["BLUE"] + (CONTROL_POINT_CAPTURE_SPEED / 1000) * seconds * 100)
+                cp["captureProgress"]["RED"] = max(0.0, cp["captureProgress"]["RED"] - (CONTROL_POINT_CAPTURE_SPEED / 1000) * seconds * 100)
+            elif red_count > 0 and blue_count == 0:
+                cp["captureProgress"]["RED"] = min(100.0, cp["captureProgress"]["RED"] + (CONTROL_POINT_CAPTURE_SPEED / 1000) * seconds * 100)
+                cp["captureProgress"]["BLUE"] = max(0.0, cp["captureProgress"]["BLUE"] - (CONTROL_POINT_CAPTURE_SPEED / 1000) * seconds * 100)
+            elif blue_count > 0 and red_count > 0:
+                # Contested - no progress change
+                pass
+            
+            # Check for capture completion
+            if cp["captureProgress"]["BLUE"] >= 100.0 and cp["owner"] != "BLUE":
+                cp["owner"] = "BLUE"
+                self._emit("CONTROL_POINT_CAPTURED", {"controlPointId": cp["id"], "owner": "BLUE"}, now)
+            elif cp["captureProgress"]["RED"] >= 100.0 and cp["owner"] != "RED":
+                cp["owner"] = "RED"
+                self._emit("CONTROL_POINT_CAPTURED", {"controlPointId": cp["id"], "owner": "RED"}, now)
+            
+            # Check win condition: all control points owned by one faction
+            owners = {cp["owner"] for cp in self.control_points.values() if cp["owner"] is not None}
+            if len(owners) == 1 and len(owners) == len(self.control_points):
+                winner = owners.pop()
+                self._conclude(winner, "CONTROL_POINTS_CAPTURED", now)
+                return {"isFinished": True, "outcome": self.outcome, "events": list(self.events)}
 
     def _timeout(self, now: int) -> None:
         blue_damage = 2000 - self.structures["red_castle_gate"]["currentHp"]
@@ -741,10 +826,16 @@ class FactionSurvivalEngine:
             "matchTimeRemainingSec": max(0, math.ceil((self.match_duration_ms - elapsed) / 1000)),
             "isOvertime": self.is_overtime,
             "status": "ACTIVE" if self.is_match_active else "COMPLETED" if self.is_finished else "WAITING",
+            "matchMode": self.match_mode.value,
+            "mapVariantId": self.map_variant.value,
             "scores": {
                 "blue": self.kills["BLUE"], "red": self.kills["RED"],
                 "zombieConversions": sum(p.faction == "ZOMBIE" for p in self.players.values()),
             },
             "players": snapshots, "structures": [dict(s) for s in self.structures.values()],
             "flags": {"blue": dict(self.flags["BLUE"]), "red": dict(self.flags["RED"])},
+            "controlPoints": {
+                cp_id: {"id": cp["id"], "x": cp["x"], "y": cp["y"], "radius": cp["radius"], "captureProgress": cp["captureProgress"], "owner": cp["owner"]}
+                for cp_id, cp in self.control_points.items()
+            },
         }

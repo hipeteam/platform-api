@@ -38,51 +38,58 @@ def upgrade() -> None:
     try:
         # ------------------------------------------------------------------ #
         # 1. Backlog2Redmine versions & changelog items                       #
+        # Optional/environment-dependent: backup snapshot may be absent.       #
         # ------------------------------------------------------------------ #
-        backup_candidates = [
-            Path(__file__).parents[2] / "var" / "database-reset-backups" / "database-reset-20261109110000.json",
-            Path("var/database-reset-backups/database-reset-20261109110000.json"),
-            Path("dev-backend/var/database-reset-backups/database-reset-20261109110000.json"),
-        ]
-        backup_path = next((p for p in backup_candidates if p.exists()), None)
-        if backup_path:
-            with open(backup_path, "r", encoding="utf-8") as f:
-                backup_data = json.load(f)
-            tables = backup_data.get("payload", {}).get("tables", {})
-            versions = tables.get("versions", [])
-            changelogs = tables.get("version_changelog_items", [])
+        nested = bind.begin_nested()
+        try:
+            backup_candidates = [
+                Path(__file__).parents[2] / "var" / "database-reset-backups" / "database-reset-20261109110000.json",
+                Path("var/database-reset-backups/database-reset-20261109110000.json"),
+                Path("dev-backend/var/database-reset-backups/database-reset-20261109110000.json"),
+            ]
+            backup_path = next((p for p in backup_candidates if p.exists()), None)
+            if backup_path:
+                with open(backup_path, "r", encoding="utf-8") as f:
+                    backup_data = json.load(f)
+                tables = backup_data.get("payload", {}).get("tables", {})
+                versions = tables.get("versions", [])
+                changelogs = tables.get("version_changelog_items", [])
 
-            for v in versions:
-                existing = bind.execute(
-                    sa.text("SELECT id FROM versions WHERE id = :id"), {"id": v["id"]}
-                ).first()
-                if not existing:
-                    bind.execute(
-                        sa.text(
-                            "INSERT INTO versions "
-                            "(id, product_slug, name, description, version_number, "
-                            " is_latest, release_date, download_url, created_at, updated_at) "
-                            "VALUES "
-                            "(:id, :product_slug, :name, :description, :version_number, "
-                            " :is_latest, :release_date, :download_url, :created_at, :updated_at)"
-                        ),
-                        v,
-                    )
+                for v in versions:
+                    existing = bind.execute(
+                        sa.text("SELECT id FROM versions WHERE id = :id"), {"id": v["id"]}
+                    ).first()
+                    if not existing:
+                        bind.execute(
+                            sa.text(
+                                "INSERT INTO versions "
+                                "(id, product_slug, name, description, version_number, "
+                                " is_latest, release_date, download_url, created_at, updated_at) "
+                                "VALUES "
+                                "(:id, :product_slug, :name, :description, :version_number, "
+                                " :is_latest, :release_date, :download_url, :created_at, :updated_at)"
+                            ),
+                            v,
+                        )
 
-            for c in changelogs:
-                existing = bind.execute(
-                    sa.text("SELECT id FROM version_changelog_items WHERE id = :id"),
-                    {"id": c["id"]},
-                ).first()
-                if not existing:
-                    bind.execute(
-                        sa.text(
-                            "INSERT INTO version_changelog_items "
-                            "(id, version_id, type, text, level, order_index) "
-                            "VALUES (:id, :version_id, :type, :text, :level, :order_index)"
-                        ),
-                        c,
-                    )
+                for c in changelogs:
+                    existing = bind.execute(
+                        sa.text("SELECT id FROM version_changelog_items WHERE id = :id"),
+                        {"id": c["id"]},
+                    ).first()
+                    if not existing:
+                        bind.execute(
+                            sa.text(
+                                "INSERT INTO version_changelog_items "
+                                "(id, version_id, type, text, level, order_index) "
+                                "VALUES (:id, :version_id, :type, :text, :level, :order_index)"
+                            ),
+                            c,
+                        )
+            nested.commit()
+        except Exception as exc:
+            nested.rollback()
+            print(f"[migration 202611100002] b2r backup seed skipped (optional): {exc}")
 
         # ------------------------------------------------------------------ #
         # 2. RBAC Roles                                                       #
@@ -152,7 +159,10 @@ def upgrade() -> None:
 
         # ------------------------------------------------------------------ #
         # 4. Battle Species Catalog                                           #
+        # Optional/default game seed. Isolated in savepoint so failure must   #
+        # not roll back outer DDL/required seeds.                             #
         # ------------------------------------------------------------------ #
+        nested = bind.begin_nested()
         try:
             from scripts.seed_battle_species import INITIAL_BATTLE_SPECIES
 
@@ -161,38 +171,74 @@ def upgrade() -> None:
                     sa.text("SELECT id FROM battle_species_catalog WHERE id = :id"),
                     {"id": sp.id},
                 ).first()
-                if not existing:
-                    session.merge(sp)
-            session.commit()
-        except Exception:
-            session.rollback()
+                if existing:
+                    continue
+                bind.execute(
+                    sa.text(
+                        "INSERT INTO battle_species_catalog "
+                        "(id, name, title, description, element, role, is_starter, "
+                        " base_hp, base_atk, base_def, base_spd, base_crit_rate, "
+                        " skills, evolution_line, asset_bundle_id) "
+                        "VALUES "
+                        "(:id, :name, :title, :description, :element, :role, :is_starter, "
+                        " :base_hp, :base_atk, :base_def, :base_spd, :base_crit_rate, "
+                        " :skills, :evolution_line, :asset_bundle_id)"
+                    ),
+                    {
+                        "id": sp.id,
+                        "name": sp.name,
+                        "title": sp.title,
+                        "description": sp.description,
+                        "element": getattr(sp.element, "value", sp.element),
+                        "role": getattr(sp.role, "value", sp.role),
+                        "is_starter": bool(sp.is_starter),
+                        "base_hp": sp.base_hp,
+                        "base_atk": sp.base_atk,
+                        "base_def": sp.base_def,
+                        "base_spd": sp.base_spd,
+                        "base_crit_rate": sp.base_crit_rate,
+                        "skills": json.dumps(sp.skills),
+                        "evolution_line": json.dumps(sp.evolution_line),
+                        "asset_bundle_id": sp.asset_bundle_id,
+                    },
+                )
+            nested.commit()
+        except Exception as exc:
+            nested.rollback()
+            print(f"[migration 202611100002] battle_species_catalog seed skipped (optional): {exc}")
 
         # ------------------------------------------------------------------ #
         # 5. Default Platform Quota Resets                                    #
+        # Optional/default seed.                                              #
         # ------------------------------------------------------------------ #
-        quota_configs = [
-            ("codex", "Codex (OpenAI)", "Asia/Ho_Chi_Minh", "Codex reset schedule"),
-            ("antigravity", "Google Antigravity", "Asia/Ho_Chi_Minh", "Antigravity reset schedule"),
-            ("cursor", "Cursor AI", "Asia/Ho_Chi_Minh", "Cursor reset schedule"),
-        ]
-        for key, name, tz_val, note_val in quota_configs:
-            existing = bind.execute(
-                sa.text(
-                    "SELECT id FROM ai_hub_platform_quota_resets WHERE platform_key = :key"
-                ),
-                {"key": key},
-            ).first()
-            if not existing:
-                bind.execute(
+        nested = bind.begin_nested()
+        try:
+            quota_configs = [
+                ("codex", "Codex (OpenAI)", "Asia/Ho_Chi_Minh", "Codex reset schedule"),
+                ("antigravity", "Google Antigravity", "Asia/Ho_Chi_Minh", "Antigravity reset schedule"),
+                ("cursor", "Cursor AI", "Asia/Ho_Chi_Minh", "Cursor reset schedule"),
+            ]
+            for key, name, tz_val, note_val in quota_configs:
+                existing = bind.execute(
                     sa.text(
-                        "INSERT INTO ai_hub_platform_quota_resets "
-                        "(platform_key, platform_name, timezone, note, source) "
-                        "VALUES (:key, :name, :tz_val, :note_val, 'SYSTEM_DEFAULT')"
+                        "SELECT id FROM ai_hub_platform_quota_resets WHERE platform_key = :key"
                     ),
-                    {"key": key, "name": name, "tz_val": tz_val, "note_val": note_val},
-                )
+                    {"key": key},
+                ).first()
+                if not existing:
+                    bind.execute(
+                        sa.text(
+                            "INSERT INTO ai_hub_platform_quota_resets "
+                            "(platform_key, platform_name, timezone, note, source) "
+                            "VALUES (:key, :name, :tz_val, :note_val, 'SYSTEM_DEFAULT')"
+                        ),
+                        {"key": key, "name": name, "tz_val": tz_val, "note_val": note_val},
+                    )
+            nested.commit()
+        except Exception as exc:
+            nested.rollback()
+            print(f"[migration 202611100002] platform_quota_resets seed skipped (optional): {exc}")
 
-        session.commit()
     finally:
         session.close()
 

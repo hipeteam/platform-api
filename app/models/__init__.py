@@ -2,7 +2,7 @@ from app.models import (
     ai_hub,
     anima_account,
     battle_pet,
-    capital_flow_persistence,
+    distributed_counter,
     faction_survival_ticket,
     love_pet,
     slither_arena,
@@ -11,6 +11,7 @@ from app.models import (
     version,
 )
 from app.models.ai_hub import UserIdentity, UserQuotaRecord
+from app.models.distributed_counter import FailedLoginCounter, RateLimitEvent
 from app.models.user import Role, User, UserCloudSave, AnimaCloudSave, AnimaPlayer, SystemUser
 
 __all__ = [
@@ -22,10 +23,12 @@ __all__ = [
     "AnimaCloudSave",
     "UserIdentity",
     "UserQuotaRecord",
+    "FailedLoginCounter",
+    "RateLimitEvent",
     "ai_hub",
     "anima_account",
     "battle_pet",
-    "capital_flow_persistence",
+    "distributed_counter",
     "faction_survival_ticket",
     "love_pet",
     "slither_arena",

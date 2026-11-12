@@ -9,7 +9,6 @@
 | Router | Prefix | Mount | Evidence |
 |---|---|---|---|
 | versions | `/api` | `app.include_router(versions.router, prefix="/api")` | `app/main.py:166` |
-| capital-flow | `/api` | `app.include_router(capital_flow.router, prefix="/api")` | `app/main.py:167` |
 | ai-hub | `/api` | `app.include_router(ai_hub.router, prefix="/api")` | `app/main.py:168` |
 | love-lab | `/api` | `app.include_router(love_lab.router, prefix="/api")` | `app/main.py:170` |
 | pet-world | `/api` | `app.include_router(pet_world.router, prefix="/api")` | `app/main.py:171` |

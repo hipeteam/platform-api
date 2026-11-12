@@ -1,31 +1,34 @@
-import asyncio
+﻿import asyncio
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.responses import JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from starlette.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from app.config.cors import parse_allowed_origins
 from app.config.settings import Settings, settings
-from app.database.session import Base, engine, dispose_engine
+from app.database.session import Base, dispose_engine, engine
 from app.errors import APIError, ERR_INTERNAL_SERVER_ERROR, HTTP_500_INTERNAL_SERVER_ERROR
-from app.models import version as version_models  # noqa: F401
+from app.feature_flags import FeatureFlags
+from app.metrics import get_registry, safe_route_template
 from app.models import ai_hub as ai_hub_models  # noqa: F401
-from app.models import capital_flow_persistence as capital_flow_models  # noqa: F401
-from app.models import love_pet as love_pet_models  # noqa: F401
-from app.models import battle_pet as battle_pet_models  # noqa: F401
-from app.models import slither_arena as slither_arena_models  # noqa: F401
 from app.models import anima_account as anima_account_models  # noqa: F401
+from app.models import battle_pet as battle_pet_models  # noqa: F401
+from app.models import love_pet as love_pet_models  # noqa: F401
+from app.models import slither_arena as slither_arena_models  # noqa: F401
 from app.models import system_user as system_user_models  # noqa: F401
+from app.models import version as version_models  # noqa: F401
+from app.observability import configure_logging, record_event, record_exception
 from app.routes import (
     ai_hub,
     anima_accounts,
     battle_pets,
-    capital_flow,
     faction_survival,
     gateway,
     love_lab,
@@ -35,11 +38,9 @@ from app.routes import (
     versions,
 )
 from app.security import rate_limit_middleware, sanitize_request_id
-from app.observability import configure_logging, record_event
 from app.services.ai_hub.security import AdminSessionVerifier
 from app.services.faction_survival.room_manager import FactionSurvivalRoomManager
 from app.services.realtime_scheduler import RealtimeScheduler
-
 
 
 def mask_database_url(database_url: str) -> str:
@@ -57,8 +58,6 @@ def validate_production_settings(app_settings: Settings) -> None:
     if app_settings.app_env.lower() != "production":
         return
 
-    if app_settings.capital_flow_read_source != "database":
-        raise RuntimeError("Production requires CAPITAL_FLOW_READ_SOURCE=database")
     if app_settings.database_url.startswith(("sqlite:", "sqlite+")):
         raise RuntimeError("Production requires a server database; SQLite is not supported")
     try:
@@ -77,8 +76,19 @@ def validate_production_settings(app_settings: Settings) -> None:
         raise RuntimeError("Production requires FACTION_SURVIVAL_TICKET_SECRET with at least 32 characters")
 
 
+
 def create_app(app_settings: Settings = settings, db_engine: Engine = engine) -> FastAPI:
-    configure_logging()
+    flags = FeatureFlags.from_settings(app_settings)
+    structured = None
+    fmt = str(getattr(app_settings, "log_format", "auto") or "auto").lower()
+    if fmt == "json":
+        structured = True
+    elif fmt in {"text", "readable", "console"}:
+        structured = False
+    elif not flags.structured_logging:
+        structured = False
+    configure_logging(structured=structured, level=getattr(app_settings, "log_level", "INFO"))
+
     is_production = app_settings.app_env.lower() == "production"
     faction_survival_room_manager = FactionSurvivalRoomManager()
 
@@ -92,20 +102,49 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
             with db_engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
             record_event("database_connected", status="READY")
-        except Exception:
-            record_event("database_connection_failed", status="FAILED")
+        except Exception as exc:
+            record_exception("database_connection_failed", exc, status="FAILED")
             raise
         tick_task = asyncio.create_task(_run_faction_survival_ticks(faction_survival_room_manager))
         try:
             yield
         finally:
-            tick_task.cancel()
+            record_event("shutdown_started", status="STARTED")
+            shutdown_timeout = float(getattr(app_settings, "shutdown_timeout_seconds", 10.0) or 10.0)
+            errors: list[Exception] = []
+            # Stop accepting new background work and signal owned tasks to stop.
             try:
-                await tick_task
+                tick_task.cancel()
+            except Exception as exc:  # pragma: no cover - defensive
+                errors.append(exc)
+                record_exception("shutdown_tick_cancel_failed", exc, status="FAILED")
+            try:
+                await asyncio.wait_for(asyncio.shield(tick_task), timeout=shutdown_timeout)
             except asyncio.CancelledError:
-                pass
-            faction_survival_room_manager.shutdown()
-            dispose_engine()
+                record_event("shutdown_tick_task_cancelled", status="OK")
+            except asyncio.TimeoutError:
+                record_event("shutdown_tick_task_timeout", status="TIMEOUT")
+                try:
+                    tick_task.cancel()
+                except Exception:
+                    pass
+            except Exception as exc:
+                errors.append(exc)
+                record_exception("shutdown_tick_task_failed", exc, status="FAILED")
+            try:
+                faction_survival_room_manager.shutdown()
+                record_event("shutdown_room_manager", status="OK")
+            except Exception as exc:
+                errors.append(exc)
+                record_exception("shutdown_room_manager_failed", exc, status="FAILED")
+            try:
+                dispose_engine()
+                record_event("shutdown_database_disposed", status="OK")
+            except Exception as exc:
+                errors.append(exc)
+                record_exception("shutdown_database_dispose_failed", exc, status="FAILED")
+            record_event("shutdown_completed", status="FAILED" if errors else "OK")
+            # Do not mask original application exceptions; lifespan cleanup errors are logged.
 
     app = FastAPI(
         title=app_settings.app_name,
@@ -117,6 +156,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         lifespan=lifespan,
     )
     app.state.settings = app_settings
+    app.state.feature_flags = flags
     app.state.faction_survival_room_manager = faction_survival_room_manager
     app.state.realtime_scheduler = RealtimeScheduler(app_settings)
     auth_session_factory = sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
@@ -138,24 +178,67 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
 
     app.middleware("http")(rate_limit_middleware)
 
+    metrics_enabled = flags.metrics_enabled and bool(getattr(app_settings, "metrics_endpoint_enabled", False))
+
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
+        started = time.perf_counter()
         request_id = sanitize_request_id(request.headers.get("X-Request-ID"))
         request.state.request_id = request_id
-        record_event("request_started", request_id=request_id, path=request.url.path, method=request.method)
-        content_length = request.headers.get("content-length")
-        if content_length and content_length.isdigit() and int(content_length) > app_settings.max_request_body_bytes:
-            response = JSONResponse({"detail": "Request body too large"}, status_code=413)
+        route_template = safe_route_template(request)
+        record_event(
+            "request_started",
+            request_id=request_id,
+            path=route_template,
+            method=request.method,
+        )
+        if metrics_enabled:
+            get_registry().inc_in_progress()
+        try:
+            content_length = request.headers.get("content-length")
+            if content_length and content_length.isdigit() and int(content_length) > app_settings.max_request_body_bytes:
+                response = JSONResponse({"detail": "Request body too large"}, status_code=413)
+                status_code = 413
+                record_event("request_too_large", request_id=request_id, path=route_template, method=request.method, status_code=413)
+            else:
+                response = await call_next(request)
+                status_code = response.status_code
+            duration_ms = round((time.perf_counter() - started) * 1000, 2)
             response.headers["X-Request-ID"] = request_id
-            record_event("request_too_large", request_id=request_id, status="REJECTED")
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Content-Security-Policy"] = "default-src 'self'"
+            record_event(
+                "request_completed",
+                request_id=request_id,
+                path=route_template,
+                method=request.method,
+                status_code=status_code,
+                duration_ms=duration_ms,
+            )
+            if metrics_enabled:
+                get_registry().observe_http(method=request.method, route=route_template, status_code=status_code, duration_ms=duration_ms)
             return response
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Content-Security-Policy"] = "default-src 'self'"
-        record_event("request_completed", request_id=request_id, status_code=response.status_code)
-        return response
+        except Exception as exc:
+            duration_ms = round((time.perf_counter() - started) * 1000, 2)
+            record_exception(
+                "request_failed",
+                exc,
+                request_id=request_id,
+                path=route_template,
+                method=request.method,
+                duration_ms=duration_ms,
+            )
+            raise
+        finally:
+            if metrics_enabled:
+                get_registry().dec_in_progress()
+
+    # Compression (framework-provided). Respects Accept-Encoding; excludes very small
+    # responses via minimum_size. WebSockets are not HTTP responses; streaming/binary
+    # responses remain correct as handled by Starlette's GZipMiddleware.
+    if flags.compression_enabled:
+        app.add_middleware(GZipMiddleware, minimum_size=int(getattr(app_settings, "compression_minimum_size", 500) or 0))
 
     app.add_middleware(
         CORSMiddleware,
@@ -170,6 +253,15 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     @app.exception_handler(APIError)
     async def api_error_handler(request: Request, exc: APIError) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
+        record_exception(
+            "api_error",
+            exc,
+            request_id=request_id,
+            path=safe_route_template(request),
+            method=request.method,
+            status_code=exc.status_code,
+            error_code=getattr(exc, "error_code", None),
+        )
         response = JSONResponse(
             status_code=exc.status_code,
             content=exc.to_dict(),
@@ -181,6 +273,14 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
+        record_exception(
+            "unhandled_exception",
+            exc,
+            request_id=request_id,
+            path=safe_route_template(request),
+            method=request.method,
+            status_code=HTTP_500_INTERNAL_SERVER_ERROR,
+        )
         response = JSONResponse(
             status_code=HTTP_500_INTERNAL_SERVER_ERROR,
             content={
@@ -196,7 +296,6 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         return response
 
     app.include_router(versions.router, prefix="/api")
-    app.include_router(capital_flow.router, prefix="/api")
     app.include_router(ai_hub.router, prefix="/api")
     app.include_router(gateway.router)
     app.include_router(love_lab.router, prefix="/api")
@@ -215,26 +314,27 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         return {"status": "ok", "service": app_settings.app_name}
 
     @app.get("/api/ready")
-    def readiness_check():
-        """Readiness probe: required dependencies are available.
+    async def readiness_check():
+        """Readiness probe (D1): required dependencies/capabilities only.
 
-        Only checks dependencies required for service operation.
-        Optional/unconfigured dependencies (Redis, Google Drive, email provider)
-        are not reported as failures.
+        /api/health remains liveness-only. Readiness reflects actual capabilities.
+        Optional/unconfigured dependencies (Google Drive, email provider) do not fail readiness.
         """
         checks = {}
         overall_ready = True
 
-        # Required: database connectivity
+        # Required capability: database connectivity (also required for shared counter store).
         try:
             with db_engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
             checks["database"] = "ok"
+            checks["counter_store"] = "ok"
         except Exception:
             checks["database"] = "unavailable"
+            checks["counter_store"] = "unavailable"
             overall_ready = False
 
-        # Required in production: migration head matches expected revision
+        # Required in production: migration head matches expected revision.
         if is_production and overall_ready:
             try:
                 with db_engine.connect() as connection:
@@ -244,16 +344,14 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
                 expected_revision = app_settings.alembic_expected_head
                 if version != expected_revision:
                     checks["migrations"] = "behind"
+                    checks["counter_store"] = "schema_mismatch"
                     overall_ready = False
                 else:
                     checks["migrations"] = "ok"
             except Exception:
                 checks["migrations"] = "unavailable"
+                checks["counter_store"] = "unknown"
                 overall_ready = False
-
-        # Optional/unconfigured dependencies are NOT reported as failures:
-        # Redis (H2/H3 blocked — not configured), Google Drive (optional),
-        # email provider (optional — SMTP credentials may be absent).
 
         if overall_ready:
             return {"status": "ready", "service": app_settings.app_name, "checks": checks}
@@ -261,6 +359,12 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
             {"status": "not_ready", "service": app_settings.app_name, "checks": checks},
             status_code=503,
         )
+
+    if metrics_enabled:
+        @app.get("/metrics")
+        def metrics_endpoint():
+            """Prometheus-compatible metrics. No secrets, no PII, bounded labels only."""
+            return PlainTextResponse(get_registry().render_prometheus(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
     return app
 
@@ -274,8 +378,10 @@ async def _run_faction_survival_ticks(manager: FactionSurvivalRoomManager) -> No
         await asyncio.sleep(max(0, next_tick - loop.time()))
         try:
             manager.tick()
-        except Exception:
-            record_event("faction_survival_tick_failed", status="FAILED")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            record_exception("faction_survival_tick_failed", exc, status="FAILED")
             raise
         if loop.time() - next_tick >= interval:
             next_tick = loop.time()

@@ -1,57 +1,14 @@
 services:
-  database:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: capital_flow_radar
-      POSTGRES_USER: capital_flow
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U capital_flow -d capital_flow_radar"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   backend:
     build: .
+    ports:
+      - "8000:8000"
     environment:
-      APP_ENV: production
-      DATABASE_URL: postgresql+psycopg2://capital_flow:${POSTGRES_PASSWORD}@database:5432/capital_flow_radar
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
-      CAPITAL_FLOW_READ_SOURCE: database
-      AI_RESEARCH_PROVIDER: ${AI_RESEARCH_PROVIDER:-openai}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENAI_RESEARCH_MODEL: ${OPENAI_RESEARCH_MODEL:-gpt-5}
-      AI_HUB_AUTH_ISSUER: ${AI_HUB_AUTH_ISSUER:?set AI_HUB_AUTH_ISSUER in .env}
-      AI_HUB_AUTH_AUDIENCE: ${AI_HUB_AUTH_AUDIENCE:?set AI_HUB_AUTH_AUDIENCE in .env}
-      AI_HUB_AUTH_JWKS_URL: ${AI_HUB_AUTH_JWKS_URL:?set AI_HUB_AUTH_JWKS_URL in .env}
-      AI_HUB_AUTH_REQUIRED: "true"
-      CAPITAL_FLOW_RAW_STORAGE_ROOT: /var/lib/capital-flow-artifacts
-    volumes:
-      - raw-artifacts:/var/lib/capital-flow-artifacts
-    depends_on:
-      database:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ready')"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-
-  scheduler:
-    build: .
-    environment:
-      APP_ENV: production
-      DATABASE_URL: postgresql+psycopg2://capital_flow:${POSTGRES_PASSWORD}@database:5432/capital_flow_radar
-      CAPITAL_FLOW_RAW_STORAGE_ROOT: /var/lib/capital-flow-artifacts
-    command: ["python", "scripts/schedule_capital_flow.py", "--source", "world_bank", "--source", "bis", "--once"]
-    volumes:
-      - raw-artifacts:/var/lib/capital-flow-artifacts
-    depends_on:
-      backend:
-        condition: service_healthy
-
-volumes:
-  postgres-data:
-  raw-artifacts:
+      APP_ENV: ${APP_ENV:-local}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///./dev-tool-platform.db}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,testserver}
+      SCHEDULER_SECRET: ${SCHEDULER_SECRET:-}
+      # Phase 3.7: distributed rate limiting and failed-login counters use PostgreSQL (DATABASE_URL).
+      # Valkey service removed from this compose file; retain only if other runtime features require it.
+    restart: unless-stopped

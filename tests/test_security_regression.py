@@ -32,7 +32,6 @@ def client():
         app_env="test",
         database_url="sqlite://",
         cors_origins="http://testserver",
-        capital_flow_read_source="fixture",
     )
     app = create_app(app_settings=test_settings, db_engine=test_engine)
 

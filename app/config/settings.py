@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ROOT_DIR = Path(__file__).resolve().parents[3]
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,23 +31,7 @@ class Settings(BaseSettings):
     github_org: str = "conghiep1997"
     github_repo: str = "b2r"
     github_release_asset_pattern: str = "Backlog2Redmine-v{version}.zip"
-    capital_flow_raw_storage_root: str = "./var/capital-flow-artifacts"
-    capital_flow_http_timeout_seconds: float = 20.0
-    capital_flow_http_max_bytes: int = 20_000_000
-    capital_flow_user_agent: str = "CapitalFlowRadar/1.0 (+https://localhost)"
-    bis_api_base_url: str = "https://stats.bis.org/api/v2"
-    bis_dataflow_id: str = "WS_LBS_D_PUB"
-    bis_dataflow_agency: str = "BIS"
-    bis_dataflow_version: str = "1.0"
-    bis_series_key: Optional[str] = "Q.S.L.B.TO1.A.5J.A.5A.H.VN.N"
-    imf_api_base_url: str = "https://data.imf.org"
-    imf_access_status: str = "AUTH_REQUIRED"
-    treasury_tic_data_url: Optional[str] = None
-    cftc_cot_data_url: Optional[str] = None
-    vietnam_fia_data_url: Optional[str] = None
-    unctad_fdi_data_url: Optional[str] = None
-    # Runtime reads are database-backed by default. Tests may explicitly opt into fixtures.
-    capital_flow_read_source: str = "database"
+
     ai_research_provider: str = "openai"
     openai_api_key: Optional[str] = None
     openai_research_model: str = "gpt-5"
@@ -63,7 +47,7 @@ class Settings(BaseSettings):
     ai_hub_admin_workspace_name: str = "AI Hub Administration"
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
     database_reset_backup_dir: str = "./var/database-reset-backups"
-    alembic_expected_head: str = "202611100005"
+    alembic_expected_head: str = "202611120001"
     faction_survival_ticket_secret: Optional[str] = None
     scheduler_secret: Optional[str] = None
     admin_api_key: Optional[str] = None
@@ -79,6 +63,35 @@ class Settings(BaseSettings):
     db_pool_timeout: int = Field(default=30, ge=1)
     db_pool_recycle: int = Field(default=300, ge=60)
 
+    # Valkey settings retained for backward-compatible config parsing (Phase 3.7 migration).
+    # Distributed rate limiting and failed-login tracking now use PostgreSQL shared counters.
+    valkey_url: Optional[str] = None
+    valkey_connect_timeout: float = Field(default=2.0, ge=0.1, le=30.0)
+    valkey_socket_timeout: float = Field(default=2.0, ge=0.1, le=30.0)
+    valkey_max_connections: int = Field(default=50, ge=1, le=200)
+    valkey_health_check_interval: int = Field(default=30, ge=5, le=300)
+    # TLS settings retained for backward-compatible config parsing
+    valkey_ssl_enabled: bool = False
+    valkey_ssl_ca_certs: Optional[str] = None
+    valkey_ssl_certfile: Optional[str] = None
+    valkey_ssl_keyfile: Optional[str] = None
+    valkey_ssl_cert_reqs: str = "required"  # none, optional, required
+
+    # Trusted proxy configuration for correct client IP extraction (SEC-C5)
+    # Comma-separated CIDR ranges of trusted reverse proxies
+    # Example: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    trusted_proxy_cidrs: str = ""
+
+    # Batch 5: observability/operational controls (safe defaults)
+    feature_structured_logging: bool = True
+    feature_metrics_enabled: bool = False
+    feature_compression_enabled: bool = True
+    metrics_endpoint_enabled: bool = False
+    compression_minimum_size: int = Field(default=500, ge=0)
+    shutdown_timeout_seconds: float = Field(default=10.0, ge=0.1)
+    log_format: str = "auto"  # auto|json|text
+    log_level: str = "INFO"
+
     @field_validator("app_timezone")
     @classmethod
     def validate_app_timezone(cls, value: str) -> str:
@@ -87,6 +100,25 @@ class Settings(BaseSettings):
         except ZoneInfoNotFoundError as exc:
             raise ValueError("APP_TIMEZONE must be a valid IANA timezone") from exc
         return value
+
+    @field_validator("valkey_ssl_cert_reqs")
+    @classmethod
+    def validate_valkey_ssl_cert_reqs(cls, value: str) -> str:
+        allowed = {"none", "optional", "required"}
+        if value not in allowed:
+            raise ValueError("VALKEY_SSL_CERT_REQS must be one of: none, optional, required")
+        return value
+
+    @field_validator("valkey_url")
+    @classmethod
+    def validate_valkey_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                return None
+        return value
+
+    # Valkey no longer required for distributed counters (Phase 3.7 PostgreSQL migration).
 
     ai_hub_session_cookie_name: str = "ai_hub_session"
     ai_hub_session_cookie_secure: bool = False

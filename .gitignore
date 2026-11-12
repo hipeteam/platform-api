@@ -51,3 +51,8 @@ pytest-cache-files-*/
 var/
 var/versions-backup*.json
 *.db
+
+# Graphify
+graphify-out/
+.graphifyrc
+.graphifyignore

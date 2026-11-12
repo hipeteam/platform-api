@@ -30,7 +30,8 @@ def _ensure_admin_user(db):
     return admin
 
 
-def test_ai_hub_roles_endpoint(client):
+@pytest.mark.asyncio
+async def test_ai_hub_roles_endpoint(client):
     verifier = _configure_admin_session_verifier(client)
     db = next(client.app.dependency_overrides[get_db]())
     try:
@@ -48,7 +49,7 @@ def test_ai_hub_roles_endpoint(client):
             roles=("admin",),
             scopes=("ai_hub:admin",),
         )
-        token, _ = verifier.issue(identity, "test-client")
+        token, _ = await verifier.issue(identity, "test-client")
         response = client.get("/api/ai-hub/roles", headers={"Authorization": f"Bearer {token}"})
         assert response.status_code == 200
         roles = response.json()
@@ -59,7 +60,8 @@ def test_ai_hub_roles_endpoint(client):
         db.close()
 
 
-def test_ai_hub_users_crud_and_reset(client):
+@pytest.mark.asyncio
+async def test_ai_hub_users_crud_and_reset(client):
     verifier = _configure_admin_session_verifier(client)
     db = next(client.app.dependency_overrides[get_db]())
     try:
@@ -73,7 +75,7 @@ def test_ai_hub_users_crud_and_reset(client):
             roles=("admin",),
             scopes=("ai_hub:admin",),
         )
-        token, _ = verifier.issue(identity, "test-client")
+        token, _ = await verifier.issue(identity, "test-client")
         headers = {"Authorization": f"Bearer {token}"}
 
         # 1. List users
@@ -119,7 +121,8 @@ def test_ai_hub_users_crud_and_reset(client):
         db.close()
 
 
-def test_ai_hub_user_quotas_and_passive_sync(client):
+@pytest.mark.asyncio
+async def test_ai_hub_user_quotas_and_passive_sync(client):
     verifier = _configure_admin_session_verifier(client)
     db = next(client.app.dependency_overrides[get_db]())
     try:
@@ -131,7 +134,7 @@ def test_ai_hub_user_quotas_and_passive_sync(client):
             roles=("admin",),
             scopes=("ai_hub:admin",),
         )
-        token, _ = verifier.issue(identity, "test-client")
+        token, _ = await verifier.issue(identity, "test-client")
         headers = {"Authorization": f"Bearer {token}"}
 
         # Create user quota

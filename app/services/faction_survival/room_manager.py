@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .engine import FS_PROTOCOL_VERSION, TICK_MS, FactionSurvivalEngine
+from .engine import FS_PROTOCOL_VERSION, TICK_MS, FactionSurvivalEngine, MatchMode, MapVariantId
 from .lobby import MAX_PLAYERS
 
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
@@ -128,7 +128,7 @@ class FactionSurvivalRoomManager:
                 return
             self._broadcast_lobby(room)
         elif kind == "FS_START_MATCH":
-            self._start_match(room, client.player_id, connection, now)
+            self._start_match(room, client.player_id, connection, now, message)
         elif kind == "FS_LEAVE_MATCH":
             self._leave(room, client.player_id, connection, now)
 
@@ -255,7 +255,7 @@ class FactionSurvivalRoomManager:
         if room.engine.is_match_active:
             self._send(connection, room.engine.generate_snapshot(now_ms=now))
 
-    def _start_match(self, room: _Room, player_id: str, connection: object, now: int) -> None:
+    def _start_match(self, room: _Room, player_id: str, connection: object, now: int, message: dict) -> None:
         if player_id != room.host_player_id:
             self._error(connection, "HOST_ONLY", "Only the room host can start the match.")
             return
@@ -263,8 +263,15 @@ class FactionSurvivalRoomManager:
         if not allowed:
             self._error(connection, "LOBBY_NOT_READY", reason or "All players must be ready before starting.")
             return
+        # Parse match mode and map variant from message
+        match_mode = message.get("matchMode")
+        map_variant = message.get("mapVariant")
         try:
-            room.engine.start_match(now_ms=now)
+            if match_mode:
+                match_mode = MatchMode(match_mode)
+            if map_variant:
+                map_variant = MapVariantId(map_variant)
+            room.engine.start_match(now_ms=now, match_mode=match_mode, map_variant=map_variant)
         except (ValueError, KeyError) as exc:
             self._error(connection, "MATCH_START_FAILED", str(exc))
             return
@@ -401,5 +408,10 @@ class FactionSurvivalRoomManager:
                 )
             )
         if kind in {"FS_START_MATCH", "FS_LEAVE_MATCH"}:
+            if kind == "FS_START_MATCH":
+                return (
+                    (message.get("matchMode") is None or message.get("matchMode") in ("CTF", "CONTROL"))
+                    and (message.get("mapVariant") is None or message.get("mapVariant") in ("PLAINS_VALLEY", "ROCKY_HIGHLANDS", "FOREST_EDGE", "GRAVEYARD_FOG"))
+                )
             return True
         return False

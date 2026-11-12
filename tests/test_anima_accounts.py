@@ -177,3 +177,87 @@ def test_player_session_refresh(client: TestClient) -> None:
     )
     assert refreshed_auth.status_code == 200
     assert refreshed_auth.json()["player"]["username"] == "player_ref"
+
+
+def test_save_guard_accepts_day_7_check_in_and_afk_food(client: TestClient) -> None:
+    registered = client.post(
+        "/api/anima/accounts/register",
+        json={
+            "username": "guard_user",
+            "email": "guard@example.com",
+            "display_name": "GuardUser",
+            "password": "secret123",
+        },
+    )
+    assert registered.status_code == 201
+    token = registered.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    base_save = {
+        "season": "newbie-2026-11-07-r2",
+        "beasts": [{"instanceId": "b1", "speciesId": "gale_falcon", "level": 1, "stars": 1}],
+        "resources": {"gems": 50, "gold": 1000, "shards": 10, "foodBait": 8, "stamina": 10},
+    }
+    res0 = client.put("/api/anima/accounts/save", headers=headers, json={"base_revision": 0, "snapshot": base_save})
+    assert res0.status_code == 200
+
+    # Legitimate Day 7 Check-in (+150 Gems, +2000 Gold, +5 FoodBait, +25 Shards)
+    day7_save = {
+        **base_save,
+        "resources": {
+            "gems": 50 + 150,
+            "gold": 1000 + 2000,
+            "shards": 10 + 25,
+            "foodBait": 8 + 5,
+            "stamina": 10,
+        },
+    }
+    res1 = client.put("/api/anima/accounts/save", headers=headers, json={"base_revision": 1, "snapshot": day7_save})
+    assert res1.status_code == 200
+    assert res1.json()["revision"] == 2
+
+    # Legitimate 8h AFK harvest (+48 FoodBait, +4320 Gold)
+    afk_save = {
+        **day7_save,
+        "resources": {
+            "gems": 200,
+            "gold": 3000 + 4320,
+            "shards": 35,
+            "foodBait": 13 + 48,
+            "stamina": 10,
+        },
+    }
+    res2 = client.put("/api/anima/accounts/save", headers=headers, json={"base_revision": 2, "snapshot": afk_save})
+    assert res2.status_code == 200
+    assert res2.json()["revision"] == 3
+
+    # Suspicious / abnormal gem mutation (+500 Gems exceeds GEM_GAIN=180) -> must be rejected with 422
+    cheated_gems = {
+        **afk_save,
+        "resources": {
+            **afk_save["resources"],
+            "gems": 200 + 500,
+        },
+    }
+    res3 = client.put("/api/anima/accounts/save", headers=headers, json={"base_revision": 3, "snapshot": cheated_gems})
+    assert res3.status_code == 422
+    assert "gems tăng quá một lần chơi" in res3.json()["detail"]
+
+    # Suspicious / abnormal food mutation (+100 Food exceeds FOOD_GAIN=80) -> must be rejected with 422
+    cheated_food = {
+        **afk_save,
+        "resources": {
+            **afk_save["resources"],
+            "foodBait": afk_save["resources"]["foodBait"] + 100,
+        },
+    }
+    res4 = client.put("/api/anima/accounts/save", headers=headers, json={"base_revision": 3, "snapshot": cheated_food})
+    assert res4.status_code == 422
+    assert "foodBait tăng quá một lần chơi" in res4.json()["detail"]
+
+    # Verify cloud state was NOT corrupted and remains at revision 3
+    final_get = client.get("/api/anima/accounts/save", headers=headers)
+    assert final_get.status_code == 200
+    assert final_get.json()["revision"] == 3
+    assert final_get.json()["snapshot"]["resources"]["gems"] == 200
+    assert final_get.json()["snapshot"]["resources"]["foodBait"] == 13 + 48

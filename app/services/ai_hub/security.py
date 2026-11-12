@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import hashlib
+import logging
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -8,7 +9,20 @@ from typing import Protocol
 
 from fastapi import Depends, HTTPException, Request, Response, status
 
+from app.utils.network import extract_client_ip_from_request
+from app.services.shared_counter_store import (
+    CounterStoreUnavailableError,
+    FAILED_LOGIN_SCOPE,
+    failed_login_check_and_increment,
+    failed_login_reset,
+    with_counter_session,
+)
+
+logger = logging.getLogger(__name__)
+
 LEGACY_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
+FAILED_LOGIN_WINDOW_SECONDS = 300
+FAILED_LOGIN_MAX_ATTEMPTS = 10
 
 
 @dataclass(frozen=True)
@@ -42,45 +56,144 @@ def _hash_token(token: str) -> str:
 class AdminSessionVerifier:
     """Bearer sessions persisted to DB so they survive backend restarts.
 
-    An in-memory cache layer avoids a DB round-trip on every request.
-    Cache entries are evicted when they expire so memory stays bounded.
+    Failed-login tracking uses PostgreSQL shared counters (D2/D3/D4).
     """
 
     def __init__(self, ttl_seconds: int = 3600, session_factory: Callable | None = None) -> None:
         self.ttl_seconds = ttl_seconds
         self._session_factory = session_factory
-        # in-memory: token_hash -> (expires_monotonic, identity)
-        self._failed_attempts: dict[str, tuple[float, int]] = {}
 
-    def check_login_allowed(self, client_key: str) -> None:
-        now = time.monotonic()
-        window_start, failures = self._failed_attempts.get(client_key, (now, 0))
-        if now - window_start >= 300:
-            self._failed_attempts.pop(client_key, None)
-            return
-        if failures >= 10:
-            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts")
+    def _counter_session_factory(self):
+        try:
+            from app.database.session import SessionLocal
+        except Exception:
+            SessionLocal = None
+        return self._session_factory or SessionLocal
 
-    def record_failed_login(self, client_key: str) -> None:
-        now = time.monotonic()
-        window_start, failures = self._failed_attempts.get(client_key, (now, 0))
-        if now - window_start >= 300:
-            window_start, failures = now, 0
-        self._failed_attempts[client_key] = (window_start, failures + 1)
-        if len(self._failed_attempts) > 10_000:
-            self._failed_attempts = {
-                key: entry for key, entry in self._failed_attempts.items()
-                if now - entry[0] < 300
-            }
+    async def check_login_allowed(self, client_key: str) -> None:
+        """Check and increment failed-login counter (D4: increment on every call)."""
+        factory = self._counter_session_factory()
+        if factory is None:
+            logger.warning(
+                "Failed-login counter fail-closed: no session factory",
+                extra={"event": "failed_login_store_unavailable", "client_key": client_key},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service temporarily unavailable",
+            )
+        try:
+            _failures, allowed = with_counter_session(
+                factory,
+                lambda db: failed_login_check_and_increment(
+                    db,
+                    scope=FAILED_LOGIN_SCOPE,
+                    counter_key=client_key,
+                    window_seconds=FAILED_LOGIN_WINDOW_SECONDS,
+                    max_failures=FAILED_LOGIN_MAX_ATTEMPTS,
+                ),
+            )
+        except CounterStoreUnavailableError as exc:
+            logger.warning(
+                "Failed-login counter fail-closed: store unavailable",
+                extra={"event": "failed_login_store_unavailable", "client_key": client_key},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service temporarily unavailable",
+            ) from exc
 
-    def issue(
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many login attempts",
+            )
+
+    async def record_failed_login(self, client_key: str) -> None:
+        """Record failed login (D4: increments counter; preserves caller contract).
+
+        Increments authoritative counter on every failed attempt. Store unavailable is
+        fail-closed (503). Threshold deny is owned by check_login_allowed; this method
+        records the failure even if the increment reaches/ crosses the threshold.
+        """
+        factory = self._counter_session_factory()
+        if factory is None:
+            logger.warning(
+                "Failed-login record fail-closed: no session factory",
+                extra={"event": "failed_login_store_unavailable", "client_key": client_key},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service temporarily unavailable",
+            )
+        try:
+            with_counter_session(
+                factory,
+                lambda db: failed_login_check_and_increment(
+                    db,
+                    scope=FAILED_LOGIN_SCOPE,
+                    counter_key=client_key,
+                    window_seconds=FAILED_LOGIN_WINDOW_SECONDS,
+                    max_failures=FAILED_LOGIN_MAX_ATTEMPTS,
+                ),
+            )
+        except CounterStoreUnavailableError as exc:
+            logger.warning(
+                "Failed-login record fail-closed: store unavailable",
+                extra={"event": "failed_login_store_unavailable", "client_key": client_key},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service temporarily unavailable",
+            ) from exc
+
+    async def reset_failed_login(self, client_key: str) -> None:
+        """Reset failed login tracking for a client (called on successful login).
+
+        Fail-closed on authoritative store unavailability: do not issue a session
+        while lockout/counter state cannot be reliably cleared (D2/D4).
+        """
+        factory = self._counter_session_factory()
+        if factory is None:
+            logger.warning(
+                "Failed-login reset fail-closed: no session factory",
+                extra={"event": "failed_login_store_unavailable", "client_key": client_key},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service temporarily unavailable",
+            )
+        try:
+            with_counter_session(
+                factory,
+                lambda db: failed_login_reset(
+                    db,
+                    scope=FAILED_LOGIN_SCOPE,
+                    counter_key=client_key,
+                ),
+            )
+        except CounterStoreUnavailableError as exc:
+            logger.warning(
+                "Failed-login reset fail-closed: store unavailable",
+                extra={"event": "failed_login_store_unavailable", "client_key": client_key},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service temporarily unavailable",
+            ) from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service temporarily unavailable",
+            ) from exc
+
+    async def issue(
         self,
         identity: AuthenticatedIdentity,
         client_key: str,
         session_factory: Callable | None = None,
     ) -> tuple[str, int]:
-        self.check_login_allowed(client_key)
-        self._failed_attempts.pop(client_key, None)
+        await self.check_login_allowed(client_key)
+        await self.reset_failed_login(client_key)
 
         token = secrets.token_urlsafe(32)
         token_hash = _hash_token(token)
@@ -184,20 +297,20 @@ class AdminSessionVerifier:
 
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
-    def refresh(self, old_token: str, request: Request) -> tuple[str, int]:
+    async def refresh(self, old_token: str, request: Request) -> tuple[str, int]:
         """Issue a new token for the same identity and revoke the old one.
 
         Returns (new_token, expires_in). Raises HTTP 401 if old token is invalid.
         """
         identity = self.verify(old_token, request)
         # Determine client key for rate-limit bookkeeping (refresh resets failure count)
-        client_key = request.client.host if request.client else "unknown"
+        client_key = extract_client_ip_from_request(request)
         session_factory = getattr(request.app.state, "auth_session_factory", None)
-        new_token, expires_in = self.issue(identity, client_key, session_factory)
-        self.revoke(old_token, request, session_factory)
+        new_token, expires_in = await self.issue(identity, client_key, session_factory)
+        await self.revoke(old_token, request, session_factory)
         return new_token, expires_in
 
-    def revoke(
+    async def revoke(
         self,
         token: str,
         request: Request | None = None,

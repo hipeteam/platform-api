@@ -68,14 +68,14 @@ router = APIRouter(prefix="/ai-hub", tags=["ai-hub"])
 
 
 @router.post("/auth/login", response_model=AdminLoginResponse)
-def admin_login(payload: AdminLoginRequest, response: Response, request: Request, db: Session = Depends(get_db)) -> AdminLoginResponse:
+async def admin_login(payload: AdminLoginRequest, response: Response, request: Request, db: Session = Depends(get_db)) -> AdminLoginResponse:
     verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
     client_key = request.client.host if request.client else "unknown"
     if isinstance(verifier, AdminSessionVerifier):
-        verifier.check_login_allowed(client_key)
+        await verifier.check_login_allowed(client_key)
         user = authenticate_admin_user(db, payload.username, payload.password)
         if user is None:
-            verifier.record_failed_login(client_key)
+            await verifier.record_failed_login(client_key)
             raise HTTPException(status_code=401, detail="Invalid admin credentials")
         user.last_login_at = datetime.now(timezone.utc)
         identity = AuthenticatedIdentity(
@@ -85,7 +85,7 @@ def admin_login(payload: AdminLoginRequest, response: Response, request: Request
             roles=(user.role,),
             scopes=("ai_hub:admin",) if user.role == "admin" else (),
         )
-        token, expires_in = verifier.issue(
+        token, expires_in = await verifier.issue(
             identity,
             client_key,
             getattr(request.app.state, "auth_session_factory", None),
@@ -102,14 +102,14 @@ def admin_login(payload: AdminLoginRequest, response: Response, request: Request
             slug=app_settings.ai_hub_admin_workspace_slug,
         )
     except Exception:
-        verifier.revoke(token, request)
+        await verifier.revoke(token, request)
         raise
     set_session_cookie(response, request, token, expires_in)
     return AdminLoginResponse(access_token=token, expires_in=expires_in, workspace_id=membership.workspace_id)
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(response: Response, request: Request) -> None:
+async def logout(response: Response, request: Request) -> None:
     try:
         token = get_session_token(request)
     except HTTPException as error:
@@ -118,12 +118,12 @@ def logout(response: Response, request: Request) -> None:
         token = None
     verifier = get_identity_verifier(request)
     if token and isinstance(verifier, AdminSessionVerifier):
-        verifier.revoke(token, request)
+        await verifier.revoke(token, request)
     delete_session_cookies(response, request)
 
 
 @router.post("/auth/refresh", response_model=AdminRefreshResponse)
-def refresh_session(response: Response, request: Request) -> AdminRefreshResponse:
+async def refresh_session(response: Response, request: Request) -> AdminRefreshResponse:
     """Issue a new session token for the currently authenticated admin, revoking the old one.
 
     Accepts the token from the session cookie or Authorization header (same as /auth/me).
@@ -135,7 +135,7 @@ def refresh_session(response: Response, request: Request) -> AdminRefreshRespons
 
     old_token = get_session_token(request)
 
-    new_token, expires_in = verifier.refresh(old_token, request)
+    new_token, expires_in = await verifier.refresh(old_token, request)
     set_session_cookie(response, request, new_token, expires_in)
     return AdminRefreshResponse(access_token=new_token, expires_in=expires_in)
 

@@ -2,7 +2,7 @@
 
 **Repository:** `C:\Projects\dev-tool-platform\dev-backend`
 **Audit date:** 2026-11-12
-**Status:** Batch 1-4 implemented. Batch 5 pending.
+**Status:** Batch 1-4 implemented. Batch 5 implemented in targeted scope; full-suite verification incomplete in-session (see Batch 5 section).
 **Legend:** Priority = Critical / High / Medium / Low. Effort = S (small, <1 day) / M (medium, 1-3 days) / L (large, 3+ days). Status = Not Started / In Progress / Completed / Blocked.
 
 ---
@@ -106,13 +106,21 @@ Full regression suite: 194 passed, 3 deselected (live tests). Ruff: 381 pre-exis
 
 Full regression suite: 229 passed, 3 deselected (194 original + 23 security + 12 email). Ruff: clean on all new/changed files (pre-existing I001 only on `app/main.py`). Mypy: clean on `app/services/email_provider.py`, `app/services/smtp_email.py`, `app/services/otp_email.py`. `app/security.py` and `app/main.py` have only pre-existing SQLAlchemy Column type errors.
 
-### Batch 5: Polish (Week 6+)
-| Item | Action |
-|---|---|
-| L1 | Response compression |
-| L2 | Prometheus metrics |
-| L3 | Structured request/response logging |
-| L4-L7 | Remaining low-priority items |
+### Batch 5: Polish (Week 6+) â€” COMPLETED (targeted scope) / PARTIAL verification
+
+Executed in order L3, L4, L2, L1, L5, L6, L7.
+
+| Item | Status | Action Taken | Evidence | Tests |
+|---|---|---|---|---|
+| L3 | IMPLEMENTED | Structured request/operational logging with JSON/readable formatters, request fields (`request_id`, route template `path`, `method`, `status_code`, `duration_ms`), exception stack traces, and centralized redaction (sensitive keys/headers/nested values incl. auth/cookies/tokens/secrets/passwords/OTP/DB URLs). Reused existing request ID; no request/response bodies logged by default; legacy `record_event` contract preserved. | `app/observability.py`, `app/main.py`, `app/security.py` | `tests/test_observability.py`, `tests/test_batch5_observability_reliability.py`, `tests/test_security_regression.py` |
+| L4 | IMPLEMENTED | Centralized graceful shutdown: bounded timeout for owned tick task cancellation/wait, room manager shutdown, single `dispose_engine()` call, per-step/failure logging, no masked original exceptions, repeated-shutdown safety. | `app/main.py`, `app/config/settings.py`, `app/database/session.py` | `tests/test_batch5_observability_reliability.py` |
+| L2 | IMPLEMENTED (app-side, optional) | Dependency-free Prometheus-compatible `/metrics` exporter (bounded labels: method/route template/status_code only; no request/user/email/token/raw dynamic path/query/body labels). Exposed only when `FEATURE_METRICS_ENABLED` and `METRICS_ENDPOINT_ENABLED` are true (default disabled). No Prometheus/Grafana infra added. | `app/metrics.py`, `app/main.py`, `app/feature_flags.py`, `app/config/settings.py` | `tests/test_batch5_observability_reliability.py` |
+| L1 | IMPLEMENTED | Framework `GZipMiddleware` enabled via `FEATURE_COMPRESSION_ENABLED` (default true) with `COMPRESSION_MINIMUM_SIZE`; respects `Accept-Encoding`/`Vary`. No custom compression; WebSockets/streaming/error responses preserved. | `app/main.py`, `app/config/settings.py`, `.env.example` | `tests/test_batch5_observability_reliability.py` |
+| L5 | IMPLEMENTED | Typed env-driven feature flags: `FEATURE_STRUCTURED_LOGGING`, `FEATURE_METRICS_ENABLED`, `METRICS_ENDPOINT_ENABLED`, `FEATURE_COMPRESSION_ENABLED`, `COMPRESSION_MINIMUM_SIZE`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_FORMAT`, `LOG_LEVEL` with safe defaults and validation. `.env.example` updated (placeholders only). | `app/config/settings.py`, `app/feature_flags.py`, `app/main.py`, `.env.example` | `tests/test_batch5_observability_reliability.py` |
+| L6 | IMPLEMENTED (reusable mechanism) | Reusable per-route deprecation header utility (`Deprecation`, optional `Sunset` only when configured, successor `Link`, note). No live routes marked deprecated; no contract/path changes. | `app/deprecation.py` | `tests/test_batch5_observability_reliability.py` |
+| L7 | IMPLEMENTED | Automated OpenAPI validation tests: generation/JSON serializable, required metadata/paths, unique operation IDs, resolvable component refs, representative schemas, no duplicate paths. No contract changes. | `tests/test_batch5_observability_reliability.py` | `tests/test_batch5_observability_reliability.py` |
+
+**Batch 5 verification (actual):** targeted pytest suites passed (26 new Batch 5 tests + selected existing suites). Full `python -m pytest -q -p no:cacheprovider tests` run in-session was **not completed to final summary** before timeout/stop (a failure marker was observed mid-run; cause not captured) â€” full regression status unconfirmed. `ruff`/`mypy` modules not installed in active environment (not run). No new dependencies added. No Prometheus server/Grafana/Docker/production infra changes.
 
 ---
 

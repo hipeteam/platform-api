@@ -1,4 +1,4 @@
-"""Export the pre-Capital-Flow version tables before migration stamping."""
+"""Export legacy version tables before migration stamping."""
 import argparse
 import hashlib
 import json
