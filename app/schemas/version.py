@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 
 class ChangelogItem(BaseModel):
@@ -93,6 +93,14 @@ class VersionResponse(VersionBase):
     updated_at: Optional[datetime] = None
     changelog: list[ChangelogItem] = Field(default_factory=list)
     changelog_grouped: Dict[str, ChangelogGroup] = Field(default_factory=dict)
+
+    @field_serializer("release_date", "created_at", "updated_at", mode="plain")
+    def _serialize_datetime(self, value: Optional[datetime]) -> Optional[str]:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
 
     @model_validator(mode="before")
     @classmethod

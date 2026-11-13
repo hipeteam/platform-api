@@ -5,13 +5,13 @@ def test_auth_and_accounts_routes_alias(client):
         "display_name": "Auth User",
         "password": "ValidPassword123",
     }
-    # Test /api/auth/register
-    reg_res = client.post("/api/auth/register", json=register_body)
+    # Register via anima/accounts (the registration entry point)
+    reg_res = client.post("/api/anima/accounts/register", json=register_body)
     assert reg_res.status_code == 201
     token = reg_res.json()["token"]
 
-    # Test /api/auth/login
-    login_res = client.post("/api/auth/login", json={"username": "authuser", "password": "ValidPassword123"})
+    # Test /api/auth/login (unified login using identifier)
+    login_res = client.post("/api/auth/login", json={"identifier": "authuser", "password": "ValidPassword123"})
     assert login_res.status_code == 200
     assert login_res.json()["player"]["username"] == "authuser"
 
@@ -21,11 +21,11 @@ def test_auth_and_accounts_routes_alias(client):
     assert me_res.json()["username"] == "authuser"
 
     # Test /api/accounts/login
-    acc_login_res = client.post("/api/accounts/login", json={"username": "authuser", "password": "ValidPassword123"})
+    acc_login_res = client.post("/api/accounts/login", json={"identifier": "authuser", "password": "ValidPassword123"})
     assert acc_login_res.status_code == 200
     assert acc_login_res.json()["player"]["username"] == "authuser"
 
     # Test /api/anima/accounts/login (legacy compatibility)
-    legacy_res = client.post("/api/anima/accounts/login", json={"username": "authuser", "password": "ValidPassword123"})
+    legacy_res = client.post("/api/anima/accounts/login", json={"identifier": "authuser", "password": "ValidPassword123"})
     assert legacy_res.status_code == 200
     assert legacy_res.json()["player"]["username"] == "authuser"

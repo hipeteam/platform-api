@@ -1,0 +1,114 @@
+{
+  "operation": "POST /api/slither/record",
+  "method": "POST",
+  "path_template": "/api/slither/record",
+  "fingerprint": "a85a5d20",
+  "case_id": "tWw28n",
+  "code_sample": "curl -X POST -H 'Content-Type: application/json' -d '{\"player_id\": \"0\", \"match_receipt\": \"0000000000000000\", \"player_name\": \"0\", \"score\": 0, \"kills\": 0, \"max_length\": 16, \"skin_id\": \"gold\", \"match_duration_seconds\": 0, \"was_top1\": 0}' http://127.0.0.1:8000/api/slither/record",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/slither/record",
+      "url_template": "http://127.0.0.1:8000/api/slither/record",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "tWw28n",
+        "Content-Type": "application/json",
+        "Content-Length": "180"
+      },
+      "response": {
+        "status_code": 409,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:00 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "914522f8-45c1-4507-9b15-41ec9f66dd7f",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Match has no valid server receipt or was already submitted\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 409\nDocumented: 201, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.00010910000037256395,
+          "mode": "negative"
+        },
+        "components": {
+          "BODY": "negative"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "was_top1: Incorrect type",
+            "location": "/properties/was_top1/type",
+            "parameter": "application/json",
+            "parameter_location": "BODY",
+            "scenario": "incorrect_type"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [
+          [
+            "body",
+            "player_id"
+          ],
+          [
+            "body",
+            "player_name"
+          ],
+          [
+            "body",
+            "skin_id"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/slither/record",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "player_id": "0",
+          "match_receipt": "0000000000000000",
+          "player_name": "0",
+          "score": 0,
+          "kills": 0,
+          "max_length": 16,
+          "skin_id": "gold",
+          "match_duration_seconds": 0,
+          "was_top1": 0
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/slither/record"
+    }
+  ],
+  "aliases": [
+    "wZag0q",
+    "eCVJBI"
+  ]
+}

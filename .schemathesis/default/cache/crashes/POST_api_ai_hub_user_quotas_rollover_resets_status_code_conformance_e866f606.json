@@ -1,0 +1,87 @@
+{
+  "operation": "POST /api/ai-hub/user-quotas/rollover-resets",
+  "method": "POST",
+  "path_template": "/api/ai-hub/user-quotas/rollover-resets",
+  "fingerprint": "e866f606",
+  "case_id": "2H3W6O",
+  "code_sample": "curl -X POST http://127.0.0.1:8000/api/ai-hub/user-quotas/rollover-resets",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/ai-hub/user-quotas/rollover-resets",
+      "url_template": "http://127.0.0.1:8000/api/ai-hub/user-quotas/rollover-resets",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "2H3W6O",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:01 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "62eafa66-58fa-4512-a925-4dd05a948368",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 200"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.00010159999965253519,
+          "mode": "positive"
+        },
+        "components": {},
+        "phase": {
+          "name": "fuzzing",
+          "data": {
+            "type": "FuzzingPhaseData",
+            "description": "Positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "mutations": []
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/ai-hub/user-quotas/rollover-resets",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/ai-hub/user-quotas/rollover-resets"
+    }
+  ],
+  "aliases": [
+    "gq85w1",
+    "mAnqfd"
+  ]
+}

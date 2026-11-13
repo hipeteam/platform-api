@@ -1,0 +1,110 @@
+{
+  "operation": "POST /api/pet-world/switch-active/{pet_id}",
+  "method": "POST",
+  "path_template": "/api/pet-world/switch-active/{pet_id}",
+  "fingerprint": "a3b6e7aa",
+  "case_id": "bzhkVc",
+  "code_sample": "curl -X POST 'http://127.0.0.1:8000/api/pet-world/switch-active/0?user_id=default_caretaker'",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/pet-world/switch-active/0?user_id=default_caretaker",
+      "url_template": "http://127.0.0.1:8000/api/pet-world/switch-active/{pet_id}",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "bzhkVc",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 404,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:01 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "9414105c-8a39-47c7-a6c7-9077357c1bf7",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Pet not found in your collection\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 404\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0012299999998504063,
+          "mode": "positive"
+        },
+        "components": {
+          "PATH": "positive",
+          "QUERY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Default positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "default_positive_test"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [
+          [
+            "path",
+            "pet_id"
+          ],
+          [
+            "query",
+            "user_id"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "PATH": {
+            "pet_id": "0"
+          },
+          "QUERY": {
+            "user_id": "default_caretaker"
+          }
+        }
+      },
+      "path": "/api/pet-world/switch-active/{pet_id}",
+      "path_parameters": {
+        "pet_id": "0"
+      },
+      "query": {
+        "user_id": "default_caretaker"
+      },
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/pet-world/switch-active/{pet_id}"
+    }
+  ],
+  "aliases": [
+    "KFsMqO",
+    "crUeiI"
+  ]
+}

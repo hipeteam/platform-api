@@ -4,6 +4,8 @@ import enum
 from datetime import datetime
 from uuid import uuid4
 
+from app.utils.datetime import utc_now_naive
+
 from sqlalchemy import (
     Boolean,
     Column,
@@ -59,8 +61,8 @@ class LoveExperience(Base):
     view_count = Column(Integer, nullable=False, default=0)
     accepted_at = Column(DateTime, nullable=True)
     
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utc_now_naive)
+    updated_at = Column(DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
 
     assets = relationship("LoveExperienceAsset", back_populates="experience", cascade="all, delete-orphan")
 
@@ -73,7 +75,7 @@ class LoveExperienceAsset(Base):
     file_path = Column(String(500), nullable=False)
     media_type = Column(String(50), nullable=False, default="image")
     file_size_bytes = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utc_now_naive)
 
     experience = relationship("LoveExperience", back_populates="assets")
 
@@ -147,8 +149,8 @@ class UserPet(Base):
     version = Column(Integer, nullable=False, default=1)
     
     # Simulation anchor
-    last_evaluated_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
-    adopted_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    last_evaluated_at = Column(DateTime, nullable=False, default=utc_now_naive, index=True)
+    adopted_at = Column(DateTime, nullable=False, default=utc_now_naive)
 
     species = relationship("PetSpeciesCatalog")
     action_logs = relationship("UserPetActionLog", back_populates="pet", cascade="all, delete-orphan")
@@ -162,7 +164,7 @@ class UserPetInventory(Base):
     item_id = Column(String(50), nullable=False)
     category = Column(String(50), nullable=False, default="food")
     quantity = Column(Integer, nullable=False, default=0)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
 
 
 class UserPetActionLog(Base):
@@ -173,6 +175,6 @@ class UserPetActionLog(Base):
     action_type = Column(Enum(PetActionType), nullable=False)
     stat_deltas = Column(JSON, nullable=False, default=dict)
     item_consumed_id = Column(String(50), nullable=True)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now_naive, index=True)
 
     pet = relationship("UserPet", back_populates="action_logs")

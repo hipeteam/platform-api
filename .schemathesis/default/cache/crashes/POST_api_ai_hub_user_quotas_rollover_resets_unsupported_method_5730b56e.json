@@ -1,0 +1,87 @@
+{
+  "operation": "POST /api/ai-hub/user-quotas/rollover-resets",
+  "method": "PUT",
+  "path_template": "/api/ai-hub/user-quotas/rollover-resets",
+  "fingerprint": "5730b56e",
+  "case_id": "dUrL8p",
+  "code_sample": "curl -X PUT http://127.0.0.1:8000/api/ai-hub/user-quotas/rollover-resets",
+  "sequence": [
+    {
+      "method": "PUT",
+      "url": "http://127.0.0.1:8000/api/ai-hub/user-quotas/rollover-resets",
+      "url_template": "http://127.0.0.1:8000/api/ai-hub/user-quotas/rollover-resets",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "dUrL8p",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:10:55 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "2e7e54e4-16df-4e45-bf4b-bf051f157f66",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "unsupported_method",
+          "status": "failure",
+          "message": "Wrong response to undeclared method\n\nUnsupported method PUT returned 401, expected 405 Method Not Allowed\n\nReturn 405 for methods not listed in the OpenAPI spec"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 1.0999992809956893e-06,
+          "mode": "negative"
+        },
+        "components": {},
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Unspecified HTTP method: PUT",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "unspecified_http_method"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/ai-hub/user-quotas/rollover-resets",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/ai-hub/user-quotas/rollover-resets"
+    }
+  ],
+  "aliases": [
+    "f58isx",
+    "U7j8P8"
+  ]
+}

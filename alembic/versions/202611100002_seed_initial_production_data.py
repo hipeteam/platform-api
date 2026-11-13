@@ -135,24 +135,58 @@ def upgrade() -> None:
 
         # ------------------------------------------------------------------ #
         # 3. Initial Admin Account                                            #
-        # NOTE: Change this password immediately after first login.           #
+        # NOTE: The admin password is NOT hardcoded. It is read from the       #
+        # ADMIN_SEED_PASSWORD environment variable. If not set, a strong      #
+        # random password is generated and printed to stdout during migration #
+        # so the operator can retrieve it securely.                            #
         # ------------------------------------------------------------------ #
-        initial_admin_password = "123456@Qwerty"
+        import os
+        import secrets
+        import string
+
+        initial_admin_password = os.environ.get("ADMIN_SEED_PASSWORD")
+        if initial_admin_password:
+            print("[migration 202611100002] Admin password provided via ADMIN_SEED_PASSWORD env var.")
+        else:
+            alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
+            initial_admin_password = "".join(secrets.choice(alphabet) for _ in range(32))
+            print(
+                f"[migration 202611100002] CRITICAL: ADMIN_SEED_PASSWORD not set. "
+                f"Generated random admin password: {initial_admin_password} "
+                "(store this securely; you will be forced to change it on first login.)"
+            )
+
         admin_pass_hash = hash_sys_password(initial_admin_password)
 
         existing_admin = bind.execute(
             sa.text("SELECT id FROM users WHERE username = 'admin'")
         ).first()
         if not existing_admin:
+            # Check if password_must_change column exists (added by 202611130002).
+            # If not, omit it from the INSERT to remain compatible with older schemas.
+            inspector_cols = {
+                row["name"]
+                for row in bind.dialect.get_columns(bind, "users")
+            }
+            has_pmchange = "password_must_change" in inspector_cols
+
+            columns = [
+                "id", "username", "email", "display_name", "password_hash", "role",
+                "permissions_json", "is_active", "starter_claimed",
+            ]
+            values = [
+                "'usr_admin_root_1'", "'admin'", "'admin@devnexus.local'",
+                "'Administrator'", ":password_hash", "'admin'",
+                ":permissions_json", "true", "false",
+            ]
+            if has_pmchange:
+                columns.append("password_must_change")
+                values.append("true")
+
             bind.execute(
                 sa.text(
-                    "INSERT INTO users "
-                    "(id, username, email, display_name, password_hash, role, "
-                    " permissions_json, is_active, starter_claimed) "
-                    "VALUES "
-                    "('usr_admin_root_1', 'admin', 'admin@devnexus.local', "
-                    " 'Administrator', :password_hash, 'admin', "
-                    " :permissions_json, true, false)"
+                    f"INSERT INTO users ({', '.join(columns)}) "
+                    f"VALUES ({', '.join(values)})"
                 ),
                 {"password_hash": admin_pass_hash, "permissions_json": json.dumps(["*"])},
             )

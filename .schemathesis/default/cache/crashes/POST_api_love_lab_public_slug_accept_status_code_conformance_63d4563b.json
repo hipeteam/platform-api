@@ -1,0 +1,100 @@
+{
+  "operation": "POST /api/love-lab/public/{slug}/accept",
+  "method": "POST",
+  "path_template": "/api/love-lab/public/{slug}/accept",
+  "fingerprint": "63d4563b",
+  "case_id": "2r7gGf",
+  "code_sample": "curl -X POST http://127.0.0.1:8000/api/love-lab/public/0/accept",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/love-lab/public/0/accept",
+      "url_template": "http://127.0.0.1:8000/api/love-lab/public/{slug}/accept",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "2r7gGf",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 404,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:00 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "ebbbf8c0-6478-45ae-8cc2-03ef12b096ed",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Experience not found\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 404\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 8.759999946050812e-05,
+          "mode": "positive"
+        },
+        "components": {
+          "PATH": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Default positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "default_positive_test"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [
+          [
+            "path",
+            "slug"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "PATH": {
+            "slug": "0"
+          }
+        }
+      },
+      "path": "/api/love-lab/public/{slug}/accept",
+      "path_parameters": {
+        "slug": "0"
+      },
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/love-lab/public/{slug}/accept"
+    }
+  ],
+  "aliases": [
+    "jv4Eof",
+    "Dyx3yS"
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "operation": "POST /api/battle-pets/adopt-starter",
+  "method": "POST",
+  "path_template": "/api/battle-pets/adopt-starter",
+  "fingerprint": "c4e1be1e",
+  "case_id": "dBopNB",
+  "code_sample": "curl -X POST -H 'Content-Type: application/json' -d '{\"species_id\": \"\", \"nickname\": \"0\", \"guest_id\": \"000000000000000000000000000000000000000000000000000000000000000\"}' http://127.0.0.1:8000/api/battle-pets/adopt-starter",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/battle-pets/adopt-starter",
+      "url_template": "http://127.0.0.1:8000/api/battle-pets/adopt-starter",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "dBopNB",
+        "Content-Type": "application/json",
+        "Content-Length": "114"
+      },
+      "response": {
+        "status_code": 404,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:10:57 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "db099dcc-ec50-4850-bbe2-d621c0c93412",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Selected battle species not found.\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 404\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0015536000000793138,
+          "mode": "positive"
+        },
+        "components": {
+          "BODY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Object with valid 'guest_id' value: Near-boundary length string",
+            "location": null,
+            "parameter": "application/json",
+            "parameter_location": "BODY",
+            "scenario": "valid_object"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [
+          [
+            "body",
+            "species_id"
+          ],
+          [
+            "body",
+            "guest_id"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/battle-pets/adopt-starter",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "species_id": "",
+          "nickname": "0",
+          "guest_id": "000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/battle-pets/adopt-starter"
+    }
+  ],
+  "aliases": [
+    "K83W00",
+    "Pdcp3v"
+  ]
+}

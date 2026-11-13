@@ -34,8 +34,24 @@ Verify these paths before editing and update this section if the repository diff
 - CORS, headers, environment configuration, and secret handling: `.agents/skills/security-auth/SKILL.md`
 - Reviews: `.agents/skills/code-review/SKILL.md`
 - Large or unclear tasks: `.agents/skills/token-optimization/SKILL.md`
+- Agentic development workflow (Superpowers): `.agents/skills/superpowers/SKILL.md`
+- Security testing (SAST/API fuzzing): `.agents/skills/security-testing/SKILL.md`
 
 Load only the required skill. If a listed skill is missing, report it and follow existing repository patterns when safe.
+
+## Superpowers Workflow
+
+For structured feature development, use the Superpowers agentic skills framework (obra/superpowers):
+
+- `superpowers:brainstorming` — before any new feature/behavior change
+- `superpowers:writing-plans` — after design approval, write implementation plan
+- `superpowers:test-driven-development` — before writing production code
+- `superpowers:subagent-driven-development` — execute plan with per-task subagents
+- `superpowers:requesting-code-review` — before merge or after major feature
+- `superpowers:finishing-a-development-branch` — finish branch: test, present options, merge/PR/cleanup
+
+Invoke with: *"Tôi muốn dùng kỹ năng superpowers:<tên-kỹ-năng>"*.
+
 
 ## Backend Discovery
 
@@ -97,7 +113,7 @@ Before changing a route, schema, model, or integration:
 
 - FastAPI serves active WebSocket endpoints for Faction Survival, Anima Arena, and Slither Arena in the existing application process.
 - Faction Survival tickets construct the WebSocket URL from the API request and use the persisted, single-use ticket nonce validator. Production does not require `FACTION_SURVIVAL_WS_URL`.
-- The authenticated scheduler endpoint is `POST /api/scheduler/event-wake`; configure a strong `SCHEDULER_SECRET` on FastAPI and the matching GitHub Actions secret.
+- Scheduler/admin-wake endpoints and the `SCHEDULER_SECRET`, `ADMIN_API_KEY`, `FACTION_SURVIVAL_TICKET_SECRET`, `ANIMA_TOKEN_SECRET` variables were removed; Faction Survival tickets are random single-use rows in `faction_survival_ticket_nonces` (5-minute TTL), and legacy HMAC Anima tokens are no longer accepted.
 - The standalone Node/Fastify runtime and its unused generic `/ws` PvP 1v1/World Boss protocol are retired. Do not restore its deployment or CI job without a new product decision.
 
 ## Operational Guardrails

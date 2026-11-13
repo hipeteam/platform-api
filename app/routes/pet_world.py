@@ -1,7 +1,9 @@
 """Virtual Pet World API Routes: Adoption, Care Actions, Stats Evaluation, and Inventory."""
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
+
+from app.utils.datetime import utc_now_naive
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -327,7 +329,7 @@ def perform_pet_action(
     elif action == PetActionType.SLEEP:
         pet.is_sleeping = not pet.is_sleeping
         if pet.is_sleeping:
-            pet.sleep_started_at = datetime.utcnow()
+            pet.sleep_started_at = utc_now_naive()
             msg = f"Shhh... {pet.name} has curled up to sleep soundly. Good night! 🌙💤"
         else:
             pet.sleep_started_at = None

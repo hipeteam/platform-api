@@ -1,62 +1,14 @@
 """Unit and integration tests for Faction Survival realtime ticket API."""
 
-import base64
-import hashlib
-import hmac
-import json
 import time
 from fastapi.testclient import TestClient
 
-from app.routes.faction_survival import (
-    _DEFAULT_DEV_SECRET,
-    _GAME_ID,
-    _PROTOCOL_VERSION,
-    _sign_ticket,
+from app.models.faction_survival_ticket import FactionSurvivalTicketNonce
+from app.services.faction_survival.tickets import (
+    TICKET_TTL_MS,
+    FactionSurvivalTicketValidator,
+    issue_ticket,
 )
-from app.services.faction_survival.tickets import FactionSurvivalTicketValidator
-
-
-def _decode_ticket(ticket: str) -> tuple[dict, str]:
-    """Helper to split ticket and decode payload."""
-    parts = ticket.split(".")
-    assert len(parts) == 2, f"Ticket must be 'payload.signature', got {ticket}"
-    raw_payload, raw_sig = parts
-    # Add back base64 padding if needed
-    rem = len(raw_payload) % 4
-    padded = raw_payload + ("=" * (4 - rem) if rem else "")
-    payload_json = base64.urlsafe_b64decode(padded.encode("utf-8")).decode("utf-8")
-    return json.loads(payload_json), raw_sig
-
-
-def test_sign_ticket_helper_format_and_signature():
-    """Unit test the pure _sign_ticket helper."""
-    secret = "test_secret_for_ticket_signing_32chars!"
-    ticket, expires_at = _sign_ticket(
-        player_id="player-123",
-        room_id="room-alpha",
-        preferred_role="VOLUNTEER_ZOMBIE",
-        secret=secret,
-    )
-
-    payload, sig = _decode_ticket(ticket)
-    assert payload["playerId"] == "player-123"
-    assert payload["roomId"] == "room-alpha"
-    assert payload["gameId"] == _GAME_ID
-    assert payload["protocolVersion"] == _PROTOCOL_VERSION
-    assert payload["preferredRole"] == "VOLUNTEER_ZOMBIE"
-    assert payload["expiresAt"] == expires_at
-    assert "nonce" in payload
-    assert "ticketId" in payload
-
-    # Re-verify HMAC signature against encoded payload
-    raw_payload = ticket.split(".")[0]
-    expected_sig_bytes = hmac.new(
-        secret.encode("utf-8"),
-        raw_payload.encode("utf-8"),
-        hashlib.sha256,
-    ).digest()
-    expected_sig = base64.urlsafe_b64encode(expected_sig_bytes).decode("utf-8").rstrip("=")
-    assert sig == expected_sig
 
 
 def test_faction_survival_ticket_unauthenticated(client: TestClient) -> None:
@@ -135,24 +87,19 @@ def test_faction_survival_ticket_authenticated_success(client: TestClient) -> No
     assert data["ws_url"] == "ws://testserver/api/realtime/games/faction-survival/ws"
     assert data["expires_at"] > int(time.time() * 1000)
 
-    # Decode and verify payload
-    payload, sig = _decode_ticket(data["ticket"])
+    ticket = data["ticket"]
+    assert "." not in ticket  # opaque server-stored ticket, not a signed payload
+    assert data["expires_at"] <= int(time.time() * 1000) + TICKET_TTL_MS
+
+    validator = client.app.state.faction_survival_ticket_validator
+    payload, error = validator.validate(ticket, room_id)
+    assert error is None
     assert payload["playerId"] == player_id
     assert payload["roomId"] == room_id
     assert payload["gameId"] == "faction-survival"
     assert payload["protocolVersion"] == 1
     assert payload["preferredRole"] == "VOLUNTEER_ZOMBIE"
-    assert payload["expiresAt"] == data["expires_at"]
-
-    # Verify signature with default dev secret
-    raw_payload = data["ticket"].split(".")[0]
-    expected_sig_bytes = hmac.new(
-        _DEFAULT_DEV_SECRET.encode("utf-8"),
-        raw_payload.encode("utf-8"),
-        hashlib.sha256,
-    ).digest()
-    expected_sig = base64.urlsafe_b64encode(expected_sig_bytes).decode("utf-8").rstrip("=")
-    assert sig == expected_sig
+    assert validator.validate(ticket, room_id) == (None, "TICKET_ALREADY_USED")
 
 
 def test_faction_survival_ticket_uses_forwarded_https_origin(client: TestClient) -> None:
@@ -203,37 +150,44 @@ def test_faction_survival_ticket_without_preferred_role(client: TestClient) -> N
     )
     assert response.status_code == 200
     data = response.json()
-    payload, _ = _decode_ticket(data["ticket"])
+    payload, error = client.app.state.faction_survival_ticket_validator.validate(
+        data["ticket"], "fs-room-norole"
+    )
+    assert error is None
     assert "preferredRole" not in payload
     assert payload["roomId"] == "fs-room-norole"
 
 
 def test_faction_survival_ticket_validator_scopes_expiration_and_replay(client):
     now_ms = int(time.time() * 1000)
-    ticket, _ = _sign_ticket("player-1", "room-1", None, "validator-secret-32-characters-long")
     clock = [now_ms]
     session_factory = client.app.state.auth_session_factory
     validator = FactionSurvivalTicketValidator(
-        "validator-secret-32-characters-long",
         clock_ms=lambda: clock[0],
         session_factory=session_factory,
     )
 
+    def issue(player_id, room_id, at=None):
+        with session_factory() as db:
+            return issue_ticket(db, player_id, room_id, None, now_ms=at if at is not None else now_ms)
+
+    ticket, _ = issue("player-1", "room-1")
     payload, error = validator.validate(ticket, "room-1")
     assert error is None
     assert payload["playerId"] == "player-1"
     assert validator.validate(ticket, "room-1") == (None, "TICKET_ALREADY_USED")
     other_worker_validator = FactionSurvivalTicketValidator(
-        "validator-secret-32-characters-long",
         clock_ms=lambda: clock[0],
         session_factory=session_factory,
     )
     assert other_worker_validator.validate(ticket, "room-1") == (None, "TICKET_ALREADY_USED")
 
-    other_ticket, _ = _sign_ticket("player-2", "room-1", None, "validator-secret-32-characters-long")
+    other_ticket, _ = issue("player-2", "room-1")
     assert validator.validate(other_ticket, "room-2") == (None, "TICKET_INVALID")
+    assert validator.validate(other_ticket, "room-1")[1] is None
     assert validator.validate("malformed", "room-1") == (None, "TICKET_INVALID")
+    assert validator.validate("", "room-1") == (None, "TICKET_INVALID")
 
-    expired_ticket, expired_at = _sign_ticket("player-3", "room-1", None, "validator-secret-32-characters-long")
+    expired_ticket, expired_at = issue("player-3", "room-1")
     clock[0] = expired_at + 1
     assert validator.validate(expired_ticket, "room-1") == (None, "TICKET_EXPIRED")

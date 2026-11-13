@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, urlunsplit
@@ -28,19 +28,18 @@ from app.observability import configure_logging, record_event, record_exception
 from app.routes import (
     ai_hub,
     anima_accounts,
+    auth,
     battle_pets,
     faction_survival,
     gateway,
     love_lab,
     pet_world,
-    realtime_ops,
     slither_arena,
     versions,
 )
 from app.security import rate_limit_middleware, sanitize_request_id
 from app.services.ai_hub.security import AdminSessionVerifier
 from app.services.faction_survival.room_manager import FactionSurvivalRoomManager
-from app.services.realtime_scheduler import RealtimeScheduler
 
 
 def mask_database_url(database_url: str) -> str:
@@ -68,12 +67,6 @@ def validate_production_settings(app_settings: Settings) -> None:
         raise RuntimeError("Production requires explicit CORS_ORIGINS")
     if not any(urlsplit(origin).scheme == "https" for origin in origins):
         raise RuntimeError("Production CORS_ORIGINS must include an HTTPS frontend origin")
-    if (
-        not app_settings.faction_survival_ticket_secret
-        or len(app_settings.faction_survival_ticket_secret) < 32
-        or "placeholder" in app_settings.faction_survival_ticket_secret.lower()
-    ):
-        raise RuntimeError("Production requires FACTION_SURVIVAL_TICKET_SECRET with at least 32 characters")
 
 
 
@@ -158,11 +151,9 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.state.settings = app_settings
     app.state.feature_flags = flags
     app.state.faction_survival_room_manager = faction_survival_room_manager
-    app.state.realtime_scheduler = RealtimeScheduler(app_settings)
     auth_session_factory = sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
     app.state.auth_session_factory = auth_session_factory
     app.state.faction_survival_ticket_validator = faction_survival.create_ticket_validator(
-        app_settings.faction_survival_ticket_secret,
         session_factory=auth_session_factory,
     )
     app.state.auth_session_verifier = AdminSessionVerifier(
@@ -302,7 +293,6 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.include_router(pet_world.router, prefix="/api")
     app.include_router(battle_pets.router, prefix="/api")
     app.include_router(faction_survival.router, prefix="/api")
-    app.include_router(realtime_ops.router)
     app.include_router(slither_arena.router, prefix="/api")
     app.include_router(anima_accounts.auth_router, prefix="/api")
     app.include_router(anima_accounts.accounts_router, prefix="/api")

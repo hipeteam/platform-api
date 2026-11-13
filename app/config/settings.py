@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from typing import Any, Dict, Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -14,11 +14,22 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_host: str = "0.0.0.0"
     app_port: int = 8000
-    database_url: str = "sqlite:///./dev-tool-platform.db"
+    database_url_local: str = "sqlite:///./dev-tool-platform.db"
+    database_url_production: Optional[str] = None
 
-    @field_validator("database_url")
+    @property
+    def database_url(self) -> str:
+        if self.app_env.lower() == "production":
+            if not self.database_url_production:
+                raise RuntimeError("DATABASE_URL_PRODUCTION must be set when APP_ENV=production")
+            return self._normalize_database_url(self.database_url_production)
+        return self._normalize_database_url(self.database_url_local)
+
+    @field_validator("database_url_local", "database_url_production", mode="before")
     @classmethod
-    def normalize_database_url(cls, v: str) -> str:
+    def _normalize_database_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
         if v.startswith("postgres://"):
             v = v.replace("postgres://", "postgresql://", 1)
         if v.startswith("postgresql://") and not v.startswith("postgresql+"):
@@ -33,15 +44,8 @@ class Settings(BaseSettings):
     ai_hub_admin_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     ai_hub_admin_workspace_name: str = "AI Hub Administration"
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
-    alembic_expected_head: str = "202611120001"
-    faction_survival_ticket_secret: Optional[str] = None
-    scheduler_secret: Optional[str] = None
-    admin_api_key: Optional[str] = None
-    realtime_mode: Literal["AUTO", "ON_DEMAND", "ALWAYS_ON", "MANUAL"] = "AUTO"
+    alembic_expected_head: str = "202611130003"
     app_timezone: str = "Asia/Ho_Chi_Minh"
-    world_boss_wake_lead_seconds: int = Field(default=300, ge=0)
-    world_boss_keepalive_interval_seconds: int = Field(default=600, ge=1)
-    world_boss_grace_period_seconds: int = Field(default=300, ge=0)
 
     # Database connection pooling (PostgreSQL only; SQLite uses StaticPool)
     db_pool_size: int = Field(default=5, ge=1)

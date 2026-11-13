@@ -89,7 +89,7 @@ def test_register_rejects_duplicate_username_and_bad_password(client: TestClient
     )
     assert denied.status_code == 401
     missing = client.post("/api/anima/accounts/login", json={"username": "nobody", "password": "secret12"})
-    assert missing.status_code == 404
+    assert missing.status_code == 401
     assert weak.status_code == 422
     assert short.status_code == 422
     client.cookies.clear()

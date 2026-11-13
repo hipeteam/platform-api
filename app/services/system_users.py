@@ -4,7 +4,7 @@ from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.user import User
+from app.models.user import RoleCode, User
 from app.services.system_user_passwords import hash_password, validate_admin_password, verify_password
 
 
@@ -28,7 +28,7 @@ def create_admin_user(db: Session, username: str, password: str, email: str | No
         email=email or f"{normalized_username}@devnexus.local",
         display_name=display_name or normalized_username.capitalize(),
         password_hash=hash_password(validated_password),
-        role="admin",
+        role=RoleCode.ADMIN.value,
         permissions_json=["*"],
         is_active=True,
     )
@@ -47,6 +47,6 @@ def authenticate_admin_user(db: Session, username: str, password: str) -> User |
     user = db.query(User).filter(User.username == normalized_username).one_or_none()
     password_hash = user.password_hash if user and user.is_active else _DUMMY_PASSWORD_HASH
     password_valid = verify_password(password, password_hash)
-    if user is None or not user.is_active or user.role != "admin" or not password_valid:
+    if user is None or not user.is_active or user.role not in RoleCode.admin_roles() or not password_valid:
         return None
     return user

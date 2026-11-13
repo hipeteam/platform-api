@@ -1,0 +1,90 @@
+{
+  "operation": "GET /api/versions/latest",
+  "method": "GET",
+  "path_template": "/api/versions/latest",
+  "fingerprint": "b7f0bbce",
+  "case_id": "gOqbro",
+  "code_sample": "curl -X GET 'http://127.0.0.1:8000/api/versions/latest?product=%F4%87%9C%9B%C3%AF9%F2%82%88%88%C3%97'",
+  "sequence": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/versions/latest?product=%F4%87%9C%9B%C3%AF9%F2%82%88%88%C3%97",
+      "url_template": "http://127.0.0.1:8000/api/versions/latest",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "gOqbro"
+      },
+      "response": {
+        "status_code": 404,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:04 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "1bdbc630-19fe-43aa-b447-b006a2693cf7",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"No latest version found\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 404\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0008932999999160529,
+          "mode": "positive"
+        },
+        "components": {
+          "QUERY": "positive"
+        },
+        "phase": {
+          "name": "fuzzing",
+          "data": {
+            "type": "FuzzingPhaseData",
+            "description": "Positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "mutations": []
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/versions/latest",
+      "path_parameters": {},
+      "query": {
+        "product": "\udbdd\udf1b\u00ef9\ud9c8\ude08\u00d7"
+      },
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "GET /api/versions/latest"
+    }
+  ],
+  "aliases": [
+    "d9oK6u",
+    "8mQBVF"
+  ]
+}

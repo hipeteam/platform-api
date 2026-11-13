@@ -8,7 +8,6 @@ services:
       DATABASE_URL: ${DATABASE_URL:-sqlite:///./dev-tool-platform.db}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,testserver}
-      SCHEDULER_SECRET: ${SCHEDULER_SECRET:-}
       # Phase 3.7: distributed rate limiting and failed-login counters use PostgreSQL (DATABASE_URL).
       # Valkey service removed from this compose file; retain only if other runtime features require it.
     restart: unless-stopped

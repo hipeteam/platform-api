@@ -1,6 +1,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -30,7 +31,10 @@ def get_latest_version(product: Optional[str] = "backlog2redmine", db: Session =
 
 @router.get("/{version_id}", response_model=VersionResponse)
 def get_version(version_id: int, db: Session = Depends(get_db)):
-    version = VersionService.get_version(db, version_id)
+    try:
+        version = VersionService.get_version(db, version_id)
+    except (SQLAlchemyError, OverflowError):
+        raise HTTPException(status_code=404, detail="Version not found")
     if not version:
         raise HTTPException(status_code=404, detail="Version not found")
     return version
@@ -42,6 +46,8 @@ def get_download_info(version_id: int, db: Session = Depends(get_db)):
         return VersionService.get_download_info(db, version_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except (SQLAlchemyError, OverflowError):
+        raise HTTPException(status_code=404, detail="Version not found")
 
 
 @router.post(

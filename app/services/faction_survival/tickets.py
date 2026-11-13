@@ -1,32 +1,70 @@
-"""HMAC ticket validation for authenticated Faction Survival WebSocket joins."""
+"""Server-stored, single-use tickets for authenticated Faction Survival WebSocket joins.
+
+Tickets are random opaque values persisted in the database, so no signing secret
+is required and the flow works across multiple workers.
+"""
 
 from __future__ import annotations
 
-import base64
-import binascii
-import hashlib
-import hmac
-import json
+import secrets
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy import update
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.database.session import SessionLocal
 from app.models.faction_survival_ticket import FactionSurvivalTicketNonce
+
+GAME_ID = "faction-survival"
+PROTOCOL_VERSION = 1
+# Single-use connect ticket lifetime; aligned with other games' short-lived receipts.
+TICKET_TTL_MS = 5 * 60 * 1000
+_MAX_TICKET_LENGTH = 128
+
+
+def _utc(ms: int) -> datetime:
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
+
+
+def _as_ms(value: datetime) -> int:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return int(value.timestamp() * 1000)
+
+
+def issue_ticket(
+    db,
+    player_id: str,
+    room_id: str,
+    preferred_role: str | None,
+    now_ms: int | None = None,
+) -> tuple[str, int]:
+    """Persist a new ticket and return ``(ticket, expires_at_ms)``."""
+    now = now_ms if now_ms is not None else int(time.time() * 1000)
+    expires_at = now + TICKET_TTL_MS
+    ticket = secrets.token_urlsafe(32)
+    db.query(FactionSurvivalTicketNonce).filter(
+        FactionSurvivalTicketNonce.expires_at < _utc(now)
+    ).delete(synchronize_session=False)
+    db.add(FactionSurvivalTicketNonce(
+        nonce=ticket,
+        expires_at=_utc(expires_at),
+        player_id=player_id,
+        room_id=room_id,
+        preferred_role=preferred_role,
+    ))
+    db.commit()
+    return ticket, expires_at
 
 
 class FactionSurvivalTicketValidator:
     def __init__(
         self,
-        secret: str,
         clock_ms: Callable[[], int] | None = None,
         session_factory: Callable | None = None,
     ) -> None:
-        if not secret:
-            raise ValueError("Faction Survival ticket secret is required")
-        self._secret = secret.encode("utf-8")
         self._clock_ms = clock_ms or (lambda: int(time.time() * 1000))
         self._session_factory = session_factory or SessionLocal
 
@@ -35,69 +73,45 @@ class FactionSurvivalTicketValidator:
         token: str,
         expected_room_id: str,
     ) -> tuple[dict[str, Any] | None, str | None]:
-        parts = token.split(".")
-        if len(parts) != 2 or not all(parts):
-            return None, "TICKET_INVALID"
-
-        encoded_payload, encoded_signature = parts
-        try:
-            encoded_payload_bytes = encoded_payload.encode("ascii")
-            encoded_signature_bytes = encoded_signature.encode("ascii")
-        except UnicodeEncodeError:
-            return None, "TICKET_INVALID"
-        expected_signature = base64.urlsafe_b64encode(
-            hmac.new(self._secret, encoded_payload_bytes, hashlib.sha256).digest()
-        ).rstrip(b"=")
-        if not hmac.compare_digest(encoded_signature_bytes, expected_signature):
-            return None, "TICKET_INVALID"
-
-        try:
-            payload_bytes = base64.b64decode(
-                encoded_payload + "=" * (-len(encoded_payload) % 4),
-                altchars=b"-_",
-                validate=True,
-            )
-            payload = json.loads(payload_bytes)
-        except (UnicodeEncodeError, UnicodeDecodeError, binascii.Error, json.JSONDecodeError):
-            return None, "TICKET_INVALID"
-
-        if not isinstance(payload, dict):
-            return None, "TICKET_INVALID"
-        player_id = payload.get("playerId")
-        nonce = payload.get("nonce")
-        expires_at = payload.get("expiresAt")
-        if (
-            not isinstance(player_id, str)
-            or not player_id
-            or not isinstance(nonce, str)
-            or not nonce
-            or len(nonce) > 128
-            or not isinstance(expires_at, int)
-            or isinstance(expires_at, bool)
-            or payload.get("gameId") != "faction-survival"
-            or payload.get("protocolVersion") != 1
-        ):
-            return None, "TICKET_INVALID"
-        if expires_at < self._clock_ms():
-            return None, "TICKET_EXPIRED"
-        if payload.get("roomId") != expected_room_id:
+        if not token or len(token) > _MAX_TICKET_LENGTH or not token.isascii():
             return None, "TICKET_INVALID"
 
         now = self._clock_ms()
-        now_datetime = datetime.fromtimestamp(now / 1000, tz=timezone.utc)
-        expires_datetime = datetime.fromtimestamp(expires_at / 1000, tz=timezone.utc)
+        now_dt = _utc(now)
         try:
             with self._session_factory() as db:
-                db.query(FactionSurvivalTicketNonce).filter(
-                    FactionSurvivalTicketNonce.expires_at < now_datetime
-                ).delete(synchronize_session=False)
-                db.add(FactionSurvivalTicketNonce(
-                    nonce=nonce,
-                    expires_at=expires_datetime,
-                ))
+                row = db.get(FactionSurvivalTicketNonce, token)
+                if row is None or not row.player_id:
+                    return None, "TICKET_INVALID"
+                if row.consumed_at is not None:
+                    return None, "TICKET_ALREADY_USED"
+                expires_ms = _as_ms(row.expires_at)
+                if expires_ms < now:
+                    return None, "TICKET_EXPIRED"
+                if row.room_id != expected_room_id:
+                    return None, "TICKET_INVALID"
+                # Atomic single-use consume (safe across workers).
+                result = db.execute(
+                    update(FactionSurvivalTicketNonce)
+                    .where(
+                        FactionSurvivalTicketNonce.nonce == token,
+                        FactionSurvivalTicketNonce.consumed_at.is_(None),
+                    )
+                    .values(consumed_at=now_dt)
+                )
                 db.commit()
-        except IntegrityError:
-            return None, "TICKET_ALREADY_USED"
+                if result.rowcount != 1:
+                    return None, "TICKET_ALREADY_USED"
+                payload: dict[str, Any] = {
+                    "playerId": row.player_id,
+                    "roomId": row.room_id,
+                    "expiresAt": expires_ms,
+                    "nonce": token,
+                    "gameId": GAME_ID,
+                    "protocolVersion": PROTOCOL_VERSION,
+                }
+                if row.preferred_role is not None:
+                    payload["preferredRole"] = row.preferred_role
+                return payload, None
         except SQLAlchemyError:
             return None, "TICKET_VALIDATION_UNAVAILABLE"
-        return payload, None

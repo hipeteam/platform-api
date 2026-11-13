@@ -1,0 +1,118 @@
+{
+  "operation": "POST /api/battle-pets/evolve/{creature_id}",
+  "method": "POST",
+  "path_template": "/api/battle-pets/evolve/{creature_id}",
+  "fingerprint": "bc5f41aa",
+  "case_id": "Ev8ESn",
+  "code_sample": "curl -X POST 'http://127.0.0.1:8000/api/battle-pets/evolve/0?guest_id='",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/battle-pets/evolve/0?guest_id=",
+      "url_template": "http://127.0.0.1:8000/api/battle-pets/evolve/{creature_id}",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "Ev8ESn",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 404,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:01 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "ce6c47af-389f-438b-88b5-77e6ecc8015b",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Creature not found\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 404\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0013576999999713735,
+          "mode": "positive"
+        },
+        "components": {
+          "PATH": "positive",
+          "QUERY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Default positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "default_positive_test"
+          }
+        },
+        "pool_draws": [
+          {
+            "location": "query",
+            "parameter_name": "guest_id",
+            "resource_name": "Guest",
+            "resource_field": "guest_id",
+            "source_operation": "POST /api/battle-pets/realtime/ticket",
+            "source_status": 200,
+            "source_identity": null,
+            "source_input": true,
+            "source_query": null
+          }
+        ],
+        "pool_misses": [
+          [
+            "path",
+            "creature_id"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "PATH": {
+            "creature_id": "0"
+          },
+          "QUERY": {
+            "guest_id": ""
+          }
+        }
+      },
+      "path": "/api/battle-pets/evolve/{creature_id}",
+      "path_parameters": {
+        "creature_id": "0"
+      },
+      "query": {
+        "guest_id": ""
+      },
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/battle-pets/evolve/{creature_id}"
+    }
+  ],
+  "aliases": [
+    "UX9wZ4",
+    "GHzZKW"
+  ]
+}

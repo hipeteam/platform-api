@@ -1,0 +1,111 @@
+{
+  "operation": "POST /api/versions/compare",
+  "method": "OPTIONS",
+  "path_template": "/api/versions/compare",
+  "fingerprint": "20073c41",
+  "case_id": "nxSd03",
+  "code_sample": "curl -X OPTIONS -H 'Content-Type: application/json' -d '{\"browser\": \"\", \"current_version\": \"0\", \"extension_id\": \"\", \"product_slug\": \"backlog2redmine\", \"user_id\": \"\"}' http://127.0.0.1:8000/api/versions/compare",
+  "sequence": [
+    {
+      "method": "OPTIONS",
+      "url": "http://127.0.0.1:8000/api/versions/compare",
+      "url_template": "http://127.0.0.1:8000/api/versions/compare",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "nxSd03",
+        "Content-Type": "application/json",
+        "Content-Length": "109"
+      },
+      "response": {
+        "status_code": 405,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:00 GMT",
+          "server": "uvicorn",
+          "allow": "GET",
+          "content-type": "application/json",
+          "x-request-id": "29fc0f0f-cb0a-49d9-936f-08b595d8673c",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Method Not Allowed\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "allow_header_conformance",
+          "status": "failure",
+          "message": "Allow header mismatch\n\n`Allow: GET` does not match the schema. Missing documented methods: POST. Undocumented methods advertised: GET\n\nList exactly the methods this resource supports in `Allow`"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 1.8000000636675395e-06,
+          "mode": "negative"
+        },
+        "components": {
+          "BODY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Unspecified HTTP method: OPTIONS",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "unspecified_http_method"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [
+          [
+            "body",
+            "product_slug"
+          ],
+          [
+            "body",
+            "user_id"
+          ],
+          [
+            "body",
+            "extension_id"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/versions/compare",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "browser": "",
+          "current_version": "0",
+          "extension_id": "",
+          "product_slug": "backlog2redmine",
+          "user_id": ""
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/versions/compare"
+    }
+  ],
+  "aliases": [
+    "JFMhqa",
+    "3WMZH7"
+  ]
+}

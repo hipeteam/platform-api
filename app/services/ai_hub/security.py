@@ -9,6 +9,7 @@ from typing import Protocol
 
 from fastapi import Depends, HTTPException, Request, Response, status
 
+from app.models.user import RoleCode
 from app.utils.network import extract_client_ip_from_request
 from app.services.shared_counter_store import (
     CounterStoreUnavailableError,
@@ -181,10 +182,6 @@ class AdminSessionVerifier:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Authentication service temporarily unavailable",
             ) from exc
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Authentication service temporarily unavailable",
-            ) from exc
 
     async def issue(
         self,
@@ -246,7 +243,7 @@ class AdminSessionVerifier:
                 if user is None or not user.is_active:
                     return None
                 roles = (user.role,) if user.role else ()
-                scopes = ("ai_hub:admin",) if user.role == "admin" else ()
+                scopes = ("ai_hub:admin",) if user.role in RoleCode.admin_roles() else ()
                 identity = AuthenticatedIdentity(
                     issuer="db://system-users",
                     subject=row.subject,
@@ -270,30 +267,6 @@ class AdminSessionVerifier:
         identity = self._load_from_db(token_hash, request)
         if identity is not None:
             return identity
-
-        # Accept legacy game tokens during the transition; new sessions use
-        # persisted opaque tokens issued by this verifier.
-        if "." in token:
-            try:
-                from app.database.session import SessionLocal
-                from app.routes.anima_accounts import player_from_token
-
-                factory = getattr(request.app.state, "auth_session_factory", None) or self._session_factory or SessionLocal
-                with factory() as db:
-                    player = player_from_token(token, db)
-                    if player and getattr(player, "is_active", True):
-                        roles = (player.role,) if player.role else ()
-                        scopes = ("ai_hub:admin",) if player.role == "admin" else ()
-                        return AuthenticatedIdentity(
-                            issuer="db://system-users",
-                            subject=str(player.id),
-                            email=player.email,
-                            display_name=player.display_name or player.username,
-                            roles=roles,
-                            scopes=scopes,
-                        )
-            except Exception:
-                pass
 
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
@@ -345,6 +318,37 @@ class AdminSessionVerifier:
                 else:
                     session.revoked = True
                 db.commit()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service is unavailable",
+            ) from exc
+
+    async def revoke_all_sessions_for_subject(self, subject: str, session_factory: Callable | None = None) -> int:
+        """Revoke all active sessions for a given user subject.
+
+        Returns the number of sessions revoked.
+        """
+        try:
+            from app.database.session import SessionLocal
+            from app.models.ai_hub.identity import AdminSession
+
+            factory = session_factory or self._session_factory or SessionLocal
+            now_wall = datetime.now(timezone.utc)
+            with factory() as db:
+                active_sessions = db.query(AdminSession).filter(
+                    AdminSession.subject == subject,
+                    AdminSession.revoked.is_(False),
+                    AdminSession.expires_at > now_wall,
+                ).all()
+                count = 0
+                for session in active_sessions:
+                    session.revoked = True
+                    count += 1
+                db.commit()
+                return count
         except HTTPException:
             raise
         except Exception as exc:
@@ -415,7 +419,26 @@ def require_identity(
 
 
 def require_ai_hub_admin(identity: AuthenticatedIdentity = Depends(require_identity)) -> AuthenticatedIdentity:
-    normalized_roles = {role.lower() for role in identity.roles}
-    if not normalized_roles.intersection({"admin", "owner"}) and "ai_hub:admin" not in identity.scopes:
+    if not is_admin_identity(identity):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="AI Hub admin access required")
     return identity
+
+
+from app.models.user import RoleCode
+
+
+def is_admin_identity(identity: AuthenticatedIdentity) -> bool:
+    """Check if an identity has admin-level access.
+
+    Returns True if the identity has any of:
+      - role 'admin' or 'owner' in identity.roles
+      - 'ai_hub:admin' scope in identity.scopes
+
+    This is the single source of truth for admin authorization across
+    all routes (auth, ai_hub, anima_accounts, love_lab).
+    """
+    normalized_roles = {role.lower() for role in identity.roles}
+    return bool(
+        normalized_roles.intersection(RoleCode.admin_roles())
+        or "ai_hub:admin" in identity.scopes
+    )

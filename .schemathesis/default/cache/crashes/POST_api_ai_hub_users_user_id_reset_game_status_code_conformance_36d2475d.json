@@ -1,0 +1,100 @@
+{
+  "operation": "POST /api/ai-hub/users/{user_id}/reset-game",
+  "method": "POST",
+  "path_template": "/api/ai-hub/users/{user_id}/reset-game",
+  "fingerprint": "36d2475d",
+  "case_id": "q1kMgq",
+  "code_sample": "curl -X POST http://127.0.0.1:8000/api/ai-hub/users/0/reset-game",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/ai-hub/users/0/reset-game",
+      "url_template": "http://127.0.0.1:8000/api/ai-hub/users/{user_id}/reset-game",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "q1kMgq",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:00 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "da013fd6-fdd0-4289-9d82-5b27b7e20221",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0011328999999022926,
+          "mode": "positive"
+        },
+        "components": {
+          "PATH": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Default positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "default_positive_test"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [
+          [
+            "path",
+            "user_id"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "PATH": {
+            "user_id": "0"
+          }
+        }
+      },
+      "path": "/api/ai-hub/users/{user_id}/reset-game",
+      "path_parameters": {
+        "user_id": "0"
+      },
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/ai-hub/users/{user_id}/reset-game"
+    }
+  ],
+  "aliases": [
+    "dxhxtO",
+    "oHQAke"
+  ]
+}

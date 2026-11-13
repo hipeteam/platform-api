@@ -1,0 +1,90 @@
+{
+  "operation": "GET /api/ai-hub/routing",
+  "method": "GET",
+  "path_template": "/api/ai-hub/routing",
+  "fingerprint": "fbf3bb26",
+  "case_id": "HTe60a",
+  "code_sample": "curl -X GET http://127.0.0.1:8000/api/ai-hub/routing",
+  "sequence": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/ai-hub/routing",
+      "url_template": "http://127.0.0.1:8000/api/ai-hub/routing",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "HTe60a"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:10:59 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "972b153d-3fe1-460b-9dcb-7a0c25154462",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 9.499999578110874e-06,
+          "mode": "negative"
+        },
+        "components": {
+          "QUERY": "negative"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Missing `workspace_id` at query",
+            "location": null,
+            "parameter": "workspace_id",
+            "parameter_location": "QUERY",
+            "scenario": "missing_parameter"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "QUERY": {}
+        }
+      },
+      "path": "/api/ai-hub/routing",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "GET /api/ai-hub/routing"
+    }
+  ],
+  "aliases": [
+    "kZngwp",
+    "DaTjV6"
+  ]
+}

@@ -10,12 +10,12 @@ def test_non_production_keeps_local_defaults_allowed():
 
 def test_production_rejects_sqlite():
     with pytest.raises(RuntimeError, match="server database"):
-        validate_production_settings(Settings(_env_file=None, app_env="production", database_url="sqlite:///prod.db"))
+        validate_production_settings(Settings(_env_file=None, app_env="production", database_url_production="sqlite:///prod.db"))
 
 
 def test_production_requires_explicit_origins():
     with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
-        validate_production_settings(Settings(_env_file=None, app_env="production", database_url="postgresql://db/app", cors_origins="*"))
+        validate_production_settings(Settings(_env_file=None, app_env="production", database_url_production="postgresql://db/app", cors_origins="*"))
 
 
 def test_production_requires_https_frontend_origin():
@@ -23,40 +23,22 @@ def test_production_requires_https_frontend_origin():
         validate_production_settings(Settings(
             _env_file=None,
             app_env="production",
-            database_url="postgresql://db/app",
+            database_url_production="postgresql://db/app",
             cors_origins="http://localhost:3000",
         ))
 
 
-def test_production_requires_realtime_ticket_secret():
-    with pytest.raises(RuntimeError, match="FACTION_SURVIVAL_TICKET_SECRET"):
-        validate_production_settings(Settings(
-            _env_file=None,
-            app_env="production",
-            database_url="postgresql://db/app",
-            cors_origins="https://app.example.com",
-        ))
-
-
-def test_production_rejects_realtime_development_placeholder_secret():
-    with pytest.raises(RuntimeError, match="FACTION_SURVIVAL_TICKET_SECRET"):
-        validate_production_settings(Settings(
-            _env_file=None,
-            app_env="production",
-            database_url="postgresql://db/app",
-            cors_origins="https://app.example.com",
-            faction_survival_ticket_secret="dev_fs_placeholder_32chars_secret!",
-        ))
-
-
-def test_production_uses_same_service_for_realtime_without_external_url():
-    validate_production_settings(Settings(
+def _production_settings() -> Settings:
+    return Settings(
         _env_file=None,
         app_env="production",
-        database_url="postgresql://db/app",
+        database_url_production="postgresql://db/app",
         cors_origins="https://app.example.com",
-        faction_survival_ticket_secret="production-ticket-secret-with-32-chars",
-    ))
+    )
+
+
+def test_production_settings_valid_without_realtime_or_ticket_secrets():
+    validate_production_settings(_production_settings())
 
 
 def test_cors_middleware_allows_only_configured_origins():
@@ -83,5 +65,5 @@ def test_cors_middleware_allows_only_configured_origins():
 
 
 def test_database_url_normalizes_legacy_postgres_prefix():
-    s = Settings(_env_file=None, database_url="postgres://user:pass@host:5432/db")
+    s = Settings(_env_file=None, database_url_local="postgres://user:pass@host:5432/db")
     assert s.database_url == "postgresql+psycopg://user:pass@host:5432/db"

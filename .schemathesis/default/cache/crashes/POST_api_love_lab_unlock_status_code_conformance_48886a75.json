@@ -1,0 +1,94 @@
+{
+  "operation": "POST /api/love-lab/unlock",
+  "method": "POST",
+  "path_template": "/api/love-lab/unlock",
+  "fingerprint": "48886a75",
+  "case_id": "rTrUsE",
+  "code_sample": "curl -X POST -H 'Content-Type: application/json' -d '{\"username\": \"admin\", \"password\": \"[Filtered]\"}' http://127.0.0.1:8000/api/love-lab/unlock",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/love-lab/unlock",
+      "url_template": "http://127.0.0.1:8000/api/love-lab/unlock",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "rTrUsE",
+        "Content-Type": "application/json",
+        "Content-Length": "164"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:10:59 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "67d96e20-8d59-415a-ac38-177c0c64fd89",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Th\u00f4ng tin x\u00e1c th\u1ef1c Qu\u1ea3n tr\u1ecb vi\u00ean kh\u00f4ng ch\u00ednh x\u00e1c. Quy\u1ec1n truy c\u1eadp b\u1ecb t\u1eeb ch\u1ed1i.\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 1.6599999980826396e-05,
+          "mode": "positive"
+        },
+        "components": {
+          "BODY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Object with valid 'password' value: Near-boundary length string",
+            "location": null,
+            "parameter": "application/json",
+            "parameter_location": "BODY",
+            "scenario": "valid_object"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/love-lab/unlock",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "username": "admin",
+          "password": "[Filtered]"
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/love-lab/unlock"
+    }
+  ],
+  "aliases": [
+    "OGp2K3",
+    "cwjEmw"
+  ]
+}

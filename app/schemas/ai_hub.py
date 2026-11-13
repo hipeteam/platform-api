@@ -3,6 +3,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.models.user import RoleCode
+
+# Valid role codes — must stay in sync with the roles table seed and the
+# is_admin_identity() helper in app/services/ai_hub/security.py.
+VALID_ROLE_CODES = tuple(r.value for r in RoleCode)
+
 
 class AdminLoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=120)
@@ -193,6 +199,15 @@ class AdminUserCreateRequest(BaseModel):
     role: str = Field(default="member", min_length=2, max_length=32)
     permissions_json: list[str] = Field(default_factory=list)
 
+    @field_validator("role")
+    @classmethod
+    def validate_role_code(cls, value: str) -> str:
+        if value not in VALID_ROLE_CODES:
+            raise ValueError(
+                f"Invalid role '{value}'. Must be one of: {', '.join(VALID_ROLE_CODES)}"
+            )
+        return value
+
 
 class AdminUserUpdateRequest(BaseModel):
     email: str | None = Field(default=None, max_length=120)
@@ -201,6 +216,15 @@ class AdminUserUpdateRequest(BaseModel):
     role: str | None = Field(default=None, min_length=2, max_length=32)
     permissions_json: list[str] | None = None
     is_active: bool | None = None
+
+    @field_validator("role")
+    @classmethod
+    def validate_role_code(cls, value: str | None) -> str | None:
+        if value is not None and value not in VALID_ROLE_CODES:
+            raise ValueError(
+                f"Invalid role '{value}'. Must be one of: {', '.join(VALID_ROLE_CODES)}"
+            )
+        return value
 
 
 class UserQuotaRequest(BaseModel):

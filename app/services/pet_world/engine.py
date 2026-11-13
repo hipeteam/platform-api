@@ -1,7 +1,8 @@
 """Virtual Pet Simulation Engine: Deterministic decay formulas, mood computation and evolution rules."""
 
-from datetime import datetime
 from typing import Tuple
+
+from app.utils.datetime import utc_now_naive
 
 from app.models.love_pet import PetMood, PetStage, UserPet
 
@@ -40,7 +41,7 @@ def compute_mood(hunger: float, happiness: float, energy: float, health: float) 
 
 def evaluate_pet_state(pet: UserPet) -> None:
     """Apply lazy deterministic evaluation to update pet stats based on elapsed time."""
-    now = datetime.utcnow()
+    now = utc_now_naive()
     last_time = pet.last_evaluated_at or now
     elapsed_seconds = (now - last_time).total_seconds()
     

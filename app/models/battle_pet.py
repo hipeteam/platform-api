@@ -4,6 +4,8 @@ import enum
 from datetime import datetime
 from uuid import uuid4
 
+from app.utils.datetime import utc_now_naive
+
 from sqlalchemy import (
     Boolean,
     Column,
@@ -88,8 +90,8 @@ class PlayerCreature(Base):
     
     # Affection & Bond
     bond = Column(Integer, nullable=False, default=10)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
-    last_trained_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utc_now_naive)
+    last_trained_at = Column(DateTime, nullable=False, default=utc_now_naive)
 
     species = relationship("BattleSpeciesCatalog")
 
@@ -105,7 +107,7 @@ class BattleRecord(Base):
     coins_reward = Column(Integer, nullable=False, default=0)
     xp_reward = Column(Integer, nullable=False, default=0)
     combat_log = Column(JSON, nullable=False, default=list)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utc_now_naive)
 
 
 class BattlePvpRating(Base):
@@ -116,7 +118,7 @@ class BattlePvpRating(Base):
     wins = Column(Integer, nullable=False, default=0)
     losses = Column(Integer, nullable=False, default=0)
     streak = Column(Integer, nullable=False, default=0)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
 
 
 class BattlePvpMatch(Base):
@@ -131,7 +133,7 @@ class BattlePvpMatch(Base):
     turns_total = Column(Integer, nullable=False, default=0)
     rating_changes = Column(JSON, nullable=False, default=list)
     combat_log = Column(JSON, nullable=False, default=list)
-    settled_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    settled_at = Column(DateTime, nullable=False, default=utc_now_naive)
 
 
 class SocialPlayerProfile(Base):
@@ -144,4 +146,4 @@ class SocialPlayerProfile(Base):
     arena_score = Column(Integer, nullable=False, default=1000)
     habitat_theme = Column(String(50), nullable=False, default="volcanic_den")
     defense_power = Column(Integer, nullable=False, default=150)
-    last_active_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    last_active_at = Column(DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive)

@@ -10,12 +10,15 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import uuid4
 
+from app.utils.datetime import utc_now_naive
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.anima_account import AnimaCloudSave, AnimaPlayer
+from app.models.user import RoleCode
 from app.services.anima_save_guard import guard_snapshot
 from app.services.system_user_passwords import verify_password as verify_sys_password
 from app.services.otp_email import send_otp_email
@@ -34,7 +37,6 @@ router = APIRouter(prefix="/anima/accounts", tags=["Anima Accounts"])
 auth_router = APIRouter(prefix="/auth", tags=["Auth"])
 accounts_router = APIRouter(prefix="/accounts", tags=["Accounts"])
 
-TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30
 MAX_SNAPSHOT_BYTES = 900_000
 USERNAME_PATTERN = re.compile(r"^[a-z0-9_]{3,32}$")
 EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -101,8 +103,13 @@ class ProfileBody(BaseModel):
 
 
 class LoginBody(BaseModel):
-    username: str = Field(..., min_length=3, max_length=32)
+    identifier: str = Field(..., min_length=3, max_length=120, description="Username or email address")
     password: str = Field(..., min_length=6, max_length=128)
+
+    @model_validator(mode="after")
+    def normalize_identifier(self) -> "LoginBody":
+        self.identifier = self.identifier.strip().lower()
+        return self
 
 
 class PlayerResponse(BaseModel):
@@ -171,11 +178,6 @@ class SaveWriteBody(BaseModel):
     snapshot: dict[str, Any]
 
 
-def _secret() -> bytes:
-    raw = os.environ.get("ANIMA_TOKEN_SECRET") or "dev_anima_token_secret_change_me"
-    return raw.encode("utf-8")
-
-
 def hash_password(password: str) -> str:
     salt = os.urandom(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
@@ -195,34 +197,6 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
-def issue_token(player_id: str) -> str:
-    expires = int(time.time()) + TOKEN_TTL_SECONDS
-    body = f"{player_id}.{expires}"
-    signature = hmac.new(_secret(), body.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"{body}.{signature}"
-
-
-def player_from_token(token: str, db: Session) -> AnimaPlayer:
-    parts = token.split(".")
-    if len(parts) != 3:
-        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.")
-    player_id, expires_raw, signature = parts
-    body = f"{player_id}.{expires_raw}"
-    expected = hmac.new(_secret(), body.encode("utf-8"), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, signature):
-        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.")
-    try:
-        expires = int(expires_raw)
-    except ValueError as error:
-        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.") from error
-    if expires < int(time.time()):
-        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
-    player = db.query(AnimaPlayer).filter(AnimaPlayer.id == player_id).first()
-    if player is None:
-        raise HTTPException(status_code=401, detail="Tài khoản không còn tồn tại.")
-    return player
-
-
 def require_player(
     identity: AuthenticatedIdentity = Depends(require_identity),
     db: Session = Depends(get_db),
@@ -239,7 +213,7 @@ async def issue_shared_session(player: AnimaPlayer, request: Request, response: 
         raise HTTPException(status_code=503, detail="Authentication service is unavailable")
     client_key = request.client.host if request.client else "unknown"
     roles = (player.role,) if player.role else ()
-    scopes = ("ai_hub:admin",) if player.role == "admin" else ()
+    scopes = ("ai_hub:admin",) if player.role in RoleCode.admin_roles() else ()
     identity = AuthenticatedIdentity(
         issuer="db://system-users",
         subject=str(player.id),
@@ -303,7 +277,7 @@ def change_password(
     if payload.new_password.lower() in {player.username.lower(), player.email.lower()}:
         raise HTTPException(status_code=422, detail="Mật khẩu mới không được trùng tên đăng nhập hoặc email.")
     player.password_hash = hash_password(payload.new_password)
-    player.updated_at = datetime.utcnow()
+    player.updated_at = utc_now_naive()
     db.commit()
     return {"message": "Đổi mật khẩu thành công."}
 
@@ -342,6 +316,13 @@ async def register_account(
     )
 
 
+def _add_deprecation_headers(response: Response, sunset: str = "2027-06-01", migration_path: str = "/api/auth/login") -> None:
+    """Add Deprecation and Sunset headers to indicate the route is legacy."""
+    response.headers["Deprecation"] = "true"
+    response.headers["Sunset"] = sunset
+    response.headers["Migration-Path"] = migration_path
+
+
 @router.post("/login", response_model=AuthResponse)
 async def login_account(
     payload: LoginBody,
@@ -350,24 +331,22 @@ async def login_account(
     db: Session = Depends(get_db),
 ) -> AuthResponse:
     limit_auth_attempts(request, "login", 10)
-    username = payload.username.strip().lower()
-    player = (
-        db.query(AnimaPlayer).filter(AnimaPlayer.username == username).first()
-        or db.query(AnimaPlayer).filter(AnimaPlayer.email == username).first()
+    from app.services.auth_service import login_user
+    result = await login_user(
+        identifier=payload.identifier,
+        password=payload.password,
+        request=request,
+        response=response,
+        db=db,
     )
-    if player is None or not player.is_active:
-        raise HTTPException(status_code=404, detail="Tài khoản không có trên máy chủ.")
-    if not verify_password(payload.password, player.password_hash):
-        raise HTTPException(status_code=401, detail="Mật khẩu không đúng.")
-    player.last_login_at = datetime.utcnow()
-    db.commit()
-    token, expires_in = await issue_shared_session(player, request, response)
-    return AuthResponse(
-        token=token,
-        access_token=token,
-        expires_in=expires_in,
-        player=to_player(player, db),
+    auth_response = AuthResponse(
+        token=result.token,
+        access_token=result.access_token,
+        expires_in=result.expires_in,
+        player=to_player(result.user, db),
     )
+    _add_deprecation_headers(response)
+    return auth_response
 
 
 @router.post("/refresh", response_model=AuthResponse)
@@ -458,7 +437,7 @@ def write_save(
             status_code=409,
             detail={"message": "Bản trên máy chủ mới hơn.", "revision": current, "snapshot": row.snapshot if row else None},
         )
-    now = datetime.utcnow()
+    now = utc_now_naive()
     if row is None:
         row = AnimaCloudSave(player_id=player.id, revision=1, snapshot=payload.snapshot, updated_at=now)
         db.add(row)
@@ -479,14 +458,12 @@ def forgot_password(
     limit_auth_attempts(request, "forgot-password", 5)
     email = payload.email.strip().lower()
     player = db.query(AnimaPlayer).filter(AnimaPlayer.email == email).first()
-    if player is None:
-        raise HTTPException(status_code=404, detail="Email này chưa được đăng ký trong hệ thống.")
-
-    otp_service = PasswordResetOtpService(db)
-    otp = otp_service.create_otp(email)
-    display = player.display_name or player.username
-    send_otp_email(to_email=email, display_name=display, otp=otp)
-    return {"message": "Mã xác thực OTP 6 số đã được gửi đến email của bạn."}
+    if player is not None:
+        otp_service = PasswordResetOtpService(db)
+        otp = otp_service.create_otp(email)
+        display = player.display_name or player.username
+        send_otp_email(to_email=email, display_name=display, otp=otp)
+    return {"message": "Nếu email tồn tại trong hệ thống, mã OTP 6 số đã được gửi đến email của bạn."}
 
 
 @router.post("/reset-password", response_model=dict[str, str])
@@ -511,12 +488,13 @@ def reset_password(
         raise HTTPException(status_code=422, detail="Mật khẩu mới không được trùng tên đăng nhập hoặc email.")
 
     player.password_hash = hash_password(payload.new_password)
-    player.updated_at = datetime.utcnow()
+    player.updated_at = utc_now_naive()
     db.commit()
     return {"message": "Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bằng mật khẩu mới."}
 
 
-# Register core authentication and account routes across /auth and /accounts
+# Register core authentication and account routes across /auth and /accounts.
+# /auth and /accounts are aliases; both use the same unified login_user service.
 for r in (auth_router, accounts_router):
     r.add_api_route("/me", read_current_profile, methods=["GET"], response_model=PlayerResponse)
     r.add_api_route("/profile/change-password", change_password, methods=["POST"], response_model=dict[str, str])

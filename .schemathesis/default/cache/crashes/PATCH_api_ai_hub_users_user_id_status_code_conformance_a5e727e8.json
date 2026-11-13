@@ -1,0 +1,101 @@
+{
+  "operation": "PATCH /api/ai-hub/users/{user_id}",
+  "method": "PATCH",
+  "path_template": "/api/ai-hub/users/{user_id}",
+  "fingerprint": "a5e727e8",
+  "case_id": "hMPVak",
+  "code_sample": "curl -X PATCH http://127.0.0.1:8000/api/ai-hub/users/0",
+  "sequence": [
+    {
+      "method": "PATCH",
+      "url": "http://127.0.0.1:8000/api/ai-hub/users/0",
+      "url_template": "http://127.0.0.1:8000/api/ai-hub/users/{user_id}",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "hMPVak",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:00 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "92b35791-390f-4aa0-8633-2fc2023347c8",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 1.1199999789823778e-05,
+          "mode": "negative"
+        },
+        "components": {
+          "PATH": "positive",
+          "BODY": "negative"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Missing request body",
+            "location": null,
+            "parameter": null,
+            "parameter_location": "BODY",
+            "scenario": "missing_parameter"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [
+          [
+            "path",
+            "user_id"
+          ]
+        ],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "PATH": {
+            "user_id": "0"
+          }
+        }
+      },
+      "path": "/api/ai-hub/users/{user_id}",
+      "path_parameters": {
+        "user_id": "0"
+      },
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "PATCH /api/ai-hub/users/{user_id}"
+    }
+  ],
+  "aliases": [
+    "OxpiVU",
+    "C6VlIm"
+  ]
+}

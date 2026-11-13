@@ -1,0 +1,89 @@
+{
+  "operation": "POST /api/ai-hub/gateway-keys",
+  "method": "POST",
+  "path_template": "/api/ai-hub/gateway-keys",
+  "fingerprint": "20232bb1",
+  "case_id": "fcYfxW",
+  "code_sample": "curl -X POST http://127.0.0.1:8000/api/ai-hub/gateway-keys",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/ai-hub/gateway-keys",
+      "url_template": "http://127.0.0.1:8000/api/ai-hub/gateway-keys",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "fcYfxW",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:10:55 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "c6b6ad35-40a5-4604-bb39-76e5f3b71e52",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 201, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 4.399999852466863e-06,
+          "mode": "negative"
+        },
+        "components": {
+          "BODY": "negative"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Missing request body",
+            "location": null,
+            "parameter": null,
+            "parameter_location": "BODY",
+            "scenario": "missing_parameter"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/ai-hub/gateway-keys",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/ai-hub/gateway-keys"
+    }
+  ],
+  "aliases": [
+    "coNiav",
+    "E2bPrI"
+  ]
+}

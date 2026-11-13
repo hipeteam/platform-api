@@ -1,0 +1,103 @@
+{
+  "operation": "POST /api/versions/compare",
+  "method": "POST",
+  "path_template": "/api/versions/compare",
+  "fingerprint": "00a46d1d",
+  "case_id": "6sIZ9A",
+  "code_sample": "curl -X POST -H 'Content-Type: application/json' -d $'\u0159\\x7f8\\x12\ufffd\ufffd ' http://127.0.0.1:8000/api/versions/compare\n\n\u26a0\ufe0f  Request body contains non-printable characters. Actual value: b'\\xc5\\x99\\x7f8\\x12\\xef\\xbf\\xbd\\xef\\xbf\\xbd '",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/api/versions/compare",
+      "url_template": "http://127.0.0.1:8000/api/versions/compare",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "6sIZ9A",
+        "Content-Type": "application/json",
+        "Content-Length": "8"
+      },
+      "response": {
+        "status_code": 400,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:11:04 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "da7a954e-61ca-4cdb-813e-29a79e3abfff",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"There was an error parsing the body\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 400\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.003541600000062317,
+          "mode": "negative"
+        },
+        "components": {
+          "BODY": "negative"
+        },
+        "phase": {
+          "name": "fuzzing",
+          "data": {
+            "type": "FuzzingPhaseData",
+            "description": "Invalid syntax: random bytes",
+            "location": null,
+            "parameter": null,
+            "parameter_location": "BODY",
+            "mutations": [
+              {
+                "path": [],
+                "parameter_location": "body",
+                "schema_pointer": "",
+                "channel": "schema",
+                "operator": "syntax_fuzzing",
+                "keywords": [],
+                "parameter": null,
+                "original_value": null,
+                "new_value": null
+              }
+            ]
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/versions/compare",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "base64",
+        "value": "xZl/OBK8hSA="
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/versions/compare"
+    }
+  ],
+  "aliases": [
+    "qa3N7d",
+    "hmOX4e"
+  ]
+}

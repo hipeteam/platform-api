@@ -1,0 +1,102 @@
+{
+  "operation": "POST /v1/chat/completions",
+  "method": "POST",
+  "path_template": "/v1/chat/completions",
+  "fingerprint": "c7e1c71b",
+  "case_id": "61UgDP",
+  "code_sample": "curl -X POST -H 'Content-Type: application/json' -d '{\"model\": \"0\", \"messages\": [{\"content\": \"0\", \"role\": \"0\"}], \"stream\": false, \"max_tokens\": \"[Filtered]\", \"temperature\": false}' http://127.0.0.1:8000/v1/chat/completions",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8000/v1/chat/completions",
+      "url_template": "http://127.0.0.1:8000/v1/chat/completions",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "61UgDP",
+        "Content-Type": "application/json",
+        "Content-Length": "115"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:10:59 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "e8c51ddf-0945-43d0-8c3b-7c5ecce59767",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Gateway authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0003307999995740829,
+          "mode": "negative"
+        },
+        "components": {
+          "BODY": "negative"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "temperature: Incorrect type",
+            "location": "/properties/temperature/anyOf/0/type",
+            "parameter": "application/json",
+            "parameter_location": "BODY",
+            "scenario": "incorrect_type"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/v1/chat/completions",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "model": "0",
+          "messages": [
+            {
+              "content": "0",
+              "role": "0"
+            }
+          ],
+          "stream": false,
+          "max_tokens": "[Filtered]",
+          "temperature": false
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /v1/chat/completions"
+    }
+  ],
+  "aliases": [
+    "8uWS4p",
+    "iGWNd8"
+  ]
+}

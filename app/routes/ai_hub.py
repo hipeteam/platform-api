@@ -18,7 +18,7 @@ from app.models.ai_hub import (
     UserQuotaRecord,
     UserQuotaAgent,
 )
-from app.models.user import Role, User, UserCloudSave
+from app.models.user import Role, RoleCode, User, UserCloudSave
 from app.schemas.ai_hub import (
     AccountCreateRequest,
     AccountResponse,
@@ -69,6 +69,9 @@ router = APIRouter(prefix="/ai-hub", tags=["ai-hub"])
 
 @router.post("/auth/login", response_model=AdminLoginResponse)
 async def admin_login(payload: AdminLoginRequest, response: Response, request: Request, db: Session = Depends(get_db)) -> AdminLoginResponse:
+    response.headers["Deprecation"] = "true"
+    response.headers["Sunset"] = "2027-06-01"
+    response.headers["Migration-Path"] = "/api/auth/login"
     verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
     client_key = request.client.host if request.client else "unknown"
     if isinstance(verifier, AdminSessionVerifier):
@@ -83,7 +86,7 @@ async def admin_login(payload: AdminLoginRequest, response: Response, request: R
             subject=str(user.id),
             display_name=user.username,
             roles=(user.role,),
-            scopes=("ai_hub:admin",) if user.role == "admin" else (),
+            scopes=("ai_hub:admin",) if user.role in RoleCode.admin_roles() else (),
         )
         token, expires_in = await verifier.issue(
             identity,
@@ -305,7 +308,7 @@ def list_users(identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), 
                 is_active=bool(u.is_active),
                 starter_claimed=bool(u.starter_claimed),
                 pet_count=pet_count,
-                source="player" if u.role == "member" else "system",
+                source="player" if u.role == RoleCode.MEMBER.value else "system",
                 created_at=u.created_at.isoformat() if u.created_at else None,
                 last_login_at=u.last_login_at.isoformat() if u.last_login_at else None,
             )
@@ -346,17 +349,54 @@ def create_user(payload: AdminUserCreateRequest, identity: AuthenticatedIdentity
         is_active=user.is_active,
         starter_claimed=user.starter_claimed,
         pet_count=0,
-        source="player" if user.role == "member" else "system",
+        source="player" if user.role == RoleCode.MEMBER.value else "system",
         created_at=user.created_at.isoformat() if user.created_at else None,
         last_login_at=None,
     )
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserItemResponse)
-def update_user(user_id: str, payload: AdminUserUpdateRequest, identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), db: Session = Depends(get_db)) -> AdminUserItemResponse:
+async def update_user(user_id: str, payload: AdminUserUpdateRequest, request: Request, identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), db: Session = Depends(get_db)) -> AdminUserItemResponse:
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
+
+    # --- Self-demotion protection ---
+    # An admin cannot demote themselves from admin/owner to a non-admin role.
+    if payload.role is not None and user.id == identity.subject:
+        current_is_admin = user.role in RoleCode.admin_roles()
+        new_is_admin = payload.role in RoleCode.admin_roles()
+        if current_is_admin and not new_is_admin:
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể hạ quyền admin của chính mình. Hãy yêu cầu admin khác thực hiện.",
+            )
+
+    # --- Last-admin protection: prevent demotion that would leave zero admins ---
+    if payload.role is not None and payload.role not in RoleCode.admin_roles() and user.role in RoleCode.admin_roles():
+        admin_count = db.query(User).filter(
+            User.role.in_([r.value for r in RoleCode.admin_roles()]),
+            User.is_active.is_(True),
+            User.id != user.id,
+        ).count()
+        if admin_count == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể hạ quyền admin cuối cùng. Hãy tạo admin khác trước.",
+            )
+
+    # --- Last-admin protection: prevent deactivation of the last active admin ---
+    if payload.is_active is False and user.role in RoleCode.admin_roles():
+        other_admin_count = db.query(User).filter(
+            User.role.in_([r.value for r in RoleCode.admin_roles()]),
+            User.is_active.is_(True),
+            User.id != user.id,
+        ).count()
+        if other_admin_count == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể vô hiệu hóa admin cuối cùng. Hãy tạo admin khác trước.",
+            )
 
     if payload.email is not None:
         taken = db.query(User).filter(User.email == payload.email, User.id != user.id).first()
@@ -374,8 +414,22 @@ def update_user(user_id: str, payload: AdminUserUpdateRequest, identity: Authent
     if payload.password:
         user.password_hash = hash_sys_password(payload.password)
 
+    role_changed = payload.role is not None and payload.role != user.role
     db.commit()
     db.refresh(user)
+
+    # --- Revoke sessions if role changed ---
+    if role_changed:
+        verifier = getattr(request.app.state, "auth_session_verifier", None)
+        if isinstance(verifier, AdminSessionVerifier):
+            try:
+                await verifier.revoke_all_sessions_for_subject(
+                    user.id,
+                    getattr(request.app.state, "auth_session_factory", None),
+                )
+            except Exception:
+                pass  # Don't fail the update if session revocation fails
+
     save = db.query(UserCloudSave).filter(UserCloudSave.user_id == user.id).first()
     pet_count = 0
     if save and isinstance(save.snapshot, dict) and isinstance(save.snapshot.get("beasts"), list):
@@ -391,7 +445,7 @@ def update_user(user_id: str, payload: AdminUserUpdateRequest, identity: Authent
         is_active=user.is_active,
         starter_claimed=user.starter_claimed,
         pet_count=pet_count,
-        source="player" if user.role == "member" else "system",
+        source="player" if user.role == RoleCode.MEMBER.value else "system",
         created_at=user.created_at.isoformat() if user.created_at else None,
         last_login_at=user.last_login_at.isoformat() if user.last_login_at else None,
     )
@@ -404,6 +458,19 @@ def delete_user(user_id: str, identity: AuthenticatedIdentity = Depends(require_
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
     if user.username.lower() == "admin":
         raise HTTPException(status_code=400, detail="Không thể xóa tài khoản admin gốc.")
+
+    # --- Last-admin protection ---
+    if user.role in RoleCode.admin_roles() and user.is_active:
+        other_admin_count = db.query(User).filter(
+            User.role.in_([r.value for r in RoleCode.admin_roles()]),
+            User.is_active.is_(True),
+            User.id != user.id,
+        ).count()
+        if other_admin_count == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể xóa admin cuối cùng. Hãy tạo admin khác trước.",
+            )
 
     db.query(UserCloudSave).filter(UserCloudSave.user_id == user.id).delete()
     db.delete(user)

@@ -1,9 +1,32 @@
 from datetime import datetime
+from enum import Enum
 from uuid import uuid4
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func, true, false
 from sqlalchemy.orm import synonym
 
 from app.database.session import Base
+
+
+class RoleCode(str, Enum):
+    """Canonical role codes for the unified users table.
+
+    These values are stored in users.role and must stay in sync with the
+    roles table seed (migration 202611100002 and 202611130002).
+    """
+    ADMIN = "admin"
+    OWNER = "owner"
+    DEVELOPER = "developer"
+    MEMBER = "member"
+
+    @classmethod
+    def admin_roles(cls) -> frozenset["RoleCode"]:
+        """Roles that grant admin-level access (admin or owner)."""
+        return frozenset({cls.ADMIN, cls.OWNER})
+
+
+class HubScope(str, Enum):
+    """Scopes granted to authenticated identities for cross-service access."""
+    AI_HUB_ADMIN = "ai_hub:admin"
 
 
 class Role(Base):
@@ -39,6 +62,7 @@ class User(Base):
     permissions_json = Column(JSON, nullable=False, default=list)
     is_active = Column(Boolean, nullable=False, default=True, server_default=true())
     starter_claimed = Column(Boolean, nullable=False, default=False, server_default=false())
+    password_must_change = Column(Boolean, nullable=False, default=False, server_default=false())
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from packaging import version as packaging_version
@@ -249,7 +249,7 @@ class VersionService:
             "version_number": version.version_number,
             "name": version.name,
             "download_url": download_url,
-            "release_date": version.release_date.isoformat() if version.release_date else None,
+            "release_date": version.release_date.replace(tzinfo=timezone.utc).isoformat() if version.release_date and version.release_date.tzinfo is None else (version.release_date.isoformat() if version.release_date else None),
             "changelog": changelog,
             "changelog_grouped": group_changelog(changelog),
         }

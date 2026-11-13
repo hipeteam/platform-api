@@ -1,0 +1,89 @@
+{
+  "operation": "PUT /api/accounts/save",
+  "method": "PUT",
+  "path_template": "/api/accounts/save",
+  "fingerprint": "5e143a39",
+  "case_id": "gvxj3v",
+  "code_sample": "curl -X PUT http://127.0.0.1:8000/api/accounts/save",
+  "sequence": [
+    {
+      "method": "PUT",
+      "url": "http://127.0.0.1:8000/api/accounts/save",
+      "url_template": "http://127.0.0.1:8000/api/accounts/save",
+      "headers": {
+        "User-Agent": "schemathesis/4.33.4",
+        "Accept-Encoding": "gzip, deflate, zstd",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "X-Schemathesis-TestCaseId": "gvxj3v",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Fri, 13 Nov 2026 03:10:59 GMT",
+          "server": "uvicorn",
+          "content-type": "application/json",
+          "x-request-id": "60478e70-ade7-4d68-abf8-ccf1a775dbd4",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'",
+          "vary": "Accept-Encoding",
+          "content-encoding": "gzip",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"detail\":\"Authentication required\"}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "status_code_conformance",
+          "status": "failure",
+          "message": "Undocumented status code\n\nReceived: 401\nDocumented: 200, 422"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 3.499999365885742e-06,
+          "mode": "negative"
+        },
+        "components": {
+          "BODY": "negative"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Missing request body",
+            "location": null,
+            "parameter": null,
+            "parameter_location": "BODY",
+            "scenario": "missing_parameter"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/accounts/save",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {},
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "PUT /api/accounts/save"
+    }
+  ],
+  "aliases": [
+    "sX69ux",
+    "LsqUrU"
+  ]
+}

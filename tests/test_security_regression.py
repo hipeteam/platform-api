@@ -84,16 +84,16 @@ class TestAuthentication:
         )
         res = client.post(
             "/api/auth/login",
-            json={"username": "secuser", "password": "WrongPassword!"},
+            json={"identifier": "secuser", "password": "WrongPassword!"},
         )
         assert res.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_login_with_nonexistent_user_returns_404(self, client: TestClient):
+    def test_login_with_nonexistent_user_returns_401(self, client: TestClient):
         res = client.post(
             "/api/auth/login",
-            json={"username": "ghost", "password": "Secret123!"},
+            json={"identifier": "ghost", "password": "Secret123!"},
         )
-        assert res.status_code == status.HTTP_404_NOT_FOUND
+        assert res.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_expired_token_rejected(self, client: TestClient):
         """An expired Anima token must be rejected."""
@@ -123,13 +123,13 @@ class TestAuthentication:
         res = client.get("/api/ai-hub/users")
         assert res.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_forgot_password_nonexistent_email_returns_404(self, client: TestClient):
-        """Forgot password for unknown email must not leak user existence beyond 404."""
+    def test_forgot_password_nonexistent_email_returns_generic_200(self, client: TestClient):
+        """Forgot password for unknown email must not leak user existence."""
         res = client.post(
             "/api/auth/forgot-password",
             json={"email": "nobody@example.com"},
         )
-        assert res.status_code == status.HTTP_404_NOT_FOUND
+        assert res.status_code == status.HTTP_200_OK
 
     def test_reset_password_wrong_otp_returns_400(self, client: TestClient):
         res = client.post(

@@ -2,6 +2,9 @@
 
 import secrets
 from typing import Any, Dict, List, Optional
+
+from app.utils.datetime import utc_now_naive
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -12,7 +15,7 @@ from app.models.love_pet import (
     LoveExperienceStatus,
     LoveExperienceType,
 )
-from app.models.user import User
+from app.models.user import RoleCode, User
 from app.services.system_users import authenticate_admin_user
 from app.services.ai_hub.security import (
     AdminSessionVerifier,
@@ -20,6 +23,7 @@ from app.services.ai_hub.security import (
     delete_session_cookies,
     get_identity_verifier,
     get_session_token,
+    is_admin_identity,
     require_identity,
     set_session_cookie,
 )
@@ -97,7 +101,7 @@ def get_current_love_lab_admin(request: Request, db: Session) -> Optional[User]:
         if error.status_code == status.HTTP_401_UNAUTHORIZED:
             return None
         raise
-    if "admin" not in {role.lower() for role in identity.roles}:
+    if not is_admin_identity(identity):
         return None
     return db.query(User).filter(User.id == identity.subject, User.is_active.is_(True)).one_or_none()
 
@@ -106,7 +110,7 @@ def require_love_lab_session(
     identity: AuthenticatedIdentity = Depends(require_identity),
     db: Session = Depends(get_db),
 ) -> User:
-    if "admin" not in {role.lower() for role in identity.roles}:
+    if not is_admin_identity(identity):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     admin = db.query(User).filter(User.id == identity.subject, User.is_active.is_(True)).one_or_none()
     if admin is None:
@@ -139,7 +143,7 @@ async def unlock_love_lab(payload: UnlockRequest, response: Response, request: R
         email=admin_user.email,
         display_name=admin_user.display_name or admin_user.username,
         roles=(admin_user.role,),
-        scopes=("ai_hub:admin",),
+        scopes=("ai_hub:admin",) if admin_user.role in RoleCode.admin_roles() else (),
     )
     token, expires_in = await verifier.issue(
         identity,
@@ -307,11 +311,10 @@ def get_public_experience(slug: str, db: Session = Depends(get_db)):
 @router.post("/public/{slug}/accept")
 def record_public_acceptance(slug: str, db: Session = Depends(get_db)):
     """Record when the recipient happily clicks YES!"""
-    from datetime import datetime
     exp = db.query(LoveExperience).filter(LoveExperience.slug == slug).first()
     if not exp:
         raise HTTPException(status_code=404, detail="Experience not found")
     if not exp.accepted_at:
-        exp.accepted_at = datetime.utcnow()
+        exp.accepted_at = utc_now_naive()
         db.commit()
     return {"success": True, "message": "Celebration recorded!"}
