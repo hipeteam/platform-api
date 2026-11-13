@@ -13,7 +13,7 @@ from uuid import uuid4
 from app.utils.datetime import utc_now_naive
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -103,7 +103,13 @@ class ProfileBody(BaseModel):
 
 
 class LoginBody(BaseModel):
-    identifier: str = Field(..., min_length=3, max_length=120, description="Username or email address")
+    identifier: str = Field(
+        ...,
+        min_length=3,
+        max_length=120,
+        description="Username or email address",
+        validation_alias=AliasChoices("identifier", "username"),
+    )
     password: str = Field(..., min_length=6, max_length=128)
 
     @model_validator(mode="after")

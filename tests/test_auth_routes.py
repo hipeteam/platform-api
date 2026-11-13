@@ -15,6 +15,11 @@ def test_auth_and_accounts_routes_alias(client):
     assert login_res.status_code == 200
     assert login_res.json()["player"]["username"] == "authuser"
 
+    # Keep accepting the legacy field used by older frontend clients.
+    legacy_login_res = client.post("/api/auth/login", json={"username": "authuser", "password": "ValidPassword123"})
+    assert legacy_login_res.status_code == 200
+    assert legacy_login_res.json()["player"]["username"] == "authuser"
+
     # Test /api/auth/me
     me_res = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me_res.status_code == 200

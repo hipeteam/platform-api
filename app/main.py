@@ -57,7 +57,7 @@ def validate_production_settings(app_settings: Settings) -> None:
     if app_settings.app_env.lower() != "production":
         return
 
-    if app_settings.database_url.startswith(("sqlite:", "sqlite+")):
+    if app_settings.get_database_url().startswith(("sqlite:", "sqlite+")):
         raise RuntimeError("Production requires a server database; SQLite is not supported")
     try:
         origins = parse_allowed_origins(app_settings.cors_origins)

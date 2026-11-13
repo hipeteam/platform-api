@@ -30,7 +30,7 @@
 
 ### 5. Render/Server Config
 - [ ] Start command: `python -m alembic upgrade head && exec python -m uvicorn main:app --host 0.0.0.0 --port $PORT`
-- [ ] Health check path: `/health`
+- [ ] Health check path: `/api/health`
 - [ ] Environment variables set in dashboard
 
 ### 6. GitHub Actions
@@ -41,7 +41,7 @@
 
 ```bash
 # 1. Health check
-curl https://your-api.com/health
+curl https://your-api.com/api/health
 # {"status":"ok","service":"devnexus-api"}
 
 # 2. Readiness check

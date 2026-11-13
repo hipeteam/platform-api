@@ -12,4 +12,4 @@ services:
         value: "3.12"
     sync:
       - deployPostBuild: false
-    healthCheckPath: /health
+    healthCheckPath: /api/health
