@@ -43,7 +43,7 @@ def upgrade() -> None:
         sa.Column("window_start", sa.Float(), nullable=False),
         sa.Column("failures", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now(), onupdate=sa.func.now()),
         sa.UniqueConstraint("scope", "counter_key", name="uq_failed_login_counters_scope_key"),
     )
     op.create_index(
