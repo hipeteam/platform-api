@@ -13,9 +13,11 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import HTTPException, Request, Response, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.user import User, RoleCode
+from app.observability import record_exception
 from app.services.ai_hub.security import (
     AdminSessionVerifier,
     AuthenticatedIdentity,
@@ -113,52 +115,72 @@ async def login_user(
     # Rate-limit check before any DB lookup (fail-closed).
     await verifier.check_login_allowed(client_key)
 
-    user = find_user_by_identifier(db, identifier)
-    if user is None or not user.is_active:
-        await verifier.record_failed_login(client_key)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Mật khẩu không đúng.",
+    try:
+        user = find_user_by_identifier(db, identifier)
+        if user is None or not user.is_active:
+            await verifier.record_failed_login(client_key)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Mật khẩu không đúng.",
+            )
+
+        if not _verify_password(password, user.password_hash):
+            await verifier.record_failed_login(client_key)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Mật khẩu không đúng.",
+            )
+
+        # Successful login: reset failure counter and migrate hash if needed.
+        if not user.password_hash.startswith("pbkdf2_sha256$"):
+            user.password_hash = _hash_password(password)
+            user.updated_at = datetime.now(timezone.utc)
+            db.add(user)
+
+        user.last_login_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(user)
+
+        await verifier.reset_failed_login(client_key)
+
+        role = user.role or "member"
+        scopes = ("ai_hub:admin",) if role in RoleCode.admin_roles() else ()
+        identity = AuthenticatedIdentity(
+            issuer="db://system-users",
+            subject=str(user.id),
+            email=user.email,
+            display_name=user.display_name or user.username,
+            roles=(role,),
+            scopes=scopes,
         )
 
-    if not _verify_password(password, user.password_hash):
-        await verifier.record_failed_login(client_key)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Mật khẩu không đúng.",
+        token, expires_in = await verifier.issue(
+            identity,
+            client_key,
+            getattr(request.app.state, "auth_session_factory", None),
         )
+        set_session_cookie(response, request, token, expires_in)
 
-    # Successful login: reset failure counter and migrate hash if needed.
-    if not user.password_hash.startswith("pbkdf2_sha256$"):
-        user.password_hash = _hash_password(password)
-        user.updated_at = datetime.now(timezone.utc)
-        db.add(user)
-
-    user.last_login_at = datetime.now(timezone.utc)
-    db.commit()
-    db.refresh(user)
-
-    await verifier.reset_failed_login(client_key)
-
-    role = user.role or "member"
-    scopes = ("ai_hub:admin",) if role in RoleCode.admin_roles() else ()
-    identity = AuthenticatedIdentity(
-        issuer="db://system-users",
-        subject=str(user.id),
-        email=user.email,
-        display_name=user.display_name or user.username,
-        roles=(role,),
-        scopes=scopes,
-    )
-
-    token, expires_in = await verifier.issue(
-        identity,
-        client_key,
-        getattr(request.app.state, "auth_session_factory", None),
-    )
-    set_session_cookie(response, request, token, expires_in)
-
-    return AuthResult(token=token, expires_in=expires_in, user=user, role=role, must_change_password=bool(user.password_must_change))
+        return AuthResult(
+            token=token,
+            expires_in=expires_in,
+            user=user,
+            role=role,
+            must_change_password=bool(user.password_must_change),
+        )
+    except SQLAlchemyError as exc:
+        record_exception(
+            "auth_database_unavailable",
+            request_id=getattr(request.state, "request_id", None),
+            path="/api/auth/login",
+            method="POST",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            error_code=type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service temporarily unavailable",
+        ) from exc
 
 
 async def logout_user(

@@ -104,6 +104,37 @@ def test_database_admin_login_rejects_wrong_password(client):
     assert response.status_code == 401
 
 
+@pytest.mark.asyncio
+async def test_admin_session_issue_does_not_mask_unexpected_storage_errors(monkeypatch):
+    verifier = AdminSessionVerifier()
+
+    async def no_op(client_key):
+        return None
+
+    monkeypatch.setattr(verifier, "check_login_allowed", no_op)
+    monkeypatch.setattr(verifier, "reset_failed_login", no_op)
+
+    class FailingSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+        def add(self, record):
+            return None
+
+        def commit(self):
+            raise RuntimeError("unexpected storage implementation error")
+
+    with pytest.raises(RuntimeError, match="unexpected storage implementation error"):
+        await verifier.issue(
+            AuthenticatedIdentity(issuer="test", subject="admin"),
+            "192.0.2.15",
+            session_factory=FailingSession,
+        )
+
+
 def test_admin_dependency_rejects_non_admin_identity(client):
     class MemberVerifier:
         def verify(self, token, request):

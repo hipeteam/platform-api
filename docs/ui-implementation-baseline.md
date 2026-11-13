@@ -26,3 +26,5 @@ is retired; its Render deployment definition and CI job are removed.
 - `app/schemas/auth.py` defines the canonical request and response contracts.
 - `app/routes/auth.py` is registered by `app/main.py`; the legacy route wrappers no longer register login handlers.
 - Tests cover the common player/admin login flow and verify retired login paths return 404.
+- SQLAlchemy failures during login or admin workspace/player response preparation return 503; invalid credentials remain 401 and unexpected failures remain generic 500s.
+- Render starts with `python -m alembic upgrade head` and uses `/api/ready` as its health check so schema lag prevents the service from being marked ready.

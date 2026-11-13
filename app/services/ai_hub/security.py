@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from fastapi import Depends, HTTPException, Request, Response, status
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.user import RoleCode
 from app.utils.network import extract_client_ip_from_request
@@ -215,7 +216,7 @@ class AdminSessionVerifier:
                     revoked=False,
                 ))
                 db.commit()
-        except Exception as exc:
+        except SQLAlchemyError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Authentication service is unavailable",
