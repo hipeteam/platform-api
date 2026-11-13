@@ -4,7 +4,6 @@ from typing import Optional
 from packaging import version as packaging_version
 from sqlalchemy.orm import Session, selectinload
 
-from app.config.settings import settings
 from app.models.version import Version, VersionChangelogItem
 from app.schemas.version import (
     ChangelogItem,
@@ -13,6 +12,11 @@ from app.schemas.version import (
     VersionUpdate,
     group_changelog,
 )
+
+# Backlog2Redmine release configuration (hardcoded since B2R is a specific product)
+B2R_GITHUB_ORG = "conghiep1997"
+B2R_GITHUB_REPO = "b2r"
+B2R_ASSET_PATTERN = "Backlog2Redmine-v{version}.zip"
 
 
 def resolve_product(product_slug: Optional[str], name: Optional[str] = None) -> str:
@@ -29,9 +33,9 @@ def resolve_product(product_slug: Optional[str], name: Optional[str] = None) -> 
 PRODUCT_CONFIG = {
     "backlog2redmine": {
         "name_prefix": "Backlog2Redmine",
-        "github_org": settings.github_org,
-        "github_repo": settings.github_repo,
-        "asset_pattern": settings.github_release_asset_pattern,
+        "github_org": B2R_GITHUB_ORG,
+        "github_repo": B2R_GITHUB_REPO,
+        "asset_pattern": B2R_ASSET_PATTERN,
     },
     "table-schema": {
         "name_prefix": "Table Schema",
@@ -48,7 +52,7 @@ class VersionService:
         slug = resolve_product(product_slug)
         config = PRODUCT_CONFIG.get(slug, {
             "name_prefix": slug.title(),
-            "github_org": settings.github_org,
+            "github_org": B2R_GITHUB_ORG,
             "github_repo": slug,
             "asset_pattern": f"{slug}-v{{version}}.zip",
         })
