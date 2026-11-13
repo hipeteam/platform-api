@@ -5,7 +5,7 @@ from sqlalchemy.pool import StaticPool
 from app.config.settings import settings
 
 engine_options = {}
-database_url = settings.database_url
+database_url = settings.get_database_url()
 
 if database_url.startswith("sqlite"):
     engine_options["connect_args"] = {"check_same_thread": False}

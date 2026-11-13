@@ -16,16 +16,26 @@ class Settings(BaseSettings):
     app_port: int = 8000
     database_url_local: str = "sqlite:///./dev-tool-platform.db"
     database_url_production: Optional[str] = None
+    # Accept DATABASE_URL as a fallback for production (common on Render/Heroku).
+    database_url_env: Optional[str] = None
 
-    @property
-    def database_url(self) -> str:
+    def get_database_url(self) -> str:
+        """Resolve the active database URL.
+
+        In production, prefers DATABASE_URL_PRODUCTION, then falls back to
+        DATABASE_URL (common on Render/Heroku). In development, uses the local
+        SQLite file.
+        """
         if self.app_env.lower() == "production":
-            if not self.database_url_production:
-                raise RuntimeError("DATABASE_URL_PRODUCTION must be set when APP_ENV=production")
-            return self._normalize_database_url(self.database_url_production)
+            url = self.database_url_production or self.database_url_env
+            if not url:
+                raise RuntimeError(
+                    "DATABASE_URL_PRODUCTION or DATABASE_URL must be set when APP_ENV=production"
+                )
+            return self._normalize_database_url(url)
         return self._normalize_database_url(self.database_url_local)
 
-    @field_validator("database_url_local", "database_url_production", mode="before")
+    @field_validator("database_url_local", "database_url_production", "database_url_env", mode="before")
     @classmethod
     def _normalize_database_url(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
