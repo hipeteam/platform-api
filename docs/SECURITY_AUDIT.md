@@ -14,8 +14,9 @@ FastAPI backend routes, authentication, authorization, rate limiting, CORS, sess
 - OWASP ZAP (recommended, not yet installed)
 
 ## Auth Routes Audited (source review only, not yet dynamic scanned)
-- `/api/auth/login`, `/register`, `/refresh`, `/logout`, `/me`, `/forgot-password`, `/reset-password`
-- `/api/ai-hub/auth/login`, `/logout`, `/refresh`, `/me`
+- Canonical login: `POST /api/auth/login` for player and admin clients.
+- Other active routes: `/api/auth/register`, `/refresh`, `/logout`, `/me`, `/forgot-password`, `/reset-password`; `/api/ai-hub/auth/logout`, `/refresh`, `/me`.
+- Retired login routes: `/api/anima/accounts/login`, `/api/accounts/login`, `/api/ai-hub/auth/login`.
 
 ## Security Controls Observed
 - Rate limiting: in-memory `AUTH_ATTEMPTS` dict (anima_accounts.py), PostgreSQL shared counters (ai_hub security.py)

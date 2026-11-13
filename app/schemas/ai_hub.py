@@ -10,18 +10,6 @@ from app.models.user import RoleCode
 VALID_ROLE_CODES = tuple(r.value for r in RoleCode)
 
 
-class AdminLoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=120)
-    password: str = Field(min_length=1, max_length=256)
-
-
-class AdminLoginResponse(BaseModel):
-    access_token: str
-    token_type: Literal["bearer"] = "bearer"
-    expires_in: int
-    workspace_id: int
-
-
 class AdminRefreshResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"

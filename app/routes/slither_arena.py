@@ -9,6 +9,7 @@ from typing import List, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 from typing import Dict, Any
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
@@ -17,6 +18,11 @@ from app.config.cors import is_origin_allowed
 from app.database.session import get_db
 from app.models.slither_arena import SlitherPlayerCareer, SlitherScoreRecord
 from app.services.slither_authority import DeathEvent, SlitherAuthority
+from app.services.slither_arena.tickets import (
+    SlitherTicket,
+    issue_ticket,
+    validate_ticket,
+)
 from app.schemas.slither_arena import (
     LeaderboardEntry,
     MatchScoreSubmissionRequest,
@@ -133,7 +139,11 @@ def submit_match_record(
     db.add(match_record)
 
     # 2. Update or create career
-    career = db.query(SlitherPlayerCareer).filter(SlitherPlayerCareer.player_name == clean_name).first()
+    # Use SELECT ... FOR UPDATE to prevent TOCTOU races where two concurrent
+    # submissions for the same player overwrite each other's career stats.
+    career = db.query(SlitherPlayerCareer).filter(
+        SlitherPlayerCareer.player_name == clean_name
+    ).with_for_update().first()
 
     new_achievements: List[str] = []
 
@@ -718,14 +728,60 @@ def get_online_status():
     }
 
 
+# ---------------------------------------------------------------------------
+# Slither Arena WebSocket connection ticket
+# ---------------------------------------------------------------------------
+
+class SlitherTicketRequest(BaseModel):
+    room_id: str = Field(..., min_length=1, max_length=64)
+    skin_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class SlitherTicketResponse(BaseModel):
+    ticket: str
+    ws_url: str
+    expires_at: int  # milliseconds epoch
+
+
+@router.post("/ticket", response_model=SlitherTicketResponse)
+def issue_slither_connection_ticket(
+    payload: SlitherTicketRequest,
+    db: Session = Depends(get_db),
+) -> SlitherTicketResponse:
+    """Issue a single-use WebSocket connection ticket for Slither Arena.
+
+    The client must present this ticket as a query parameter when
+    connecting to the WebSocket endpoint. Tickets are single-use and
+    expire after 5 minutes.
+    """
+    ticket_row = issue_ticket(
+        db,
+        player_id="slither-player",  # Anonymous; identity is not tied to a user account
+        room_id=payload.room_id,
+        skin_id=payload.skin_id,
+    )
+    expires_ms = int(ticket_row.expires_at.timestamp() * 1000)
+    return SlitherTicketResponse(
+        ticket=ticket_row.ticket,
+        ws_url=f"/api/slither/ws/{payload.room_id}",
+        expires_at=expires_ms,
+    )
+
+
 @router.websocket("/ws/{room_id}")
 async def slither_websocket_endpoint(
     websocket: WebSocket,
     room_id: str = "default-arena",
-    player_id: Optional[str] = None,
+    ticket: Optional[str] = None,
     player_name: Optional[str] = None,
     skin_id: Optional[str] = None,
 ):
+    """Slither Arena WebSocket endpoint.
+
+    Requires a valid single-use ticket (issued via POST /slither/ticket).
+    Browser-supplied player IDs/names are NOT trusted; identity is derived
+    from the validated ticket.
+    """
     origin = websocket.headers.get("origin")
     if origin and not is_origin_allowed(
         origin,
@@ -734,9 +790,26 @@ async def slither_websocket_endpoint(
         await websocket.close(code=1008, reason="Origin not allowed")
         return
 
-    pid = player_id or f"p_{uuid4().hex[:8]}"
+    # Validate the connection ticket
+    if not ticket:
+        await websocket.close(code=1008, reason="Connection ticket required")
+        return
+
+    db = next(websocket.app.state.session_factory())
+    try:
+        ticket_row = validate_ticket(db, ticket)
+    finally:
+        db.close()
+
+    if ticket_row is None:
+        await websocket.close(code=1008, reason="Invalid or expired ticket")
+        return
+
+    # Use the ticket's player_id as the authoritative identity.
+    # Browser-supplied player_name/skin_id are ignored.
+    pid = ticket_row.player_id
     pname = (player_name or "Chiến Xà").strip()
-    pskin = skin_id or "gold"
+    pskin = skin_id or ticket_row.skin_id or "gold"
 
     connected = await manager.connect(websocket, room_id, pid, pname, pskin)
     if not connected:

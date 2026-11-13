@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, inspect, text
 
 
 BACKEND = Path(__file__).parents[1]
+HEAD = "202611130038"
 
 
 def _run_alembic(command, env):
@@ -24,6 +25,8 @@ def _fresh_db_env(tmp_path):
     database = tmp_path / "test.sqlite"
     env = os.environ.copy()
     env["DATABASE_URL_LOCAL"] = f"sqlite:///{database.as_posix()}"
+    env.pop("DATABASE_URL", None)
+    env.pop("DATABASE_URL_PRODUCTION", None)
     env["DATABASE_RESET_BACKUP_DIR"] = str(tmp_path / "backups")
     env["APP_ENV"] = "test"
     env["ADMIN_SEED_PASSWORD"] = "Migration!Test_85River"
@@ -57,112 +60,93 @@ def _get_columns(database, table_name):
         engine.dispose()
 
 
-def test_table_columns_are_created_with_their_tables(tmp_path):
-    database, env = _fresh_db_env(tmp_path)
-
-    _run_alembic(["upgrade", "202611100001"], env)
-    assert "password_must_change" in _get_columns(database, "users")
-
-    _run_alembic(["upgrade", "202611100005"], env)
-    assert {
-        "nonce",
-        "expires_at",
-        "player_id",
-        "room_id",
-        "preferred_role",
-        "consumed_at",
-    }.issubset(_get_columns(database, "faction_survival_ticket_nonces"))
-
-
-def test_downgrade_preserves_creation_schema_until_table_is_dropped(tmp_path):
+def test_fresh_upgrade_and_downgrade_chain(tmp_path):
     database, env = _fresh_db_env(tmp_path)
     _run_alembic(["upgrade", "head"], env)
-    assert _get_version(database) == "202611130004"
+    assert _get_version(database) == HEAD
 
     tables = _get_tables(database)
+    assert {
+        "roles",
+        "users",
+        "anima_cloud_saves",
+        "versions",
+        "version_changelog_items",
+        "ai_hub_admin_sessions",
+        "password_reset_tokens",
+        "faction_survival_ticket_nonces",
+        "rate_limit_events",
+        "failed_login_counters",
+    }.issubset(tables)
+    assert "password_must_change" in _get_columns(database, "users")
+
+    engine = create_engine(f"sqlite:///{database.as_posix()}")
+    try:
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT count(*) FROM roles")).scalar_one() == 4
+            assert connection.execute(text("SELECT count(*) FROM users WHERE username='admin'")).scalar_one() == 1
+    finally:
+        engine.dispose()
+
+    _run_alembic(["downgrade", "202611130037"], env)
+    assert _get_version(database) == "202611130037"
+    tables = _get_tables(database)
+    assert "failed_login_counters" in tables
+    engine = create_engine(f"sqlite:///{database.as_posix()}")
+    try:
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT count(*) FROM roles")).scalar_one() == 0
+            assert connection.execute(text("SELECT count(*) FROM users WHERE username='admin'")).scalar_one() == 0
+    finally:
+        engine.dispose()
+
+    _run_alembic(["downgrade", "base"], env)
+    tables = _get_tables(database)
+    assert "users" not in tables
+    assert "roles" not in tables
+    assert "alembic_version" in tables
+
+
+def test_downgrade_individual_table_steps(tmp_path):
+    database, env = _fresh_db_env(tmp_path)
+    _run_alembic(["upgrade", "202611130037"], env)
+    assert "failed_login_counters" in _get_tables(database)
+    assert "rate_limit_events" in _get_tables(database)
+
+    _run_alembic(["downgrade", "202611130036"], env)
+    assert _get_version(database) == "202611130036"
+    tables = _get_tables(database)
+    assert "failed_login_counters" not in tables
+    assert "rate_limit_events" in tables
+
+    _run_alembic(["downgrade", "202611130035"], env)
+    assert _get_version(database) == "202611130035"
+    tables = _get_tables(database)
+    assert "rate_limit_events" not in tables
     assert "faction_survival_ticket_nonces" in tables
 
-    _run_alembic(["downgrade", "202611100005"], env)
-    assert _get_version(database) == "202611100005"
-    assert {
-        "player_id",
-        "room_id",
-        "preferred_role",
-        "consumed_at",
-    }.issubset(_get_columns(database, "faction_survival_ticket_nonces"))
-
-    _run_alembic(["downgrade", "202611100004"], env)
-    assert _get_version(database) == "202611100004"
-
+    _run_alembic(["downgrade", "202611130034"], env)
+    assert _get_version(database) == "202611130034"
     tables = _get_tables(database)
     assert "faction_survival_ticket_nonces" not in tables
     assert "password_reset_tokens" in tables
 
-
-def test_downgrade_0004_to_0003_removes_password_reset_tokens(tmp_path):
-    database, env = _fresh_db_env(tmp_path)
-    _run_alembic(["upgrade", "head"], env)
-
-    _run_alembic(["downgrade", "202611100003"], env)
-    assert _get_version(database) == "202611100003"
-
+    _run_alembic(["downgrade", "202611130033"], env)
+    assert _get_version(database) == "202611130033"
     tables = _get_tables(database)
     assert "password_reset_tokens" not in tables
     assert "ai_hub_admin_sessions" in tables
 
 
-def test_downgrade_0003_to_0002_removes_ai_hub_admin_sessions(tmp_path):
+def test_upgrade_head_twice_is_stable(tmp_path):
     database, env = _fresh_db_env(tmp_path)
     _run_alembic(["upgrade", "head"], env)
-
-    _run_alembic(["downgrade", "202611100002"], env)
-    assert _get_version(database) == "202611100002"
-
-    tables = _get_tables(database)
-    assert "ai_hub_admin_sessions" not in tables
-
-
-def test_downgrade_0002_to_0001_removes_seeded_data(tmp_path):
-    database, env = _fresh_db_env(tmp_path)
     _run_alembic(["upgrade", "head"], env)
-
-    _run_alembic(["downgrade", "202611100001"], env)
-    assert _get_version(database) == "202611100001"
-
+    assert _get_version(database) == HEAD
     engine = create_engine(f"sqlite:///{database.as_posix()}")
     try:
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT count(*) FROM users WHERE id = 'usr_admin_root_1'")
-            ).scalar_one() == 0
-            assert connection.execute(
-                text("SELECT count(*) FROM roles WHERE is_system = true")
-            ).scalar_one() == 0
-            assert connection.execute(
-                text(
-                    "SELECT count(*) FROM ai_hub_platform_quota_resets "
-                    "WHERE source = 'SYSTEM_DEFAULT'"
-                )
-            ).scalar_one() == 0
+            assert connection.execute(text("SELECT count(*) FROM roles WHERE is_system = true")).scalar_one() == 4
+            assert connection.execute(text("SELECT count(*) FROM users WHERE id = 'usr_admin_root_1'")).scalar_one() == 1
     finally:
         engine.dispose()
-
-
-def test_full_downgrade_head_to_0001_step_by_step(tmp_path):
-    database, env = _fresh_db_env(tmp_path)
-    _run_alembic(["upgrade", "head"], env)
-    assert _get_version(database) == "202611130004"
-
-    for target in ("202611100004", "202611100003", "202611100002", "202611100001"):
-        _run_alembic(["downgrade", target], env)
-        assert _get_version(database) == target
-
-    tables = _get_tables(database)
-    assert "roles" in tables
-    assert "users" in tables
-    assert "password_must_change" in _get_columns(database, "users")
-    assert "versions" in tables
-    assert "version_changelog_items" in tables
-    assert "faction_survival_ticket_nonces" not in tables
-    assert "password_reset_tokens" not in tables
-    assert "ai_hub_admin_sessions" not in tables

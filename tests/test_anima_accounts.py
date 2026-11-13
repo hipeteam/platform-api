@@ -36,7 +36,7 @@ def test_guest_progress_binds_once_and_downloads_on_another_login(client: TestCl
     assert stale.status_code == 409
 
     other_device = client.post(
-        "/api/anima/accounts/login",
+        "/api/auth/login",
         json={"username": "hiep", "password": "secret12"},
     )
     assert other_device.status_code == 200
@@ -78,7 +78,7 @@ def test_register_rejects_duplicate_username_and_bad_password(client: TestClient
         json={**body, "email": "other@example.com"},
     )
     assert conflict.status_code == 409
-    denied = client.post("/api/anima/accounts/login", json={"username": "nova", "password": "wrong-pass"})
+    denied = client.post("/api/auth/login", json={"username": "nova", "password": "wrong-pass"})
     weak = client.post(
         "/api/anima/accounts/register",
         json={"username": "demo", "email": "demo2@example.com", "display_name": "Demo", "password": "secret12"},
@@ -88,7 +88,7 @@ def test_register_rejects_duplicate_username_and_bad_password(client: TestClient
         json={"username": "river", "email": "river@example.com", "display_name": "River", "password": "secret1"},
     )
     assert denied.status_code == 401
-    missing = client.post("/api/anima/accounts/login", json={"username": "nobody", "password": "secret12"})
+    missing = client.post("/api/auth/login", json={"username": "nobody", "password": "secret12"})
     assert missing.status_code == 401
     assert weak.status_code == 422
     assert short.status_code == 422
@@ -137,7 +137,7 @@ def test_profile_update_changes_name_and_email_without_changing_username(client:
     assert taken.status_code == 409
 
     relogin = client.post(
-        "/api/anima/accounts/login",
+        "/api/auth/login",
         json={"username": "hiep2@example.com", "password": "secret12"},
     )
     assert relogin.status_code == 200

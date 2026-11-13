@@ -35,7 +35,7 @@
 | Feature | Status | Entry point | Functionality | Dependencies | Limitations | Evidence |
 |---|---|---|---|---|---|---|
 | Identity verification | Partial | `app/services/ai_hub/security.py` | `require_identity` dependency, bearer token | `AdminSessionVerifier`, `UnconfiguredIdentityVerifier` | Fail-closed (503) until OIDC/JWT configured | `app/services/ai_hub/security.py` |
-| Admin sessions | Implemented | `POST /api/ai-hub/auth/login` | Password-based admin login, bearer session token | `AdminSessionVerifier`, `system_users` | Dev-only default admin; prod requires seeded admin | `app/services/ai_hub/security.py`, `app/routes/ai_hub.py` |
+| Admin sessions | Implemented | `POST /api/auth/login` | Shared password login; admin login also provisions the AI Hub workspace and bearer session | `AdminSessionVerifier`, `system_users` | Dev-only default admin; prod requires seeded admin | `app/services/auth_service.py`, `app/routes/auth.py` |
 | Workspace membership | Implemented | `app/services/ai_hub/workspaces.py` | Resolve identity, require membership/role | `UserIdentity`, `Workspace`, `WorkspaceMembership` | Auto-grants owner role to admins | `app/services/ai_hub/workspaces.py` |
 | Provider accounts | Implemented | `app/models/ai_hub.py` | ProviderAccount, CredentialReference, RoutingPolicy | SQLAlchemy | No UI for account management | `app/models/ai_hub.py` |
 | Account routing | Implemented | `app/services/ai_hub/routing.py` | Select account by policy, manual override, health | `PolicyDecision`, `account_health` | Manual mode requires explicit selection | `app/services/ai_hub/routing.py` |

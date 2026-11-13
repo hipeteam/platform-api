@@ -72,14 +72,14 @@ def test_forgot_password_flow(client: TestClient, monkeypatch: pytest.MonkeyPatc
 
     # 7. Login with old password fails
     fail_login = client.post(
-        "/api/anima/accounts/login",
+        "/api/auth/login",
         json={"identifier": "resetuser1", "password": "Password123!"},
     )
     assert fail_login.status_code == 401
 
     # 8. Login with new password succeeds
     succ_login = client.post(
-        "/api/anima/accounts/login",
+        "/api/auth/login",
         json={"identifier": "resetuser1", "password": "NewSecretPassword1!"},
     )
     assert succ_login.status_code == 200

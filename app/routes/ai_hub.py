@@ -23,8 +23,6 @@ from app.schemas.ai_hub import (
     AccountCreateRequest,
     AccountResponse,
     ActivityEventResponse,
-    AdminLoginRequest,
-    AdminLoginResponse,
     AdminRefreshResponse,
     AdminUserCreateRequest,
     AdminUserItemResponse,
@@ -60,55 +58,10 @@ from app.services.ai_hub.security import (
     set_session_cookie,
 )
 from app.services.ai_hub.usage import list_usage
-from app.services.ai_hub.workspaces import ensure_admin_workspace, require_workspace_membership, require_workspace_role
+from app.services.ai_hub.workspaces import require_workspace_membership, require_workspace_role
 from app.services.system_user_passwords import hash_password as hash_sys_password
-from app.services.system_users import authenticate_admin_user
 
 router = APIRouter(prefix="/ai-hub", tags=["ai-hub"])
-
-
-@router.post("/auth/login", response_model=AdminLoginResponse)
-async def admin_login(payload: AdminLoginRequest, response: Response, request: Request, db: Session = Depends(get_db)) -> AdminLoginResponse:
-    response.headers["Deprecation"] = "true"
-    response.headers["Sunset"] = "2027-06-01"
-    response.headers["Migration-Path"] = "/api/auth/login"
-    verifier = getattr(request.app.state, "ai_hub_identity_verifier", None)
-    client_key = request.client.host if request.client else "unknown"
-    if isinstance(verifier, AdminSessionVerifier):
-        await verifier.check_login_allowed(client_key)
-        user = authenticate_admin_user(db, payload.username, payload.password)
-        if user is None:
-            await verifier.record_failed_login(client_key)
-            raise HTTPException(status_code=401, detail="Invalid admin credentials")
-        user.last_login_at = datetime.now(timezone.utc)
-        identity = AuthenticatedIdentity(
-            issuer="db://system-users",
-            subject=str(user.id),
-            display_name=user.username,
-            roles=(user.role,),
-            scopes=("ai_hub:admin",) if user.role in RoleCode.admin_roles() else (),
-        )
-        token, expires_in = await verifier.issue(
-            identity,
-            client_key,
-            getattr(request.app.state, "auth_session_factory", None),
-        )
-    else:
-        raise HTTPException(status_code=404, detail="Admin login is not configured")
-
-    app_settings = request.app.state.settings
-    try:
-        membership = ensure_admin_workspace(
-            db,
-            identity,
-            name=app_settings.ai_hub_admin_workspace_name,
-            slug=app_settings.ai_hub_admin_workspace_slug,
-        )
-    except Exception:
-        await verifier.revoke(token, request)
-        raise
-    set_session_cookie(response, request, token, expires_in)
-    return AdminLoginResponse(access_token=token, expires_in=expires_in, workspace_id=membership.workspace_id)
 
 
 @router.post("/auth/logout", status_code=204)
@@ -284,9 +237,20 @@ def list_roles(identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), 
 
 
 @router.get("/users", response_model=list[AdminUserItemResponse])
-def list_users(identity: AuthenticatedIdentity = Depends(require_ai_hub_admin), db: Session = Depends(get_db)) -> list[AdminUserItemResponse]:
-    users = db.query(User).order_by(User.created_at.desc()).all()
-    saves = {s.user_id: s for s in db.query(UserCloudSave).all()}
+def list_users(
+    identity: AuthenticatedIdentity = Depends(require_ai_hub_admin),
+    db: Session = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> list[AdminUserItemResponse]:
+    users = db.query(User).order_by(User.created_at.desc()).limit(limit).offset(offset).all()
+    # Batch-load cloud saves only for the users being returned (avoids loading
+    # all saves into memory when only a page is requested).
+    user_ids = [u.id for u in users]
+    saves = {
+        s.user_id: s
+        for s in db.query(UserCloudSave).filter(UserCloudSave.user_id.in_(user_ids)).all()
+    } if user_ids else {}
     items: list[AdminUserItemResponse] = []
 
     for u in users:

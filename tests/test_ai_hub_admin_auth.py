@@ -10,12 +10,18 @@ from app.services.ai_hub.security import AdminSessionVerifier, AuthenticatedIden
 from app.services.system_users import create_admin_user
 
 
-def test_test_environment_has_no_admin_login_by_default(client):
-    response = client.post(
+def test_ai_hub_login_is_available_only_at_the_canonical_route(client):
+    legacy = client.post(
         "/api/ai-hub/auth/login",
         json={"username": "admin", "password": "Strong-Password-For-Test!77"},
     )
-    assert response.status_code == 404
+    assert legacy.status_code == 404
+
+    canonical = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "Strong-Password-For-Test!77"},
+    )
+    assert canonical.status_code == 401
 
 
 def test_production_starts_with_database_admin_sessions():
@@ -40,6 +46,7 @@ def test_development_uses_database_admin_sessions_without_password_env():
 def test_seeded_admin_logs_in_and_receives_admin_bearer_session(client):
     client.app.state.settings.app_env = "production"
     verifier = AdminSessionVerifier(session_factory=client.app.state.auth_session_factory)
+    client.app.state.auth_session_verifier = verifier
     client.app.state.ai_hub_identity_verifier = verifier
     db = next(client.app.dependency_overrides[get_db]())
     try:
@@ -48,13 +55,14 @@ def test_seeded_admin_logs_in_and_receives_admin_bearer_session(client):
         db.close()
 
     response = client.post(
-        "/api/ai-hub/auth/login",
+        "/api/auth/login",
         json={"username": "admin", "password": "OakRiver!72Cobalt_Sun"},
     )
     assert response.status_code == 200
     assert "secure" in response.headers["set-cookie"].lower()
     assert "samesite=none" in response.headers["set-cookie"].lower()
     token = response.json()["access_token"]
+    assert response.json()["workspace_id"] > 0
     headers = {"Authorization": f"Bearer {token}"}
     identity = client.get("/api/ai-hub/auth/me", headers=headers)
     assert identity.status_code == 200
@@ -79,16 +87,18 @@ def test_seeded_admin_logs_in_and_receives_admin_bearer_session(client):
 
 
 def test_database_admin_login_rejects_wrong_password(client):
-    client.app.state.ai_hub_identity_verifier = AdminSessionVerifier(
+    verifier = AdminSessionVerifier(
         session_factory=client.app.state.auth_session_factory
     )
+    client.app.state.auth_session_verifier = verifier
+    client.app.state.ai_hub_identity_verifier = verifier
     db = next(client.app.dependency_overrides[get_db]())
     try:
         create_admin_user(db, "admin", "OakRiver!72Cobalt_Sun")
     finally:
         db.close()
     response = client.post(
-        "/api/ai-hub/auth/login",
+        "/api/auth/login",
         json={"username": "admin", "password": "wrong-password"},
     )
     assert response.status_code == 401

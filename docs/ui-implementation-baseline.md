@@ -20,10 +20,9 @@ is retired; its Render deployment definition and CI job are removed.
 
 ## Auth unification (2026-11-13)
 
-- `app/services/auth_service.py` (new): unified `login_user()` / `logout_user()` supporting both `pbkdf2` and `pbkdf2_sha256` hash formats, rate-limited via `AdminSessionVerifier`, single `devnexus_session` cookie.
-- `app/schemas/auth.py` (new): `UnifiedLoginRequest`, `UnifiedLoginResponse`, `UnifiedLogoutResponse` schemas.
-- `app/routes/auth.py` (new): `/auth/login`, `/auth/logout`, `/auth/me` routes.
-- `app/routes/anima_accounts.py`: `login_account` delegates to `login_user()`; `LoginBody.username` max_length 32→120; `/forgot-password` returns generic 200; `_secret()` fail-fast outside dev/test.
-- `app/services/ai_hub/security.py`: removed dead duplicate `raise`.
-- `app/utils/datetime.py` (new): `utc_now_naive()` replaces all 19 `datetime.utcnow()` calls.
-- Tests: 218 passed, 6 pre-existing migration failures (unchanged).
+- `app/services/auth_service.py`: shared `login_user()` / `logout_user()` supports both `pbkdf2` and `pbkdf2_sha256` hashes and uses the shared session verifier.
+- `POST /api/auth/login` is the sole login endpoint for player and admin clients. It accepts `username` (username or email), returns the common session and player fields, and provisions the AI Hub workspace for admin/owner users.
+- Retired login routes: `/api/anima/accounts/login`, `/api/accounts/login`, and `/api/ai-hub/auth/login`. Frontend clients use `/api/auth/login`; account registration, profile, refresh, and logout routes remain available.
+- `app/schemas/auth.py` defines the canonical request and response contracts.
+- `app/routes/auth.py` is registered by `app/main.py`; the legacy route wrappers no longer register login handlers.
+- Tests cover the common player/admin login flow and verify retired login paths return 404.

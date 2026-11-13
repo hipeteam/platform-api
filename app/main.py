@@ -294,6 +294,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.include_router(battle_pets.router, prefix="/api")
     app.include_router(faction_survival.router, prefix="/api")
     app.include_router(slither_arena.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
     app.include_router(anima_accounts.auth_router, prefix="/api")
     app.include_router(anima_accounts.accounts_router, prefix="/api")
     app.include_router(anima_accounts.router, prefix="/api")

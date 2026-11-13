@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -17,8 +17,13 @@ router = APIRouter(prefix="/versions", tags=["versions"])
 
 
 @router.get("", response_model=list[VersionResponse])
-def list_versions(product: Optional[str] = None, db: Session = Depends(get_db)):
-    return VersionService.get_versions(db, product_slug=product)
+def list_versions(
+    product: Optional[str] = None,
+    db: Session = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    return VersionService.get_versions(db, product_slug=product, limit=limit, offset=offset)
 
 
 @router.get("/latest", response_model=VersionResponse)

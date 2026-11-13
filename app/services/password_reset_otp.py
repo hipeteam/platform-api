@@ -39,22 +39,31 @@ class PasswordResetOtpService:
 
     # ------------------------------------------------------------------
     def create_otp(self, email: str) -> str:
-        """Invalidate any existing OTP for *email* and create a fresh one.
+        """Generate a new OTP for *email* and store it for later verification.
 
-        Returns the plaintext OTP code (6 digits).  The caller is responsible
+        Returns the plaintext OTP that should be delivered to the user
         for delivering this to the user (e.g. via email).
         """
         email = email.strip().lower()
         otp = _generate_otp()
         expires_at = _now_utc() + timedelta(minutes=TTL_MINUTES)
 
-        # Delete any stale tokens for this email first (one token per user).
-        self._db.query(PasswordResetToken).filter(
-            PasswordResetToken.email == email
-        ).delete(synchronize_session=False)
-
-        token = PasswordResetToken(email=email, otp=otp, expires_at=expires_at, used=False)
-        self._db.add(token)
+        # Use a transaction with row locking to prevent TOCTOU races where
+        # two concurrent requests both delete the old token and both insert.
+        with self._db.begin_nested():
+            existing = (
+                self._db.query(PasswordResetToken)
+                .filter(PasswordResetToken.email == email)
+                .with_for_update()
+                .first()
+            )
+            if existing is not None:
+                existing.otp = otp
+                existing.expires_at = expires_at
+                existing.used = False
+            else:
+                token = PasswordResetToken(email=email, otp=otp, expires_at=expires_at, used=False)
+                self._db.add(token)
         self._db.commit()
         return otp
 

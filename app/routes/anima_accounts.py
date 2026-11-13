@@ -14,12 +14,13 @@ import sqlalchemy as sa
 from app.utils.datetime import utc_now_naive
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from pydantic import AliasChoices, BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.anima_account import AnimaCloudSave, AnimaPlayer
 from app.models.user import RoleCode
+from app.schemas.auth import PlayerResponse
 from app.services.anima_save_guard import guard_snapshot
 from app.services.system_user_passwords import verify_password as verify_sys_password
 from app.services.otp_email import send_otp_email
@@ -101,36 +102,6 @@ class ProfileBody(BaseModel):
         if len(self.display_name) < 2 or "<" in self.display_name or ">" in self.display_name:
             raise ValueError("Tên hiển thị không hợp lệ.")
         return self
-
-
-class LoginBody(BaseModel):
-    identifier: str = Field(
-        ...,
-        min_length=3,
-        max_length=120,
-        description="Username or email address",
-        validation_alias=AliasChoices("identifier", "username"),
-    )
-    password: str = Field(..., min_length=6, max_length=128)
-
-    @model_validator(mode="after")
-    def normalize_identifier(self) -> "LoginBody":
-        self.identifier = self.identifier.strip().lower()
-        return self
-
-
-class PlayerResponse(BaseModel):
-    id: str
-    username: str
-    email: str
-    display_name: str
-    role: str = "member"
-    permissions_json: Optional[Any] = None
-    is_active: bool = True
-    starter_claimed: bool = False
-    pet_count: int = 0
-    created_at: Optional[str] = None
-    last_login_at: Optional[str] = None
 
 
 class ChangePasswordBody(BaseModel):
@@ -321,39 +292,6 @@ async def register_account(
         expires_in=expires_in,
         player=to_player(player, db),
     )
-
-
-def _add_deprecation_headers(response: Response, sunset: str = "2027-06-01", migration_path: str = "/api/auth/login") -> None:
-    """Add Deprecation and Sunset headers to indicate the route is legacy."""
-    response.headers["Deprecation"] = "true"
-    response.headers["Sunset"] = sunset
-    response.headers["Migration-Path"] = migration_path
-
-
-@router.post("/login", response_model=AuthResponse)
-async def login_account(
-    payload: LoginBody,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-) -> AuthResponse:
-    limit_auth_attempts(request, "login", 10)
-    from app.services.auth_service import login_user
-    result = await login_user(
-        identifier=payload.identifier,
-        password=payload.password,
-        request=request,
-        response=response,
-        db=db,
-    )
-    auth_response = AuthResponse(
-        token=result.token,
-        access_token=result.access_token,
-        expires_in=result.expires_in,
-        player=to_player(result.user, db),
-    )
-    _add_deprecation_headers(response)
-    return auth_response
 
 
 @router.post("/refresh", response_model=AuthResponse)
@@ -548,7 +486,6 @@ for r in (auth_router, accounts_router):
     r.add_api_route("/me", read_current_profile, methods=["GET"], response_model=PlayerResponse)
     r.add_api_route("/profile/change-password", change_password, methods=["POST"], response_model=dict[str, str])
     r.add_api_route("/register", register_account, methods=["POST"], response_model=AuthResponse, status_code=201)
-    r.add_api_route("/login", login_account, methods=["POST"], response_model=AuthResponse)
     r.add_api_route("/profile", update_profile, methods=["PATCH"], response_model=PlayerResponse)
     r.add_api_route("/forgot-password", forgot_password, methods=["POST"], response_model=dict[str, str])
     r.add_api_route("/reset-password", reset_password, methods=["POST"], response_model=dict[str, str])

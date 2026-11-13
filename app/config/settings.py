@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     ai_hub_admin_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     ai_hub_admin_workspace_name: str = "AI Hub Administration"
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
-    alembic_expected_head: str = "202611130004"
+    alembic_expected_head: str = "202611130038"
     app_timezone: str = "Asia/Ho_Chi_Minh"
 
     # Database connection pooling (PostgreSQL only; SQLite uses StaticPool)
