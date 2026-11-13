@@ -19,6 +19,7 @@ Seed contents:
 
 import json
 from pathlib import Path
+from app.config.settings import settings
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -136,24 +137,29 @@ def upgrade() -> None:
         # ------------------------------------------------------------------ #
         # 3. Initial Admin Account                                            #
         # NOTE: The admin password is NOT hardcoded. It is read from the       #
-        # ADMIN_SEED_PASSWORD environment variable. If not set, a strong      #
-        # random password is generated and printed to stdout during migration #
-        # so the operator can retrieve it securely.                            #
+        # ADMIN_SEED_PASSWORD setting. Production requires it to be configured.#
         # ------------------------------------------------------------------ #
-        import os
         import secrets
         import string
 
-        initial_admin_password = os.environ.get("ADMIN_SEED_PASSWORD")
+        initial_admin_password = (
+            settings.admin_seed_password.get_secret_value()
+            if settings.admin_seed_password is not None
+            and settings.admin_seed_password.get_secret_value().strip()
+            else None
+        )
         if initial_admin_password:
             print("[migration 202611100002] Admin password provided via ADMIN_SEED_PASSWORD env var.")
         else:
+            if settings.app_env.lower() == "production":
+                raise RuntimeError(
+                    "ADMIN_SEED_PASSWORD must be set before creating the production admin account."
+                )
             alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
             initial_admin_password = "".join(secrets.choice(alphabet) for _ in range(32))
             print(
-                f"[migration 202611100002] CRITICAL: ADMIN_SEED_PASSWORD not set. "
-                f"Generated random admin password: {initial_admin_password} "
-                "(store this securely; you will be forced to change it on first login.)"
+                "[migration 202611100002] Generated a random non-production admin password; "
+                "it was not written to logs. Set ADMIN_SEED_PASSWORD to choose a known password."
             )
 
         admin_pass_hash = hash_sys_password(initial_admin_password)

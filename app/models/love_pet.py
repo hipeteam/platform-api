@@ -126,7 +126,7 @@ class UserPet(Base):
     __tablename__ = "user_pets"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    user_id = Column(String(100), nullable=False, index=True, default="default_caretaker")
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     species_id = Column(String(50), ForeignKey("pet_species_catalog.id"), nullable=False, index=True)
     name = Column(String(100), nullable=False, default="Buddy")
     stage = Column(Enum(PetStage), nullable=False, default=PetStage.BABY)

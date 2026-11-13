@@ -6,7 +6,8 @@ from app.database.session import Base
 from app.models import ai_hub, anima_account, battle_pet, love_pet, slither_arena, system_user, version  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+database_url = settings.get_database_url()
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 if config.config_file_name:
     fileConfig(config.config_file_name)
 target_metadata = Base.metadata
@@ -25,7 +26,7 @@ def ensure_version_table(connection):
         connection.exec_driver_sql("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(255)")
 
 def run_migrations_offline():
-    context.configure(url=settings.database_url, target_metadata=target_metadata, literal_binds=True, compare_type=True)
+    context.configure(url=database_url, target_metadata=target_metadata, literal_binds=True, compare_type=True)
     with context.begin_transaction(): context.run_migrations()
 
 def run_migrations_online():

@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import uuid4
 
+import sqlalchemy as sa
 from app.utils.datetime import utc_now_naive
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
@@ -432,25 +433,67 @@ def write_save(
     encoded = str(payload.snapshot)
     if len(encoded) > MAX_SNAPSHOT_BYTES:
         raise HTTPException(status_code=413, detail="Bản lưu quá lớn.")
+
     row = db.query(AnimaCloudSave).filter(AnimaCloudSave.player_id == player.id).first()
     try:
         guard_snapshot(payload.snapshot, row.snapshot if row else None)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
     current = row.revision if row else 0
     if payload.base_revision != current:
         raise HTTPException(
             status_code=409,
             detail={"message": "Bản trên máy chủ mới hơn.", "revision": current, "snapshot": row.snapshot if row else None},
         )
+
     now = utc_now_naive()
+
+    # Atomic conditional write: only update if the revision still matches.
+    # This prevents TOCTOU races where two concurrent requests both read
+    # the same revision and both attempt to write.
     if row is None:
+        # First-time save: use INSERT with a guard against a race where
+        # another request inserted between our read and this insert.
+        existing = db.query(AnimaCloudSave).filter(
+            AnimaCloudSave.player_id == player.id
+        ).with_for_update().first()
+        if existing is not None:
+            # Another request won the race; return their revision.
+            raise HTTPException(
+                status_code=409,
+                detail={"message": "Bản trên máy chủ mới hơn.", "revision": existing.revision, "snapshot": existing.snapshot},
+            )
         row = AnimaCloudSave(player_id=player.id, revision=1, snapshot=payload.snapshot, updated_at=now)
         db.add(row)
+        db.flush()
     else:
-        row.revision = current + 1
+        # Conditional UPDATE: only writes if revision hasn't changed.
+        result = db.execute(
+            sa.update(AnimaCloudSave)
+            .where(
+                AnimaCloudSave.player_id == player.id,
+                AnimaCloudSave.revision == payload.base_revision,
+            )
+            .values(revision=payload.base_revision + 1, snapshot=payload.snapshot, updated_at=now)
+        )
+        if result.rowcount == 0:
+            # Another request modified the row between our read and write.
+            refreshed = db.query(AnimaCloudSave).filter(
+                AnimaCloudSave.player_id == player.id
+            ).first()
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Bản trên máy chủ mới hơn.",
+                    "revision": refreshed.revision if refreshed else 0,
+                    "snapshot": refreshed.snapshot if refreshed else None,
+                },
+            )
+        row.revision = payload.base_revision + 1
         row.snapshot = payload.snapshot
         row.updated_at = now
+
     db.commit()
     return SaveResponse(revision=row.revision, snapshot=row.snapshot, updated_at=row.updated_at.isoformat())
 

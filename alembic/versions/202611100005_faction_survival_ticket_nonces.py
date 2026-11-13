@@ -19,6 +19,10 @@ def upgrade() -> None:
         "faction_survival_ticket_nonces",
         sa.Column("nonce", sa.String(128), primary_key=True),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("player_id", sa.String(64), nullable=False, server_default=""),
+        sa.Column("room_id", sa.String(128), nullable=False, server_default=""),
+        sa.Column("preferred_role", sa.String(64), nullable=True),
+        sa.Column("consumed_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.create_index(
         "ix_faction_survival_ticket_nonces_expires_at",

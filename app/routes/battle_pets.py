@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import random
+import secrets
 import time
 import uuid
 from pathlib import Path
@@ -505,7 +506,20 @@ def social_interact(payload: SocialInteractionRequest, db: Session = Depends(get
 @router.post("/realtime/ticket", response_model=RealtimeTicketResponse)
 def generate_realtime_connection_ticket(payload: RealtimeTicketRequest):
     """Generate an HMAC connection ticket for Anima Arena realtime multiplayer WebSocket."""
-    secret = os.environ.get("TICKET_SECRET", "dev_local_ticket_secret_placeholder_32chars")
+    secret = os.environ.get("TICKET_SECRET")
+    app_env = os.environ.get("APP_ENV", "development")
+
+    if not secret:
+        if app_env.lower() == "production":
+            raise HTTPException(
+                status_code=503,
+                detail="Realtime ticket signing is not configured. Set TICKET_SECRET in production.",
+            )
+        # Development fallback: use a random secret per process so tickets
+        # cannot be forged across process restarts, but they are still
+        # verifiable within a single running process.
+        secret = "dev-local-ticket-secret-" + secrets.token_hex(16)
+
     ws_url = os.environ.get("REALTIME_WS_URL", "/api/battle-pets/ws/pvp/lobby")
     expires_at = int(time.time() * 1000) + 60000
 

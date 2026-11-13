@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ROOT_DIR = Path(__file__).resolve().parents[3]
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     database_url_production: Optional[str] = None
     # Accept DATABASE_URL as a fallback for production (common on Render/Heroku).
     database_url_env: Optional[str] = None
+    admin_seed_password: Optional[SecretStr] = None
 
     def get_database_url(self) -> str:
         """Resolve the active database URL.
@@ -54,7 +55,7 @@ class Settings(BaseSettings):
     ai_hub_admin_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     ai_hub_admin_workspace_name: str = "AI Hub Administration"
     ai_hub_admin_workspace_slug: str = "ai-hub-admin"
-    alembic_expected_head: str = "202611130003"
+    alembic_expected_head: str = "202611130004"
     app_timezone: str = "Asia/Ho_Chi_Minh"
 
     # Database connection pooling (PostgreSQL only; SQLite uses StaticPool)
@@ -94,8 +95,10 @@ class Settings(BaseSettings):
     ai_hub_session_cookie_samesite: str = "lax"
 
     # Love Lab (Xưởng tình yêu) access credentials
-    love_lab_access_password: str = "1997"
-    love_lab_secret_salt: str = "devnexus_love_lab_secret_salt_2026"
+    # These MUST be set via environment variables; no default values are provided
+    # to prevent accidental use of well-known credentials in production.
+    love_lab_access_password: Optional[str] = None
+    love_lab_secret_salt: Optional[str] = None
 
     # Gmail SMTP for transactional emails (forgot-password OTP etc.)
     # Use a Google App Password (16 chars) -- never your real Gmail password.

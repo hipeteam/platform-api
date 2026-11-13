@@ -61,7 +61,12 @@ async def rate_limit_middleware(request: Request, call_next):
     # Extract client IP considering trusted proxies
     client_ip = extract_client_ip_from_request(request)
 
-    # Bypass in dev/test environment for localhost
+    # Bypass rate limiting for localhost in non-production environments.
+    # This is intentional: local development and test runs should not be
+    # subject to rate limits. In production, rate limiting is always applied.
+    # SECURITY NOTE: If this codebase is deployed to a shared dev/staging
+    # environment accessible from the internet, consider removing this bypass
+    # or applying a higher (but non-zero) limit for non-production.
     if settings and getattr(settings, "app_env", "").lower() != "production":
         if client_ip in ("127.0.0.1", "::1", "localhost", "testclient"):
             return await call_next(request)

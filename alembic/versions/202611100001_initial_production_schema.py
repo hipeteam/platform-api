@@ -74,6 +74,7 @@ def upgrade() -> None:
         sa.Column("permissions_json", sa.JSON(), nullable=False, server_default="[]"),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("starter_claimed", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("password_must_change", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "created_at",
