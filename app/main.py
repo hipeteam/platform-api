@@ -24,14 +24,18 @@ from app.models import love_pet as love_pet_models  # noqa: F401
 from app.models import slither_arena as slither_arena_models  # noqa: F401
 from app.models import system_user as system_user_models  # noqa: F401
 from app.models import version as version_models  # noqa: F401
+from app.models import happy_club as happy_club_models  # noqa: F401
+from app.models import agentflow as agentflow_models  # noqa: F401
 from app.observability import configure_logging, record_event, record_exception
 from app.routes import (
+    agentflow,
     ai_hub,
     anima_accounts,
     auth,
     battle_pets,
     faction_survival,
     gateway,
+    happy_club,
     love_lab,
     pet_world,
     slither_arena,
@@ -40,6 +44,7 @@ from app.routes import (
 from app.security import rate_limit_middleware, sanitize_request_id
 from app.services.ai_hub.security import AdminSessionVerifier
 from app.services.faction_survival.room_manager import FactionSurvivalRoomManager
+from app.services.happy_club.realtime import HappyClubRealtimeManager
 
 
 def mask_database_url(database_url: str) -> str:
@@ -84,6 +89,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
 
     is_production = app_settings.app_env.lower() == "production"
     faction_survival_room_manager = FactionSurvivalRoomManager()
+    happy_club_realtime_manager = HappyClubRealtimeManager()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -98,6 +104,10 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         except Exception as exc:
             record_exception("database_connection_failed", exc, status="FAILED")
             raise
+        try:
+            happy_club_realtime_manager._db_session_factory = getattr(app.state, "db_session_factory", None)
+        except Exception:
+            pass
         tick_task = asyncio.create_task(_run_faction_survival_ticks(faction_survival_room_manager))
         try:
             yield
@@ -131,6 +141,17 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
                 errors.append(exc)
                 record_exception("shutdown_room_manager_failed", exc, status="FAILED")
             try:
+                await asyncio.wait_for(
+                    asyncio.shield(happy_club_realtime_manager.shutdown()),
+                    timeout=shutdown_timeout,
+                )
+                record_event("shutdown_happy_club_realtime", status="OK")
+            except asyncio.TimeoutError:
+                record_event("shutdown_happy_club_realtime_timeout", status="TIMEOUT")
+            except Exception as exc:
+                errors.append(exc)
+                record_exception("shutdown_happy_club_realtime_failed", exc, status="FAILED")
+            try:
                 dispose_engine()
                 record_event("shutdown_database_disposed", status="OK")
             except Exception as exc:
@@ -151,8 +172,14 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.state.settings = app_settings
     app.state.feature_flags = flags
     app.state.faction_survival_room_manager = faction_survival_room_manager
+    app.state.happy_club_realtime_manager = happy_club_realtime_manager
     auth_session_factory = sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
     app.state.auth_session_factory = auth_session_factory
+    app.state.db_session_factory = auth_session_factory
+    try:
+        happy_club_realtime_manager._db_session_factory = auth_session_factory
+    except Exception:
+        pass
     app.state.faction_survival_ticket_validator = faction_survival.create_ticket_validator(
         session_factory=auth_session_factory,
     )
@@ -293,11 +320,13 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.include_router(pet_world.router, prefix="/api")
     app.include_router(battle_pets.router, prefix="/api")
     app.include_router(faction_survival.router, prefix="/api")
+    app.include_router(happy_club.router, prefix="/api")
     app.include_router(slither_arena.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(anima_accounts.auth_router, prefix="/api")
     app.include_router(anima_accounts.accounts_router, prefix="/api")
     app.include_router(anima_accounts.router, prefix="/api")
+    app.include_router(agentflow.router, prefix="/api")
 
     @app.get("/api/health")
     def health_check():

@@ -46,8 +46,23 @@ def test_fresh_database_upgrade_creates_complete_feature_schema(tmp_path):
             "faction_survival_ticket_nonces",
             "rate_limit_events",
             "failed_login_counters",
+            "happy_club_ticket_nonces",
+            "happy_club_matches",
+            "happy_club_match_players",
+            "agentflow_runtimes",
+            "agentflow_runtime_commands",
+            "agentflow_agents",
+            "agentflow_providers",
+            "agentflow_workflows",
+            "agentflow_runs",
+            "agentflow_run_steps",
+            "agentflow_approvals",
+            "agentflow_workspaces",
+            "agentflow_mcp_servers",
+            "agentflow_skills",
+            "agentflow_settings",
         }.issubset(tables)
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "202611130038"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "202611150001"
         assert connection.execute(text("SELECT count(*) FROM roles")).scalar_one() == 4
         assert connection.execute(text("SELECT count(*) FROM users WHERE username='admin'")).scalar_one() == 1
         from app.services.system_user_passwords import verify_password

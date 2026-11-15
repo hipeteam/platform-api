@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect, text
 
 
 BACKEND = Path(__file__).parents[1]
-HEAD = "202611130038"
+HEAD = "202611150001"
 
 
 def _run_alembic(command, env):
@@ -77,6 +77,21 @@ def test_fresh_upgrade_and_downgrade_chain(tmp_path):
         "faction_survival_ticket_nonces",
         "rate_limit_events",
         "failed_login_counters",
+        "happy_club_ticket_nonces",
+        "happy_club_matches",
+        "happy_club_match_players",
+        "agentflow_runtimes",
+        "agentflow_runtime_commands",
+        "agentflow_agents",
+        "agentflow_providers",
+        "agentflow_workflows",
+        "agentflow_runs",
+        "agentflow_run_steps",
+        "agentflow_approvals",
+        "agentflow_workspaces",
+        "agentflow_mcp_servers",
+        "agentflow_skills",
+        "agentflow_settings",
     }.issubset(tables)
     assert "password_must_change" in _get_columns(database, "users")
 
@@ -92,6 +107,9 @@ def test_fresh_upgrade_and_downgrade_chain(tmp_path):
     assert _get_version(database) == "202611130037"
     tables = _get_tables(database)
     assert "failed_login_counters" in tables
+    assert "happy_club_ticket_nonces" not in tables
+    assert "agentflow_runtimes" not in tables
+    assert "agentflow_settings" not in tables
     engine = create_engine(f"sqlite:///{database.as_posix()}")
     try:
         with engine.connect() as connection:

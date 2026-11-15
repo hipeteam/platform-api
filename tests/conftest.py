@@ -38,7 +38,20 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = override_get_db
     request_history.clear()
     with TestClient(app) as test_client:
+        test_client.session_factory = testing_session  # type: ignore[attr-defined]
         yield test_client
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=test_engine)
     test_engine.dispose()
+
+
+@pytest.fixture
+def db_session(client: TestClient) -> Iterator[Session]:
+    """Session bound to the same DB as the test client/app."""
+    session_factory = getattr(client, "session_factory", None) or getattr(client.app.state, "db_session_factory", None)
+    assert session_factory is not None
+    session = session_factory()
+    try:
+        yield session
+    finally:
+        session.close()

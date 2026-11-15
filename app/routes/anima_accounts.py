@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import os
 import re
+import secrets
 import time
 from collections import deque
 from datetime import datetime
@@ -328,6 +329,53 @@ async def logout_session(request: Request, response: Response) -> None:
     if token and isinstance(verifier, AdminSessionVerifier):
         await verifier.revoke(token, request)
     delete_session_cookies(response, request)
+
+
+class GuestBootstrapRequest(BaseModel):
+    display_name: str | None = Field(default=None, min_length=2, max_length=32)
+
+    @model_validator(mode="after")
+    def clean_name(self) -> "GuestBootstrapRequest":
+        if self.display_name is not None:
+            cleaned = re.sub(r"\s+", " ", self.display_name).strip()
+            self.display_name = cleaned[:32] if cleaned else None
+        return self
+
+
+@auth_router.post("/guest", response_model=AuthResponse, status_code=201)
+async def bootstrap_guest(
+    payload: GuestBootstrapRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """Issue a server-verified guest identity using the existing session system."""
+    limit_auth_attempts(request, "guest-bootstrap", 20)
+    uid = uuid4().hex[:12]
+    username = f"guest_{uid}"
+    email = f"guest_{uid}@guest.happy-club.local"
+    display_name = (payload.display_name or f"Guest {uid[:4].upper()}").strip()[:48]
+    if "<" in display_name or ">" in display_name:
+        display_name = f"Guest {uid[:4].upper()}"
+    player = AnimaPlayer(
+        id=str(uuid4()),
+        username=username,
+        email=email,
+        display_name=display_name,
+        password_hash=hash_password(secrets.token_urlsafe(32)),
+        role="guest",
+        is_active=True,
+    )
+    db.add(player)
+    db.commit()
+    db.refresh(player)
+    token, expires_in = await issue_shared_session(player, request, response)
+    return AuthResponse(
+        token=token,
+        access_token=token,
+        expires_in=expires_in,
+        player=to_player(player, db),
+    )
 
 
 @router.patch("/profile", response_model=PlayerResponse)
