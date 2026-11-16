@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
 from uuid import UUID
 from typing import Optional, List, Dict, Any
@@ -21,8 +21,7 @@ class AgentFlowRuntimeResponse(AgentFlowRuntimeBase):
     # Only populated in the response of a freshly paired runtime.
     pairing_token: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowRuntimeConnectRequest(BaseModel):
@@ -123,8 +122,7 @@ class AgentFlowAgentResponse(AgentFlowAgentBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowProviderBase(BaseModel):
@@ -150,14 +148,13 @@ class AgentFlowProviderResponse(AgentFlowProviderBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowWorkflowBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     mode: str = Field(..., pattern="^(manual|automated)$")
-    definition: Dict[str, Any] = Field(..., min_items=1)
+    definition: Dict[str, Any] = Field(..., min_length=1)
 
 
 class AgentFlowWorkflowCreate(AgentFlowWorkflowBase):
@@ -175,8 +172,7 @@ class AgentFlowWorkflowResponse(AgentFlowWorkflowBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowRunBase(BaseModel):
@@ -204,8 +200,7 @@ class AgentFlowRunResponse(AgentFlowRunBase):
     updated_at: datetime
     completed_at: Optional[datetime]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowRunStepBase(BaseModel):
@@ -226,8 +221,7 @@ class AgentFlowRunStepResponse(BaseModel):
     completed_at: Optional[datetime]
     retry_count: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowApprovalBase(BaseModel):
@@ -249,8 +243,7 @@ class AgentFlowApprovalResponse(AgentFlowApprovalBase):
     resolved_by: Optional[UUID]
     resolution_note: Optional[str]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowApprovalResolve(BaseModel):
@@ -284,8 +277,7 @@ class AgentFlowWorkspaceResponse(AgentFlowWorkspaceBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowMCPServerBase(BaseModel):
@@ -313,8 +305,7 @@ class AgentFlowMCPServerResponse(AgentFlowMCPServerBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowSkillBase(BaseModel):
@@ -346,8 +337,7 @@ class AgentFlowSkillResponse(AgentFlowSkillBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowSettings(BaseModel):
@@ -369,8 +359,7 @@ class AgentFlowSettingsUpdate(BaseModel):
 
 
 class AgentFlowSettingsResponse(AgentFlowSettings):
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentFlowRunDetailResponse(AgentFlowRunResponse):

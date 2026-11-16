@@ -1,11 +1,11 @@
 from typing import List, Optional
 from uuid import UUID
-from datetime import datetime
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
 from app.models.agentflow import AgentFlowApproval, AgentFlowRun, AgentFlowRunStep
-from app.schemas.agentflow import AgentFlowApprovalCreate, AgentFlowApprovalResponse, AgentFlowApprovalResolve
+from app.schemas.agentflow import AgentFlowApprovalCreate, AgentFlowApprovalResolve
+from app.utils.datetime import utc_now_naive
 
 
 class ApprovalService:
@@ -59,7 +59,7 @@ class ApprovalService:
             raise HTTPException(status_code=400, detail=f"Approval already {approval.status}")
 
         approval.status = payload.status
-        approval.resolved_at = datetime.utcnow()
+        approval.resolved_at = utc_now_naive()
         approval.resolved_by = self._identity_uuid(resolved_by)
         approval.resolution_note = payload.resolution_note
 

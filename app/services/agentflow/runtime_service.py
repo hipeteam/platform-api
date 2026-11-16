@@ -16,6 +16,7 @@ from app.models.agentflow import (
     RuntimeCommandStatus,
 )
 from app.schemas.agentflow import AgentFlowRuntimeCreate
+from app.utils.datetime import utc_now_naive
 
 RUNTIME_SCOPE = "agentflow:runtime"
 RUNTIME_TOKEN_TTL_SECONDS = 15 * 60
@@ -82,7 +83,7 @@ class RuntimeService:
 
         # No runtime has been paired yet: return a stable synthetic placeholder so the
         # Admin UI can render a "not paired" state instead of failing.
-        now = datetime.utcnow()
+        now = utc_now_naive()
         return AgentFlowRuntime(
             id=UUID("00000000-0000-0000-0000-000000000000"),
             name="local-windows",
@@ -108,7 +109,7 @@ class RuntimeService:
         db: Session,
         timeout_seconds: int = RUNTIME_HEARTBEAT_TIMEOUT_SECONDS,
     ) -> int:
-        threshold = datetime.utcnow() - timedelta(seconds=timeout_seconds)
+        threshold = utc_now_naive() - timedelta(seconds=timeout_seconds)
         stale = (
             db.query(AgentFlowRuntime)
             .filter(
@@ -140,7 +141,7 @@ class RuntimeService:
             raise HTTPException(status_code=403, detail="Runtime pairing has been revoked")
 
         expires_in = RUNTIME_TOKEN_TTL_SECONDS
-        now = datetime.utcnow()
+        now = utc_now_naive()
         issued_at = datetime.now(timezone.utc)
         payload = {
             "sub": str(runtime.id),
@@ -195,7 +196,7 @@ class RuntimeService:
         status_value: str = "connected",
         metadata: Optional[dict] = None,
     ) -> dict:
-        now = datetime.utcnow()
+        now = utc_now_naive()
         runtime.status = status_value if status_value in {"connected", "idle"} else "connected"
         runtime.last_heartbeat = now
         db.commit()
@@ -274,7 +275,7 @@ class RuntimeService:
             raise HTTPException(status_code=404, detail="Command not found")
         if command.status == RuntimeCommandStatus.PENDING:
             command.status = RuntimeCommandStatus.PROCESSING
-            command.started_at = datetime.utcnow()
+            command.started_at = utc_now_naive()
             db.commit()
             db.refresh(command)
         return command
@@ -304,7 +305,7 @@ class RuntimeService:
             # Idempotent: a retried submit must not corrupt the run state machine.
             return command
 
-        now = datetime.utcnow()
+        now = utc_now_naive()
         if status_value == "success":
             command.status = RuntimeCommandStatus.COMPLETED
             command.result_json = {

@@ -5,7 +5,7 @@ import hashlib
 import os
 import time
 from typing import Optional
-from fastapi import HTTPException, Request, Response, status
+from fastapi import HTTPException, Request, status
 
 from app.config.settings import settings
 

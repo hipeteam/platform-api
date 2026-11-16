@@ -19,7 +19,6 @@ from app.database.session import get_db
 from app.models.slither_arena import SlitherPlayerCareer, SlitherScoreRecord
 from app.services.slither_authority import DeathEvent, SlitherAuthority
 from app.services.slither_arena.tickets import (
-    SlitherTicket,
     issue_ticket,
     validate_ticket,
 )

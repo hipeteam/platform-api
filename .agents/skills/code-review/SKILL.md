@@ -1,4 +1,9 @@
-# Code Review
+---
+name: code-review
+description: "Review backend changes for correctness, architecture, security, and project rules."
+---
+
+# Code Review (Backend)
 
 ## Name
 code-review
@@ -12,8 +17,7 @@ Review backend changes for correctness, architecture, security, and project rule
 
 ## Concise Rules
 - Review changed files first with `git diff` or focused file reads.
-- Validate against `backend/AGENTS.md`, relevant backend skills, and existing source patterns.
-- Load only relevant `.rules/*` files if a `.rules/` directory exists.
+- Validate against `AGENTS.md`, relevant backend skills, and existing source patterns.
 - Avoid full repo scans unless changed-file analysis leaves a concrete gap.
 - Report risky refactors, architecture violations, security issues, and forbidden patterns.
 - Do not rewrite unrelated files during review.
@@ -21,7 +25,7 @@ Review backend changes for correctness, architecture, security, and project rule
 - Flag production startup schema creation and integration code missing settings or dependencies.
 
 ## Validation Checklist
-- Findings are ordered by severity with file/line references.
+- Findings are ordered by severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) with file/line references.
 - Route, service, schema, and model boundaries remain consistent.
 - DB changes include migration impact.
 - Frontend compatibility is considered for API response changes.

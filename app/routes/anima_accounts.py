@@ -7,14 +7,13 @@ import re
 import secrets
 import time
 from collections import deque
-from datetime import datetime
 from typing import Any, Optional
 from uuid import uuid4
 
 import sqlalchemy as sa
 from app.utils.datetime import utc_now_naive
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 

@@ -21,7 +21,7 @@ from asyncio import QueueFull
 from dataclasses import dataclass, field
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 

@@ -2,6 +2,8 @@
 
 import os
 import pytest
+
+pytest.importorskip("redis")
 import pytest_asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 

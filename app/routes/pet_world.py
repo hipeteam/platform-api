@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from app.utils.datetime import utc_now_naive
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 

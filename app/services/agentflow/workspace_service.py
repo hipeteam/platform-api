@@ -4,9 +4,7 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
 from app.models.agentflow import AgentFlowRuntime, AgentFlowWorkspace
-from app.schemas.agentflow import (
-    AgentFlowWorkspaceCreate, AgentFlowWorkspaceUpdate, AgentFlowWorkspaceResponse,
-)
+from app.schemas.agentflow import AgentFlowWorkspaceCreate, AgentFlowWorkspaceUpdate
 
 
 class WorkspaceService:

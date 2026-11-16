@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 from typing import Optional
 
 from packaging import version as packaging_version
@@ -60,12 +59,22 @@ class VersionService:
         return f"https://github.com/{config['github_org']}/{config['github_repo']}/releases/download/v{version_number}/{asset_name}"
 
     @staticmethod
-    def get_versions(db: Session, product_slug: Optional[str] = None) -> list[Version]:
+    def get_versions(
+        db: Session,
+        product_slug: Optional[str] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[Version]:
         query = db.query(Version).options(selectinload(Version.changelog_items))
         if product_slug:
             query = query.filter(Version.product_slug == resolve_product(product_slug))
         versions = query.all()
-        return sorted(versions, key=lambda release: packaging_version.Version(release.version_number), reverse=True)
+        sorted_versions = sorted(
+            versions,
+            key=lambda release: packaging_version.Version(release.version_number),
+            reverse=True,
+        )
+        return sorted_versions[offset : offset + limit]
 
     @staticmethod
     def get_version(db: Session, version_id: int) -> Optional[Version]:

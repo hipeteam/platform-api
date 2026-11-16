@@ -1,12 +1,10 @@
-from typing import List, Optional
+from typing import List
 from uuid import UUID
 from sqlalchemy.orm import Session
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 
 from app.models.agentflow import AgentFlowWorkflow
-from app.schemas.agentflow import (
-    AgentFlowWorkflowCreate, AgentFlowWorkflowUpdate, AgentFlowWorkflowResponse,
-)
+from app.schemas.agentflow import AgentFlowWorkflowCreate, AgentFlowWorkflowUpdate
 
 
 class WorkflowService:

@@ -1,53 +1,45 @@
 ---
 name: superpowers
-description: Framework kỹ năng agent (obra/superpowers): brainstorming → writing-plans → TDD → subagent-driven-development → requesting-code-review → finishing-a-development-branch. Gọi khi cần phương pháp phát triển có cấu trúc cho tính năng mới.
+description: "Framework kỹ năng agent (obra/superpowers): brainstorming -> writing-plans -> TDD -> subagent-driven-development -> requesting-code-review -> finishing-a-development-branch. Tự động áp dụng làm quy trình mặc định cho mọi tính năng mới và thay đổi quan trọng."
 ---
 
-# Superpowers — Agentic Skills Framework
+# Superpowers — Agentic Skills Framework (Backend)
 
-Nguồn: [obra/superpowers](https://github.com/obra/superpowers) — framework kỹ năng agent và phương pháp phát triển phần mềm.
+Nguồn: [obra/superpowers](https://github.com/obra/superpowers) — kết hợp với ECC (`verification-loop`, `build-error-resolver`, `continuous-learning`) và Ponytail (`anti-overengineering`).
 
-## Quy trình cơ bản
+## Quy trình mặc định bắt buộc (Auto-Triggered)
 
-Khi bắt đầu một tác vụ phi thường (tính năng mới, thay đổi hành vi, restructure), agent **không nhảy thẳng vào code**. Thay vào đó:
+Ngay cả khi người dùng **không** gõ tên skill trong prompt, khi bắt đầu một tác vụ phi thường (tính năng mới, thay đổi hành vi, sửa bug phức tạp, restructure), mọi agent **không nhảy thẳng vào code**. Thay vào đó phải tuân theo:
 
-1. **brainstorming** — Mở ra ý định thực sự trước khi xây dựng. Đặt câu hỏi mở, thu hẹp yêu cầu, thiết kế phương án, và cần được con người phê duyệt tài liệu thiết kế trước khi build. (`HARD-GATE`: không có gì được xây dựng cho đến khi tài liệu thiết kế được phê duyệt.)
-2. **writing-plans** — Viết kế hoạch triển khai chi tiết, chia thành các task nhỏ (2–5 phút), mỗi task có file, giao diện, kiểm thử, lệnh chạy, commit. Lưu tại `docs/superpowers/plans/YYYY-MM-DD-<tên-tính-năng>.md`.
-3. **subagent-driven-development** — Thực hiện kế hoạch bằng cáchispatch subagent mới cho mỗi task, review sau mỗi task (tuân thủ đặc tả + chất lượng code), rồi review toàn branch ở cuối.
-4. **test-driven-development** — Viết kiểm thử trước (RED), chạy xem fail, viết code tối thiểu để pass (GREEN), sau đó refactor (REFACTOR). Không viết production code trước kiểm thử fall.
-5. **requesting-code-review** — Gửi reviewer subagent sau mỗi task, tính năng lớn, hoặc trước khi merge vào nhánh chính.
-6. **finishing-a-development-branch** — Khi hoàn tất: chạy toàn bộ kiểm thử, phát hiện môi trường, trình bày các lựa chọn (merge local, push PR, giữ nhánh), thực hiện lựa chọn, dọn dẹp worktree.
+1. **brainstorming** — Mở ra ý định thực sự trước khi xây dựng. Kiểm tra **Ponytail 7-Rung Ladder** (`anti-overengineering`), đặt câu hỏi làm rõ nếu yêu cầu mơ hồ, thiết kế phương án, và xác nhận thiết kế trước khi build (`HARD-GATE`).
+2. **writing-plans** — Lập kế hoạch triển khai chi tiết, chia thành các bước nhỏ (file bị ảnh hưởng, schema/API contract, kiểm thử, lệnh xác minh). Với tính năng lớn, lưu tại `docs/superpowers/plans/YYYY-MM-DD-<tên-tính-năng>.md`.
+3. **test-driven-development / systematic-debugging** — Viết kiểm thử trước (`RED`), chạy xem fail, viết code tối thiểu để pass (`GREEN`), sau đó refactor (`REFACTOR`). Khi sửa bug, tái lập lỗi bằng kiểm thử trước khi sửa (`build-error-resolver`).
+4. **subagent-driven-development** — Khi thực hiện kế hoạch lớn, chia task cho subagent hoặc thực thi từng bước độc lập và kiểm tra chéo.
+5. **requesting-code-review & verification-loop** — Chạy đủ 6 bước `verification-loop` (`python -m pytest -q -p no:cacheprovider tests` + `git diff` security audit) trước khi báo cáo hoàn thành.
+6. **finishing-a-development-branch & continuous-learning** — Ghi nhận bài học (`continuous-learning`) nếu phát hiện lỗi phức tạp, trình bày kết quả kiểm thử và các lựa chọn merge/PR.
 
 ## Khi sử dụng
+- Tự động kích hoạt cho mọi tính năng mới, thay đổi hành vi, sửa bug phức tạp, thay đổi DB schema/API contract, hoặc restructure code.
+- Cũng có thể gọi tường minh bất kỳ bước con nào bằng: *"Tôi muốn dùng kỹ năng superpowers:<tên-kỹ-năng>"*.
 
-- Tính năng mới, thay đổi hành vi, sửa bug phức tạp, restructure code.
-- Khi tác vụ có nhiều bước và cần kế hoạch rõ ràng.
+## Không sử dụng (Bỏ qua bước lập file Plan dài) khi
+- Sửa lỗi chính tả (typo) 1 dòng, câu hỏi chỉ đọc hiểu code, hoặc spike thử nghiệm nhanh do người dùng yêu cầu rõ.
 
-## Không sử dụng khi
-
-- Nhỏ, một lệnh rõ ràng, có thể làm ngay trong tin nhắn duy nhất.
-- Spike ném bỏ (thử nghiệm nhanh) — spike không kiểm thử, không kế hoạch, không review.
-
-## Kết nối với dự án này
-
-- Backend FastAPI: kiểm thử bằng `python -m pytest -q tests`, định dạng/lint bằng ruff, migration bằng Alembic.
-- Schema và hợp đồng API ở `app/schemas/`, logic nghiệp vụ ở `app/services/`, route ở `app/routes/`.
+## Kết nối với dự án này (`dev-backend`)
+- Kiểm thử: `python -m pytest -q -p no:cacheprovider tests`, migration bằng Alembic (`python -m alembic upgrade head`).
+- Schema và hợp đồng API ở `app/schemas/`, logic nghiệp vụ ở `app/services/`, route mỏng ở `app/routes/`.
 - Không gọi `Base.metadata.create_all()` khi khởi động production; dùng Alembic cho thay đổi schema.
 
-## Danh sách kỹ năng dưới-dev
+## Danh sách kỹ năng con trong thư mục `superpowers/`
 
 | Kỹ năng | Mục đích |
 |---------|----------|
 | `using-superpowers` | Giới thiệu hệ thống kỹ năng, tự kích hoạt đầu phiên |
-| `brainstorming` | Khám phá ý định trước khi xây dựng |
+| `brainstorming` | Khám phá ý định và thiết kế trước khi xây dựng |
 | `writing-plans` | Viết kế hoạch triển khai chi tiết |
 | `test-driven-development` | Chu kỳ RED-GREEN-REFACTOR |
 | `subagent-driven-development` | Thực hiện kế hoạch qua subagent riêng mỗi task |
-| `requesting-code-review` | Gửi reviewer trước khi merge/tiếp tục |
+| `requesting-code-review` | Review code theo đặc tả và chất lượng |
 | `finishing-a-development-branch` | Kết thúc nhánh phát triển, merge/PR, dọn dẹp |
-| `systematic-debugging` | Quy trình 4 giai đoạn tìm gốc nguyên nhân |
-| `verification-before-completion` | Đảm bảo thực sự đã sửa xong |
-
-## Cách gọi
-
-Trong phiên, nhắn: *"Tôi muốn dùng kỹ năng superpowers:brainstorming"* (hoặc tên kỹ năng con cần). Agent sẽ tải skill tương ứng trước khi thực hiện tác vụ.
+| `systematic-debugging` | Quy trình 4 giai đoạn tìm gốc nguyên nhân (`Reproduce -> Isolate -> Fix -> Verify`) |
+| `verification-before-completion` | Đảm bảo lỗi thực sự đã được sửa bằng bằng chứng chạy thực tế |

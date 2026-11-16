@@ -1,12 +1,10 @@
-from typing import List, Optional
+from typing import List
 from uuid import UUID
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
 from app.models.agentflow import AgentFlowMCPServer
-from app.schemas.agentflow import (
-    AgentFlowMCPServerCreate, AgentFlowMCPServerUpdate, AgentFlowMCPServerResponse,
-)
+from app.schemas.agentflow import AgentFlowMCPServerCreate, AgentFlowMCPServerUpdate
 
 
 class MCPService:

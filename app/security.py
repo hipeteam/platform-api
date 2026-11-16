@@ -1,5 +1,4 @@
 import re
-import time
 import logging
 from uuid import uuid4
 

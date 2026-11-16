@@ -1,4 +1,9 @@
-# SQLAlchemy Database
+---
+name: sqlalchemy-database
+description: "Work on SQLAlchemy models, sessions, queries, and Alembic migrations."
+---
+
+# SQLAlchemy Database (Backend)
 
 ## Name
 sqlalchemy-database
@@ -17,7 +22,7 @@ Work on SQLAlchemy models, sessions, queries, and Alembic migrations.
 - Preserve `Version` and `VersionChangelogItem` relationship semantics and ordering.
 - Update Alembic migrations when model schema changes.
 - Keep `is_latest` changes atomic enough that only one latest version is expected.
-- Use ORM queries consistently with existing `VersionService` patterns.
+- Use ORM queries consistently with existing service patterns.
 - Do not use `Base.metadata.create_all()` as a production migration substitute.
 - Avoid ad hoc SQL unless working on migration scripts.
 

@@ -1,14 +1,19 @@
-# Security And Auth
+---
+name: security-auth
+description: "Handle backend CORS, headers, rate limiting, session cookies, environment config, and secret safety."
+---
+
+# Security And Auth (Backend)
 
 ## Name
 security-auth
 
 ## Description
-Handle backend CORS, headers, rate limiting, environment config, and secret safety.
+Handle backend CORS, headers, rate limiting, session cookies, environment config, and secret safety.
 
 ## When To Use
 - Changing `app/main.py` middleware, CORS, or security headers.
-- Changing `app/security.py` rate limiting.
+- Changing `app/routes/auth.py`, `app/services/auth_service.py`, `app/services/ai_hub/security.py`, or rate limiting.
 - Changing `.env.example`, `app/config/settings.py`, or integration credentials.
 - Reviewing public URL, GitHub release, or Google Drive related settings.
 
@@ -19,7 +24,7 @@ Handle backend CORS, headers, rate limiting, environment config, and secret safe
 - Keep preview/deploy origin regex values in settings or env, not hardcoded in app startup.
 - Use `allow_credentials=True` only with trusted explicit origins.
 - Preserve security headers unless replacing them with a stronger equivalent.
-- Treat the in-memory rate limiter as per-process only; do not present it as distributed protection.
+- Maintain unified authentication through `app/services/auth_service.py` (`POST /api/auth/login`); do not reintroduce retired login endpoints.
 - Keep `.env.example` placeholders safe and non-sensitive.
 - Integration credentials must have matching settings fields and package dependencies.
 

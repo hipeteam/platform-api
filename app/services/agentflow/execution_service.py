@@ -1,5 +1,4 @@
 from typing import Any, Dict, List, Optional
-from datetime import datetime
 from uuid import UUID
 from enum import Enum
 import json
@@ -20,6 +19,7 @@ from app.models.agentflow import (
 from app.schemas.agentflow import AgentFlowRunCreate
 from app.services.agentflow.runtime_service import runtime_service
 from app.services.agentflow.realtime import emit_run_event
+from app.utils.datetime import utc_now_naive
 
 
 class RunStatus(str, Enum):
@@ -65,7 +65,7 @@ def _emit(run_id: UUID, event_type: str, data: dict) -> None:
         {
             "type": event_type,
             "run_id": str(run_id),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utc_now_naive().isoformat(),
             "data": data,
         },
     )
@@ -147,7 +147,7 @@ class WorkflowExecutor:
         if current_step_id is not None:
             run.current_step_id = current_step_id
         if new_status in TERMINAL_RUN_STATUSES:
-            run.completed_at = datetime.utcnow()
+            run.completed_at = utc_now_naive()
         else:
             run.completed_at = None
         self.db.commit()
@@ -182,7 +182,7 @@ class WorkflowExecutor:
         old_status = step.status
         step.status = new_status
         if new_status == StepStatus.RUNNING:
-            step.started_at = datetime.utcnow()
+            step.started_at = utc_now_naive()
             step.completed_at = None
         elif new_status in (
             StepStatus.COMPLETED,
@@ -190,7 +190,7 @@ class WorkflowExecutor:
             StepStatus.SKIPPED,
             StepStatus.CANCELLED,
         ):
-            step.completed_at = datetime.utcnow()
+            step.completed_at = utc_now_naive()
         if error_summary is not None:
             step.error_summary = error_summary
         self.db.commit()
@@ -403,7 +403,7 @@ class WorkflowExecutionService:
         )
         for approval in approvals:
             approval.status = ApprovalStatus.REJECTED.value
-            approval.resolved_at = datetime.utcnow()
+            approval.resolved_at = utc_now_naive()
             approval.resolution_note = "Run cancelled"
         self.db.commit()
 

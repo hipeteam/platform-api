@@ -1,6 +1,6 @@
 """Network utilities for client IP extraction with trusted proxy support."""
 
-from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
+from ipaddress import ip_address, ip_network
 from typing import List, Optional
 
 from app.config.settings import settings

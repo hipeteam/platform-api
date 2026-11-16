@@ -1,0 +1,10 @@
+# Backend Universal Agent Rules (Cursor / Codex / Kilo / Copilot / Claude / Gemini)
+
+Always follow `AGENTS.md` in this directory and `../AGENTS.md` at the repository root.
+
+## Mandatory Execution Lifecycle (Always-On)
+1. **Plan First (`superpowers` + `anti-overengineering`):** Inspect target files and callers, apply the Ponytail 7-Rung Ladder (`.agents/skills/anti-overengineering/SKILL.md`), and formulate a clear plan before editing code.
+2. **Test-First / Reproduce First (`superpowers:test-driven-development` + `build-error-resolver`):** Write or update `pytest` tests first; reproduce bugs before fixing with minimal surgical diffs.
+3. **Architecture Guardrails:** Keep routes thin (`app/routes/`), business logic in `app/services/`, contracts in `app/schemas/`, and DB schema changes in `alembic/`. Never call `Base.metadata.create_all()` in production startup.
+4. **Verification Loop (`verification-loop`):** Run `python -m pytest -q -p no:cacheprovider tests` and audit `git diff` before reporting completion.
+5. **Continuous Learning (`continuous-learning`):** Record non-trivial root causes or user corrections in `.agents/skills/<skill>/SKILL.md`.

@@ -1,7 +1,6 @@
-from datetime import datetime
 from enum import Enum
 from uuid import uuid4
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func, true, false
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint, func, true, false
 from sqlalchemy.orm import synonym
 
 from app.database.session import Base

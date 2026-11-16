@@ -1,11 +1,11 @@
 from pathlib import Path
-from typing import Any, Dict, Literal, Optional
+from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ROOT_DIR = Path(__file__).resolve().parents[3]
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     # Accept DATABASE_URL as a fallback for production (common on Render/Heroku).
     database_url_env: Optional[str] = None
     admin_seed_password: Optional[SecretStr] = None
+
+    @property
+    def database_url(self) -> str:
+        return self.get_database_url()
 
     def get_database_url(self) -> str:
         """Resolve the active database URL.
