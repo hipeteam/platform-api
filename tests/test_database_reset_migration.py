@@ -62,7 +62,7 @@ def test_fresh_database_upgrade_creates_complete_feature_schema(tmp_path):
             "agentflow_skills",
             "agentflow_settings",
         }.issubset(tables)
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "202611150001"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "202611150003"
         assert connection.execute(text("SELECT count(*) FROM roles")).scalar_one() == 4
         assert connection.execute(text("SELECT count(*) FROM users WHERE username='admin'")).scalar_one() == 1
         from app.services.system_user_passwords import verify_password

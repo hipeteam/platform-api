@@ -1,7 +1,7 @@
 ﻿"""add happy club core tables
 
 Revision ID: 202611140001
-Revises: 202611130038
+Revises: 202611130037
 Create Date: 2026-11-14
 """
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 revision = "202611140001"
-down_revision = "202611130038"
+down_revision = "202611130037"
 branch_labels = None
 depends_on = None
 

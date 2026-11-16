@@ -11,16 +11,43 @@ import secrets
 import threading
 import time
 import uuid
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
+
+logger = logging.getLogger(__name__)
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.happy_club import HappyClubMatch
-from app.schemas.happy_club import HC_MAX_PLAYERS, HC_MIN_PLAYERS, HCRoomStatus
-from app.services.happy_club.color_rush.engine import ColorRushEngine, MatchState
+from app.schemas.happy_club import (
+    HC_COUNTDOWN_DURATION_S,
+    HC_MAX_PLAYERS,
+    HC_MIN_PLAYERS,
+    HC_GAME_TYPE_COLOR_RUSH,
+    HC_GAME_TYPE_PLUSHIE_KNOCKOUT,
+    HC_GAME_TYPE_GUMMY_CANDY_RUSH,
+    HC_GAME_TYPES_V2,
+    HCRoomStatus,
+)
+from app.services.happy_club.color_rush.engine import ColorRushEngine, MatchState as CRMatchState
+from app.services.happy_club.plushie_knockout.engine import PlushieKnockoutEngine, MatchState as PKMatchState
+from app.services.happy_club.gummy_candy_rush.engine import GummyCandyRushEngine, MatchState as GCRMatchState
+from app.services.happy_club.party_cup.engine import PartyCupEngine, PartyCupPhase
+
+# Common terminal states across all game types
+TERMINAL_MATCH_STATES = {
+    CRMatchState.FINISHED.value,
+    CRMatchState.CANCELLED.value,
+    PKMatchState.FINISHED.value,
+    PKMatchState.CANCELLED.value,
+    GCRMatchState.FINISHED.value,
+    GCRMatchState.CANCELLED.value,
+    PartyCupPhase.COMPLETED.value,
+    PartyCupPhase.CANCELLED.value,
+}
 
 
 @dataclass
@@ -45,7 +72,9 @@ class HCRoom:
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     # C2-B runtime match integration (in-memory, single-instance)
     match_id: str | None = None
-    engine: ColorRushEngine | None = None
+    engine: ColorRushEngine | PlushieKnockoutEngine | GummyCandyRushEngine | PartyCupEngine | None = None
+    game_type: str = HC_GAME_TYPE_COLOR_RUSH
+    max_players: int = HC_MAX_PLAYERS
     # Wall-clock origin for persisted/calendar timestamps and legacy sync callers.
     match_started_wall_s: float | None = None
     # Monotonic origin for live simulation/reconnect deadlines (never mixed with wall clock).
@@ -55,6 +84,12 @@ class HCRoom:
     interrupted: bool = False
     interrupted_reason: str | None = None
     finalized: bool = False
+    # Pre-match countdown (host-initiated). When set, status is STARTING and the
+    # match auto-starts once countdown_deadline_s is reached.
+    countdown_deadline_s: float | None = None
+    countdown_timer: threading.Timer | None = None
+    # Party Cup specific
+    party_cup_engine: PartyCupEngine | None = None
 
 
 class HappyClubRoomStore:
@@ -159,11 +194,7 @@ class HappyClubRoomStore:
         room.match_status = str(match.status)
         room.last_result = result
         terminal_status = str(match.status)
-        if terminal_status in {
-            MatchState.FINISHED.value,
-            MatchState.CANCELLED.value,
-            HCRoomStatus.RESULTS.value,
-        }:
+        if terminal_status in TERMINAL_MATCH_STATES | {HCRoomStatus.RESULTS.value}:
             room.status = HCRoomStatus.RESULTS.value
         elif room.status == HCRoomStatus.IN_MATCH.value:
             # Durable record exists but not terminal by status; keep explicit interrupted recovery.
@@ -194,23 +225,38 @@ class HappyClubRoomStore:
         if room.match_started_wall_s is not None or room.match_started_mono_s is not None:
             engine_now = self._engine_now_s(room, now_s=now_s)
             try:
-                engine.advance_to(engine_now)
+                if isinstance(engine, PartyCupEngine):
+                    engine.advance_to(engine_now)
+                else:
+                    engine.advance_to(engine_now)
             except Exception:
                 pass
         if engine.is_terminal:
             room.match_status = engine.state.value
             if db is not None and manage_transaction and not room.finalized:
                 try:
-                    engine.finalize_and_persist(
-                        db=db,
-                        started_wall_s=room.match_started_wall_s,
-                        ended_wall_s=(
-                            (room.match_started_wall_s + float(engine.ended_at))
-                            if room.match_started_wall_s is not None and engine.ended_at is not None
-                            else None
-                        ),
-                        manage_transaction=True,
-                    )
+                    if isinstance(engine, PartyCupEngine):
+                        engine.finalize_and_persist(
+                            db=db,
+                            started_wall_s=room.match_started_wall_s,
+                            ended_wall_s=(
+                                (room.match_started_wall_s + float(engine.ended_at))
+                                if room.match_started_wall_s is not None and engine.ended_at is not None
+                                else None
+                            ),
+                            manage_transaction=True,
+                        )
+                    else:
+                        engine.finalize_and_persist(
+                            db=db,
+                            started_wall_s=room.match_started_wall_s,
+                            ended_wall_s=(
+                                (room.match_started_wall_s + float(engine.ended_at))
+                                if room.match_started_wall_s is not None and engine.ended_at is not None
+                                else None
+                            ),
+                            manage_transaction=True,
+                        )
                     room.finalized = bool(getattr(engine, "_persisted", False))
                     room.last_result = (
                         None
@@ -302,10 +348,149 @@ class HappyClubRoomStore:
             member = room.members.get(player_id)
             if member is None or member.left:
                 raise PermissionError("NOT_A_MEMBER")
+            if room.status == HCRoomStatus.STARTING.value:
+                raise ValueError("COUNTDOWN_ACTIVE")
             if room.status != HCRoomStatus.LOBBY.value:
                 raise ValueError("ROOM_NOT_IN_LOBBY")
             member.ready = bool(ready)
             return room
+
+    def cancel_start(self, room_code: str, host_player_id: str) -> HCRoom:
+        """Host cancels a pending countdown, returning the room to LOBBY."""
+        with self._lock:
+            room = self.get_by_code(room_code)
+            if room is None:
+                raise KeyError("ROOM_NOT_FOUND")
+            if room.host_player_id != host_player_id:
+                raise PermissionError("NOT_HOST")
+            if room.status != HCRoomStatus.STARTING.value:
+                raise ValueError("ROOM_NOT_STARTING")
+            self._cancel_countdown_timer(room)
+            room.status = HCRoomStatus.LOBBY.value
+            room.countdown_deadline_s = None
+            return room
+
+    def _cancel_countdown_timer(self, room: HCRoom) -> None:
+        if room.countdown_timer is not None:
+            try:
+                room.countdown_timer.cancel()
+            except Exception:
+                pass
+            room.countdown_timer = None
+
+    def _begin_match(
+        self,
+        room: HCRoom,
+        *,
+        now_s: float | None = None,
+        rng: Any = None,
+        db_session_factory: Callable[[], Session] | None = None,
+    ) -> HCRoom:
+        """Create the engine and flip the room into IN_MATCH (called after countdown)."""
+        active = self._active_members(room)
+        max_players = getattr(room, "max_players", HC_MAX_PLAYERS)
+        if len(active) < HC_MIN_PLAYERS or len(active) > max_players:
+            raise ValueError("INVALID_PLAYER_COUNT")
+        ordered = sorted(active, key=lambda m: (m.joined_at, m.player_id))
+        players = [
+            {
+                "player_id": m.player_id,
+                "display_name": m.display_name,
+                "is_guest": bool(m.is_guest),
+                "is_host": m.player_id == room.host_player_id,
+            }
+            for m in ordered
+        ]
+        now_wall = self._now_wall_s(now_s)
+        now_mono = self._now_mono_s()
+        match_id = str(uuid.uuid4())
+
+        game_type = getattr(room, "game_type", HC_GAME_TYPE_COLOR_RUSH)
+        if game_type == "party_cup":
+            # Party Cup is a special multi-mode tournament
+            engine = PartyCupEngine(
+                party_cup_id=match_id,
+                room_code=room.room_code,
+                host_subject_id=room.host_player_id,
+                players=players,
+                now_s=0.0,
+                rng=rng,
+                db_session_factory=db_session_factory,
+            )
+            engine.start(0.0)
+            room.party_cup_engine = engine
+        elif game_type == HC_GAME_TYPE_PLUSHIE_KNOCKOUT:
+            engine = PlushieKnockoutEngine(
+                match_id=match_id,
+                room_code=room.room_code,
+                host_subject_id=room.host_player_id,
+                players=players,
+                now_s=0.0,
+                rng=rng,
+                db_session_factory=db_session_factory,
+            )
+        elif game_type == HC_GAME_TYPE_GUMMY_CANDY_RUSH:
+            engine = GummyCandyRushEngine(
+                match_id=match_id,
+                room_code=room.room_code,
+                host_subject_id=room.host_player_id,
+                players=players,
+                now_s=0.0,
+                rng=rng,
+                db_session_factory=db_session_factory,
+            )
+        else:
+            engine = ColorRushEngine(
+                match_id=match_id,
+                room_code=room.room_code,
+                host_subject_id=room.host_player_id,
+                players=players,
+                now_s=0.0,
+                rng=rng,
+                db_session_factory=db_session_factory,
+            )
+
+        for m in ordered:
+            if not m.connected:
+                engine.set_connected(m.player_id, False, now_s=0.0)
+        if game_type != "party_cup":
+            engine.start(0.0)
+        room.engine = engine
+        room.match_id = match_id
+        room.match_started_wall_s = now_wall
+        room.match_started_mono_s = now_mono
+        room.status = HCRoomStatus.IN_MATCH.value
+        room.match_status = engine.state.value
+        room.interrupted = False
+        room.interrupted_reason = None
+        room.finalized = False
+        room.last_result = None
+        self._cancel_countdown_timer(room)
+        room.countdown_deadline_s = None
+        return room
+
+    def _finish_countdown(self, room_code: str) -> None:
+        """Timer callback: auto-start the match once the countdown deadline passes."""
+        with self._lock:
+            room = self.get_by_code(room_code)
+            if room is None:
+                return
+            if room.status != HCRoomStatus.STARTING.value:
+                return
+            now = self._now_wall_s()
+            if room.countdown_deadline_s is None or now < room.countdown_deadline_s:
+                # Re-arm for the remaining time.
+                remaining = max(0.0, (room.countdown_deadline_s or now) - now)
+                if remaining > 0:
+                    room.countdown_timer = threading.Timer(remaining, self._finish_countdown, args=(room_code,))
+                    room.countdown_timer.daemon = True
+                    room.countdown_timer.start()
+                return
+            try:
+                self._begin_match(room, now_s=now)
+            except Exception:
+                # Leave the room in STARTING so a retry can still occur.
+                logger.exception("Failed to auto-start match after countdown room=%s", room_code)
 
     def leave_room(self, room_code: str, player_id: str, *, now_s: float | None = None) -> HCRoom:
         with self._lock:
@@ -321,24 +506,46 @@ class HappyClubRoomStore:
                 self._reassign_host_if_needed(room)
                 self._close_room_if_empty_lobby(room)
                 return room
+            if room.status == HCRoomStatus.STARTING.value:
+                # Countdown in progress: cancel it, drop the leaver, return to LOBBY.
+                self._cancel_countdown_timer(room)
+                room.countdown_deadline_s = None
+                del room.members[player_id]
+                room.status = HCRoomStatus.LOBBY.value
+                self._reassign_host_if_needed(room)
+                self._close_room_if_empty_lobby(room)
+                return room
             # active match: voluntary departure, not reconnectable/unexpected-disconnect grace
             member.left = True
             member.connected = False
             member.ready = False
             engine = room.engine
-            if engine is not None and player_id in engine.players:
-                # mark ineligible immediately without granting reconnect grace
-                if room.match_started_wall_s is not None or room.match_started_mono_s is not None:
-                    try:
-                        engine.advance_to(self._engine_now_s(room, now_s=now_s))
-                    except Exception:
-                        pass
-                p = engine.players[player_id]
-                p.connected = False
-                p.grace_expired = True
-                p.disconnected_at = None
-                p.input_dx = 0.0
-                p.input_dy = 0.0
+            if engine is not None:
+                if isinstance(engine, PartyCupEngine) and engine.current_mode_engine:
+                    cm_engine = engine.current_mode_engine
+                    if player_id in cm_engine.players:
+                        try:
+                            cm_engine.advance_to(self._engine_now_s(room, now_s=now_s))
+                        except Exception:
+                            pass
+                        p = cm_engine.players[player_id]
+                        p.connected = False
+                        p.grace_expired = True
+                        p.disconnected_at = None
+                        p.input_dx = 0.0
+                        p.input_dy = 0.0
+                elif player_id in engine.players:
+                    if room.match_started_wall_s is not None or room.match_started_mono_s is not None:
+                        try:
+                            engine.advance_to(self._engine_now_s(room, now_s=now_s))
+                        except Exception:
+                            pass
+                    p = engine.players[player_id]
+                    p.connected = False
+                    p.grace_expired = True
+                    p.disconnected_at = None
+                    p.input_dx = 0.0
+                    p.input_dy = 0.0
             self._reassign_host_if_needed(room)
             return room
 
@@ -349,6 +556,7 @@ class HappyClubRoomStore:
         *,
         now_s: float | None = None,
         rng: Any = None,
+        skip_countdown: bool = False,
         db_session_factory: Callable[[], Session] | None = None,
     ) -> HCRoom:
         with self._lock:
@@ -361,6 +569,8 @@ class HappyClubRoomStore:
                 or room.status == HCRoomStatus.IN_MATCH.value
             ):
                 raise ValueError("MATCH_ALREADY_ACTIVE")
+            if room.status == HCRoomStatus.STARTING.value:
+                raise ValueError("MATCH_STARTING")
             if room.status != HCRoomStatus.LOBBY.value:
                 raise ValueError("ROOM_NOT_IN_LOBBY")
             if room.host_player_id != host_player_id:
@@ -372,44 +582,19 @@ class HappyClubRoomStore:
                 raise ValueError("NOT_ALL_READY")
             if any(m.player_id not in room.members for m in active):
                 raise ValueError("INVALID_MEMBERSHIP")
-            # deterministic player ordering from authoritative room membership
-            ordered = sorted(active, key=lambda m: (m.joined_at, m.player_id))
-            players = [
-                {
-                    "player_id": m.player_id,
-                    "display_name": m.display_name,
-                    "is_guest": bool(m.is_guest),
-                    "is_host": m.player_id == room.host_player_id,
-                }
-                for m in ordered
-            ]
-            now_wall = self._now_wall_s(now_s)
-            now_mono = self._now_mono_s()
-            match_id = str(uuid.uuid4())
-            engine = ColorRushEngine(
-                match_id=match_id,
-                room_code=room.room_code,
-                host_subject_id=room.host_player_id,
-                players=players,
-                now_s=0.0,
-                rng=rng,
-                db_session_factory=db_session_factory,
+            now = self._now_wall_s(now_s)
+            if skip_countdown:
+                return self._begin_match(room, now_s=now, rng=rng, db_session_factory=db_session_factory)
+            # Begin pre-match countdown; the engine starts automatically when the
+            # deadline passes (see _finish_countdown).
+            room.status = HCRoomStatus.STARTING.value
+            room.countdown_deadline_s = now + HC_COUNTDOWN_DURATION_S
+            self._cancel_countdown_timer(room)
+            room.countdown_timer = threading.Timer(
+                HC_COUNTDOWN_DURATION_S, self._finish_countdown, args=(room_code,)
             )
-            # mark initial connected state consistent with room
-            for m in ordered:
-                if not m.connected:
-                    engine.set_connected(m.player_id, False, now_s=0.0)
-            engine.start(0.0)
-            room.engine = engine
-            room.match_id = match_id
-            room.match_started_wall_s = now_wall
-            room.match_started_mono_s = now_mono
-            room.status = HCRoomStatus.IN_MATCH.value
-            room.match_status = engine.state.value
-            room.interrupted = False
-            room.interrupted_reason = None
-            room.finalized = False
-            room.last_result = None
+            room.countdown_timer.daemon = True
+            room.countdown_timer.start()
             return room
 
     def sync_match(
@@ -443,12 +628,22 @@ class HappyClubRoomStore:
             if engine is not None:
                 match_status = engine.state.value
                 state = engine.state.value
-                round_number = engine.round_number
-                if engine.result is not None:
+                if isinstance(engine, PartyCupEngine):
+                    round_number = engine.current_mode_index + 1
+                    # Also include Party Cup specific info
+                    party_cup_snapshot = engine.get_state_snapshot()
                     result = {
-                        "placements": engine.result.placements,
-                        "summary": engine.result.summary,
+                        "placements": engine.result.placements if engine.result else [],
+                        "summary": engine.result.summary if engine.result else {},
+                        "party_cup": party_cup_snapshot,
                     }
+                else:
+                    round_number = engine.round_number
+                    if engine.result is not None:
+                        result = {
+                            "placements": engine.result.placements,
+                            "summary": engine.result.summary,
+                        }
             elif room.match_id and room.status == HCRoomStatus.IN_MATCH.value and room.interrupted:
                 match_status = room.match_status or "INTERRUPTED"
                 state = None
@@ -483,10 +678,12 @@ class HappyClubRoomStore:
                 raise PermissionError("NOT_A_MEMBER")
             member.connected = True
             engine = room.engine
-            if engine is not None and player_id in engine.players:
+            if engine is not None:
                 engine_now = self._engine_now_s(room, now_s=now_s)
-                # do not create duplicates; set_connected is authoritative and respects grace expiry
-                engine.set_connected(player_id, True, now_s=engine_now)
+                if isinstance(engine, PartyCupEngine) and engine.current_mode_engine:
+                    engine.current_mode_engine.set_connected(player_id, True, now_s=engine_now)
+                elif player_id in engine.players:
+                    engine.set_connected(player_id, True, now_s=engine_now)
             return room
 
     def set_member_disconnected(
@@ -502,9 +699,12 @@ class HappyClubRoomStore:
                 raise PermissionError("NOT_A_MEMBER")
             member.connected = False
             engine = room.engine
-            if engine is not None and player_id in engine.players:
+            if engine is not None:
                 engine_now = self._engine_now_s(room, now_s=now_s)
-                engine.set_connected(player_id, False, now_s=engine_now)
+                if isinstance(engine, PartyCupEngine) and engine.current_mode_engine:
+                    engine.current_mode_engine.set_connected(player_id, False, now_s=engine_now)
+                elif player_id in engine.players:
+                    engine.set_connected(player_id, False, now_s=engine_now)
             return room
 
     def close_room(self, room_code: str) -> HCRoom:

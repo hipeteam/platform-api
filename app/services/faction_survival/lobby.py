@@ -32,7 +32,7 @@ class LobbyPlayer:
     player_id: str
     preferred_faction: FactionPreference = "RANDOM"
     preferred_class: HumanClass = "WARRIOR"
-    is_ready: bool = True
+    is_ready: bool = False
     joined_at: int = 0
 
     def public(self) -> dict:
@@ -210,6 +210,15 @@ class FactionSurvivalLobby:
             if not player.is_ready:
                 return False, f"Player {player.player_id} is not ready"
         return True, None
+
+    def can_start(self) -> tuple[bool, str | None]:
+        """Gate to start a match: the room host must be ready and every member must be ready.
+
+        Host is a member of the lobby, so ``all members ready`` implies ``host ready``.
+        Kept as a named entry point so callers express intent ("start match") rather than
+        "lock lobby".
+        """
+        return self.can_lock()
 
     def get_players(self) -> list[LobbyPlayer]:
         return list(self.players.values())

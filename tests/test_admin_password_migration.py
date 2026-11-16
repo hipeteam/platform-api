@@ -19,7 +19,7 @@ SEED_MIGRATION_PATH = (
     Path(__file__).resolve().parents[1]
     / "alembic"
     / "versions"
-    / "202611130038_seed_initial_data.py"
+    / "202611130002_create_users_table.py"
 )
 
 
@@ -49,19 +49,6 @@ def test_admin_seed_migration_hashes_configured_password(monkeypatch):
     engine = create_engine("sqlite://")
     try:
         with engine.begin() as connection:
-            connection.execute(text(
-                "CREATE TABLE roles (id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, description TEXT, permissions_json TEXT, is_system BOOLEAN)"
-            ))
-            connection.execute(text(
-                "CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, email TEXT, display_name TEXT, password_hash TEXT, role TEXT, permissions_json TEXT, is_active BOOLEAN, starter_claimed BOOLEAN, password_must_change BOOLEAN)"
-            ))
-            connection.execute(text(
-                "CREATE TABLE ai_hub_platform_quota_resets (id INTEGER PRIMARY KEY, platform_key TEXT UNIQUE, platform_name TEXT, timezone TEXT, note TEXT, source TEXT)"
-            ))
-            connection.execute(text(
-                "CREATE TABLE battle_species_catalog (id TEXT PRIMARY KEY)"
-            ))
-
             monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
             monkeypatch.setattr(
                 migration,
@@ -88,16 +75,6 @@ def test_admin_seed_migration_requires_password_in_production(monkeypatch):
     engine = create_engine("sqlite://")
     try:
         with engine.begin() as connection:
-            connection.execute(text(
-                "CREATE TABLE roles (id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, description TEXT, permissions_json TEXT, is_system BOOLEAN)"
-            ))
-            connection.execute(text(
-                "CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, email TEXT, display_name TEXT, password_hash TEXT, role TEXT, permissions_json TEXT, is_active BOOLEAN, starter_claimed BOOLEAN, password_must_change BOOLEAN)"
-            ))
-            connection.execute(text(
-                "CREATE TABLE ai_hub_platform_quota_resets (id INTEGER PRIMARY KEY, platform_key TEXT UNIQUE, platform_name TEXT, timezone TEXT, note TEXT, source TEXT)"
-            ))
-            connection.execute(text("CREATE TABLE battle_species_catalog (id TEXT PRIMARY KEY)"))
             monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
             monkeypatch.setattr(
                 migration,
@@ -121,7 +98,7 @@ def test_fresh_upgrade_in_production_requires_admin_seed_password(tmp_path):
     env["APP_ENV"] = "production"
     env["ADMIN_SEED_PASSWORD"] = ""
     proc = subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "202611130037"],
+        [sys.executable, "-m", "alembic", "upgrade", "202611130001"],
         cwd=backend,
         env=env,
         capture_output=True,

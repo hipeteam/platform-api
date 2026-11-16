@@ -117,7 +117,7 @@ def _setup_started_match(client, n=2):
     for h, _ in members:
         _ready(client, h, room["room_code"], True)
     tickets = [_ticket(client, h, room["room_code"]) for h, _ in members]
-    start = client.post(f"/api/happy-club/rooms/{room['room_code']}/start", headers=host_h)
+    start = client.post(f"/api/happy-club/rooms/{room['room_code']}/start", headers=host_h, json={"skip_countdown": True})
     assert start.status_code == 200, start.text
     return room, members, tickets
 

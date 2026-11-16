@@ -48,7 +48,7 @@ def _setup_room_and_started_match(n=2):
         rooms_service.happy_club_room_store.join_room(room.room_code, player_id=pid, display_name=f"P{i}", is_guest=True)
     for pid in ids:
         rooms_service.happy_club_room_store.set_ready(room.room_code, pid, True)
-    room = rooms_service.happy_club_room_store.start_match(room.room_code, host, now_s=0.0)
+    room = rooms_service.happy_club_room_store.start_match(room.room_code, host, now_s=0.0, skip_countdown=True)
     return room, ids
 
 

@@ -92,17 +92,17 @@ def test_room_lifecycle_ready_start_leave_and_capacity(client):
     assert any(p["player_id"] == p2_p["id"] and p["ready"] is False for p in r.json()["players"])
 
     # cannot start if not all ready
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 409
 
     # non-host cannot start
     client.post(f"/api/happy-club/rooms/{code}/ready", headers=host_h, json={"ready": True})
     client.post(f"/api/happy-club/rooms/{code}/ready", headers=p2_h, json={"ready": True})
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=p2_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=p2_h, json={"skip_countdown": True})
     assert r.status_code == 403
 
     # successful host start
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == HCRoomStatus.IN_MATCH.value
@@ -110,7 +110,7 @@ def test_room_lifecycle_ready_start_leave_and_capacity(client):
     assert body["state"]
 
     # duplicate start rejected
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 409
 
     # late join rejected
@@ -126,7 +126,7 @@ def test_room_capacity_min_start_and_host_reassign_on_lobby_leave(client):
     code = room["room_code"]
     r = client.post(f"/api/happy-club/rooms/{code}/ready", headers=h, json={"ready": True})
     assert r.status_code == 200
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=h, json={"skip_countdown": True})
     assert r.status_code == 409  # insufficient players
 
     # host leaves lobby -> reassignment/close behavior
@@ -166,7 +166,7 @@ def test_start_creates_single_engine_and_deterministic_membership(client):
     store_room = rooms_service.happy_club_room_store.get_by_code(code)
     assert store_room is not None
     # inject deterministic rng for engine creation by patching store start path via direct call? route uses no rng; engine start is deterministic enough for association
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 200
     store_room = rooms_service.happy_club_room_store.get_by_code(code)
     assert store_room is not None
@@ -179,7 +179,7 @@ def test_start_creates_single_engine_and_deterministic_membership(client):
     assert len(store_room.engine.players) == 3
     # cannot create duplicate engine/match
     first_match = store_room.match_id
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 409
     assert store_room.match_id == first_match
 
@@ -188,7 +188,7 @@ def test_match_finish_persists_once_and_room_results(client, db_session):
     room, members = _make_room_with_members(client, n=2, ready=True)
     code = room["room_code"]
     host_h, _ = members[0]
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 200
     match_id = r.json()["match_id"]
     store = rooms_service.happy_club_room_store
@@ -225,7 +225,7 @@ def test_disconnect_reconnect_and_no_duplicate_membership(client):
     code = room["room_code"]
     host_h, host_p = members[0]
     p2_h, p2_p = members[1]
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 200
     store_room = rooms_service.happy_club_room_store.get_by_code(code)
     assert store_room is not None and store_room.engine is not None
@@ -251,7 +251,7 @@ def test_voluntary_leave_during_match_not_reconnectable_grace(client):
     code = room["room_code"]
     host_h, host_p = members[0]
     p2_h, p2_p = members[1]
-    assert client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h).status_code == 200
+    assert client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True}).status_code == 200
     store_room = rooms_service.happy_club_room_store.get_by_code(code)
     assert store_room is not None and store_room.engine is not None
     r = client.post(f"/api/happy-club/rooms/{code}/leave", headers=p2_h)
@@ -270,7 +270,7 @@ def test_runtime_missing_after_restart_reports_interrupted(client, db_session):
     room, members = _make_room_with_members(client, n=2, ready=True)
     code = room["room_code"]
     host_h, _ = members[0]
-    assert client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h).status_code == 200
+    assert client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True}).status_code == 200
     store = rooms_service.happy_club_room_store
     store_room = store.get_by_code(code)
     assert store_room is not None and store_room.match_id
@@ -285,7 +285,7 @@ def test_runtime_missing_after_restart_reports_interrupted(client, db_session):
     assert data["interrupted"] is True
     assert data["interrupted_reason"] == "RUNTIME_UNAVAILABLE"
     # must not start duplicate match
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 409
 
 
@@ -293,7 +293,7 @@ def test_runtime_missing_after_restart_recovers_durable_terminal_result(client, 
     room, members = _make_room_with_members(client, n=2, ready=True)
     code = room["room_code"]
     host_h, _ = members[0]
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 200, r.text
     store = rooms_service.happy_club_room_store
     store_room = store.get_by_code(code)
@@ -346,7 +346,7 @@ def test_runtime_missing_after_restart_recovers_durable_terminal_result(client, 
     assert runtime.get("match_status") in ("FINISHED", "CANCELLED")
 
     # Must not start duplicate match even when runtime missing but match durably known.
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 409
 
 
@@ -385,7 +385,7 @@ def test_runtime_missing_with_non_terminal_persisted_match_remains_interrupted(c
     room, members = _make_room_with_members(client, n=2, ready=True)
     code = room["room_code"]
     host_h, _ = members[0]
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 200, r.text
     store = rooms_service.happy_club_room_store
     store_room = store.get_by_code(code)
@@ -422,7 +422,7 @@ def test_runtime_missing_with_non_terminal_persisted_match_remains_interrupted(c
     assert runtime.get("reason") == "RUNTIME_UNAVAILABLE"
     assert runtime.get("persisted") is True
 
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 409
 
 
@@ -432,7 +432,7 @@ def test_runtime_missing_with_malformed_terminal_summary_does_not_fabricate_succ
     room, members = _make_room_with_members(client, n=2, ready=True)
     code = room["room_code"]
     host_h, _ = members[0]
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 200, r.text
     store = rooms_service.happy_club_room_store
     store_room = store.get_by_code(code)
@@ -470,5 +470,5 @@ def test_runtime_missing_with_malformed_terminal_summary_does_not_fabricate_succ
     assert runtime["available"] is False
     assert runtime["persisted"] is True
     assert runtime.get("interrupted") is False
-    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h)
+    r = client.post(f"/api/happy-club/rooms/{code}/start", headers=host_h, json={"skip_countdown": True})
     assert r.status_code == 409

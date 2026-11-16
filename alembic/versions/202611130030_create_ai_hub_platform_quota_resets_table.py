@@ -28,6 +28,23 @@ def upgrade() -> None:
     )
     op.create_index('ix_ai_hub_platform_quota_resets_platform_key', 'ai_hub_platform_quota_resets', ['platform_key'], unique=True)
 
+    bind = op.get_bind()
+    nested = bind.begin_nested()
+    try:
+        quota_configs = [
+            ("codex", "Codex (OpenAI)", "Asia/Ho_Chi_Minh", "Codex reset schedule"),
+            ("antigravity", "Google Antigravity", "Asia/Ho_Chi_Minh", "Antigravity reset schedule"),
+            ("cursor", "Cursor AI", "Asia/Ho_Chi_Minh", "Cursor reset schedule"),
+        ]
+        for key, name, tz_val, note_val in quota_configs:
+            existing = bind.execute(sa.text("SELECT id FROM ai_hub_platform_quota_resets WHERE platform_key = :key"), {"key": key}).first()
+            if not existing:
+                bind.execute(sa.text("INSERT INTO ai_hub_platform_quota_resets (platform_key, platform_name, timezone, note, source) VALUES (:key, :name, :tz_val, :note_val, 'SYSTEM_DEFAULT')"), {"key": key, "name": name, "tz_val": tz_val, "note_val": note_val})
+        nested.commit()
+    except Exception as exc:
+        nested.rollback()
+        print(f"[migration 202611130030] platform_quota_resets seed skipped (optional): {exc}")
+
 
 def downgrade() -> None:
     op.drop_index('ix_ai_hub_platform_quota_resets_platform_key', table_name='ai_hub_platform_quota_resets')

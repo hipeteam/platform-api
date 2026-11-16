@@ -150,7 +150,7 @@ def _setup_started_match(client, n=2):
     for h, _ in members:
         _ready(client, h, room["room_code"], True)
     tickets = [_ticket(client, h, room["room_code"]) for h, _ in members]
-    start = client.post(f"/api/happy-club/rooms/{room['room_code']}/start", headers=host_h)
+    start = client.post(f"/api/happy-club/rooms/{room['room_code']}/start", headers=host_h, json={"skip_countdown": True})
     assert start.status_code == 200, start.text
     return room, members, tickets, start.json()["match_id"]
 
@@ -207,7 +207,7 @@ def _setup_room_and_started_match_store(n=2):
         )
     for pid in ids:
         rooms_service.happy_club_room_store.set_ready(room.room_code, pid, True)
-    room = rooms_service.happy_club_room_store.start_match(room.room_code, host, now_s=0.0)
+    room = rooms_service.happy_club_room_store.start_match(room.room_code, host, now_s=0.0, skip_countdown=True)
     return room, ids
 
 

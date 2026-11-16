@@ -272,7 +272,7 @@ class TestPostgresIntegration:
             assert {"scope", "counter_key", "window_start", "failures", "expires_at"}.issubset(cols)
             with engine.connect() as c:
                 ver = c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert ver == "202611130038"
+            assert ver == "202611150003"
         finally:
             engine.dispose()
 

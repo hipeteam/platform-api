@@ -82,7 +82,7 @@ def _setup_started_room(n=2):
         )
     for pid in ids:
         rooms_service.happy_club_room_store.set_ready(room.room_code, pid, True)
-    room = rooms_service.happy_club_room_store.start_match(room.room_code, host, now_s=0.0)
+    room = rooms_service.happy_club_room_store.start_match(room.room_code, host, now_s=0.0, skip_countdown=True)
     return room, ids
 
 

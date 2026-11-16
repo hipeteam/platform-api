@@ -11,6 +11,7 @@ connection object and a protocol dictionary. A close callback is optional.
 from __future__ import annotations
 
 import re
+import threading
 import time
 import math
 from dataclasses import dataclass, field
@@ -19,9 +20,11 @@ from typing import Callable
 from .engine import FS_PROTOCOL_VERSION, TICK_MS, FactionSurvivalEngine, MatchMode, MapVariantId
 from .lobby import MAX_PLAYERS
 
-_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-f]{3}-[0-9a-fA-F]{12}$")
 _CLASSES = {"WARRIOR", "RANGER", "TANK"}
 _ROLES = {"BLUE", "RED", "VOLUNTEER_ZOMBIE", "AUTO"}
+
+FS_COUNTDOWN_DURATION_MS = 3000
 
 
 @dataclass
@@ -43,6 +46,12 @@ class _Room:
     disconnected_at: dict[str, int] = field(default_factory=dict)
     expired: set[str] = field(default_factory=set)
     tick_count: int = 0
+    # Pre-match countdown (host-initiated). When set, the engine starts automatically
+    # once the deadline passes; members cannot toggle readiness while counting down.
+    countdown_deadline_ms: int | None = None
+    countdown_timer: threading.Timer | None = None
+    pending_match_mode: MatchMode | None = None
+    pending_map_variant: MapVariantId | None = None
 
 
 class FactionSurvivalRoomManager:
@@ -121,6 +130,9 @@ class FactionSurvivalRoomManager:
         elif kind == "FS_REQUEST_SNAPSHOT":
             self._send(connection, room.engine.generate_snapshot(now_ms=now))
         elif kind == "FS_SET_READY":
+            if room.countdown_deadline_ms is not None:
+                self._error(connection, "COUNTDOWN_ACTIVE", "Readiness is locked while the match is counting down.")
+                return
             try:
                 room.engine.set_player_ready(client.player_id, message["ready"])
             except ValueError:
@@ -129,6 +141,8 @@ class FactionSurvivalRoomManager:
             self._broadcast_lobby(room)
         elif kind == "FS_START_MATCH":
             self._start_match(room, client.player_id, connection, now, message)
+        elif kind == "FS_CANCEL_START":
+            self._cancel_start(room, client.player_id, connection)
         elif kind == "FS_LEAVE_MATCH":
             self._leave(room, client.player_id, connection, now)
 
@@ -140,6 +154,9 @@ class FactionSurvivalRoomManager:
         if room is None or room.clients.get(client.player_id) is not connection:
             return
         room.clients.pop(client.player_id, None)
+        if room.countdown_deadline_ms is not None:
+            self._abort_fs_countdown(room)
+            self._broadcast_lobby(room)
         if room.engine.is_match_active:
             if client.player_id not in room.disconnected_at:
                 room.disconnected_at[client.player_id] = self._clock()
@@ -259,7 +276,7 @@ class FactionSurvivalRoomManager:
         if player_id != room.host_player_id:
             self._error(connection, "HOST_ONLY", "Only the room host can start the match.")
             return
-        allowed, reason = room.engine.lobby.can_lock()
+        allowed, reason = room.engine.lobby.can_start()
         if not allowed:
             self._error(connection, "LOBBY_NOT_READY", reason or "All players must be ready before starting.")
             return
@@ -271,16 +288,101 @@ class FactionSurvivalRoomManager:
                 match_mode = MatchMode(match_mode)
             if map_variant:
                 map_variant = MapVariantId(map_variant)
-            room.engine.start_match(now_ms=now, match_mode=match_mode, map_variant=map_variant)
         except (ValueError, KeyError) as exc:
             self._error(connection, "MATCH_START_FAILED", str(exc))
             return
+
+        if message.get("skipCountdown") is True:
+            self._begin_fs_match(room, match_mode, map_variant, now, connection)
+            return
+        if room.countdown_deadline_ms is not None:
+            self._error(connection, "MATCH_STARTING", "A match countdown is already in progress.")
+            return
+        # Begin pre-match countdown; the engine starts automatically after
+        # FS_COUNTDOWN_DURATION_MS unless the host cancels it.
+        room.countdown_deadline_ms = now + FS_COUNTDOWN_DURATION_MS
+        room.pending_match_mode = match_mode
+        room.pending_map_variant = map_variant
+        self._cancel_fs_countdown_timer(room)
+        room.countdown_timer = threading.Timer(
+            FS_COUNTDOWN_DURATION_MS / 1000.0,
+            self._finish_fs_countdown,
+            args=(room, match_mode, map_variant),
+        )
+        room.countdown_timer.daemon = True
+        room.countdown_timer.start()
+        self._broadcast_lobby(room)
+
+    def _cancel_start(self, room: _Room, player_id: str, connection: object) -> None:
+        if player_id != room.host_player_id:
+            self._error(connection, "HOST_ONLY", "Only the room host can cancel the countdown.")
+            return
+        if room.countdown_deadline_ms is None:
+            self._error(connection, "NO_COUNTDOWN", "No match countdown is in progress.")
+            return
+        self._cancel_fs_countdown_timer(room)
+        room.countdown_deadline_ms = None
+        room.pending_match_mode = None
+        room.pending_map_variant = None
+        self._broadcast_lobby(room)
+
+    def _cancel_fs_countdown_timer(self, room: _Room) -> None:
+        if room.countdown_timer is not None:
+            try:
+                room.countdown_timer.cancel()
+            except Exception:
+                pass
+            room.countdown_timer = None
+
+    def _abort_fs_countdown(self, room: _Room) -> None:
+        if room.countdown_deadline_ms is None:
+            return
+        self._cancel_fs_countdown_timer(room)
+        room.countdown_deadline_ms = None
+        room.pending_match_mode = None
+        room.pending_map_variant = None
+
+    def _finish_fs_countdown(
+        self, room: _Room, match_mode: MatchMode | None, map_variant: MapVariantId | None
+    ) -> None:
+        now = self._clock()
+        if room.countdown_deadline_ms is None:
+            return  # Countdown was cancelled.
+        if now < room.countdown_deadline_ms:
+            # Re-arm for the remaining time.
+            remaining_ms = room.countdown_deadline_ms - now
+            room.countdown_timer = threading.Timer(
+                remaining_ms / 1000.0,
+                self._finish_fs_countdown,
+                args=(room, match_mode, map_variant),
+            )
+            room.countdown_timer.daemon = True
+            room.countdown_timer.start()
+            return
+        self._begin_fs_match(room, match_mode, map_variant, now, None)
+
+    def _begin_fs_match(
+        self, room: _Room, match_mode: MatchMode | None, map_variant: MapVariantId | None, now: int, connection: object | None
+    ) -> None:
+        try:
+            room.engine.start_match(now_ms=now, match_mode=match_mode, map_variant=map_variant)
+        except (ValueError, KeyError) as exc:
+            if connection is not None:
+                self._error(connection, "MATCH_START_FAILED", str(exc))
+            return
+        room.countdown_deadline_ms = None
+        room.pending_match_mode = None
+        room.pending_map_variant = None
+        self._cancel_fs_countdown_timer(room)
         self._tick_room_ids.add(room.engine.room_id)
         self._broadcast_events(room, room.engine.drain_events())
         self._broadcast(room, room.engine.generate_snapshot(now_ms=now))
 
     def _leave(self, room: _Room, player_id: str, connection: object, now: int) -> None:
         room.clients.pop(player_id, None)
+        if room.countdown_deadline_ms is not None:
+            self._abort_fs_countdown(room)
+            self._broadcast_lobby(room)
         room.expired.add(player_id)
         room.disconnected_at.pop(player_id, None)
         room.joined_at.pop(player_id, None)
@@ -315,6 +417,7 @@ class FactionSurvivalRoomManager:
             "roomId": room.engine.room_id, "hostPlayerId": room.host_player_id,
             "players": [{"playerId": p.player_id, "isReady": p.is_ready} for p in room.engine.get_lobby_players()],
             "canStart": allowed,
+            "countdownDeadlineMs": room.countdown_deadline_ms,
         })
 
     def _broadcast_events(self, room: _Room, events: list[dict]) -> None:
@@ -371,7 +474,7 @@ class FactionSurvivalRoomManager:
                     and message["lastSeenSequenceNumber"] >= 0
                 ))
             )
-        if kind in {"FS_INPUT_INTENT", "FS_ACTION_INTENT", "FS_REQUEST_SNAPSHOT", "FS_SET_READY", "FS_START_MATCH", "FS_LEAVE_MATCH"}:
+        if kind in {"FS_INPUT_INTENT", "FS_ACTION_INTENT", "FS_REQUEST_SNAPSHOT", "FS_SET_READY", "FS_START_MATCH", "FS_LEAVE_MATCH", "FS_CANCEL_START"}:
             if not isinstance(message.get("roomId"), str) or not 0 < len(message["roomId"]) <= 128:
                 return False
         if kind == "FS_INPUT_INTENT":
@@ -407,11 +510,12 @@ class FactionSurvivalRoomManager:
                     and message["fromSequenceNumber"] >= 0
                 )
             )
-        if kind in {"FS_START_MATCH", "FS_LEAVE_MATCH"}:
+        if kind in {"FS_START_MATCH", "FS_LEAVE_MATCH", "FS_CANCEL_START"}:
             if kind == "FS_START_MATCH":
                 return (
                     (message.get("matchMode") is None or message.get("matchMode") in ("CTF", "CONTROL"))
                     and (message.get("mapVariant") is None or message.get("mapVariant") in ("PLAINS_VALLEY", "ROCKY_HIGHLANDS", "FOREST_EDGE", "GRAVEYARD_FOG"))
                 )
             return True
+        return False
         return False

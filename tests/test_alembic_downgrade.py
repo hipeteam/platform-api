@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect, text
 
 
 BACKEND = Path(__file__).parents[1]
-HEAD = "202611150001"
+HEAD = "202611150003"
 
 
 def _run_alembic(command, env):
@@ -113,8 +113,8 @@ def test_fresh_upgrade_and_downgrade_chain(tmp_path):
     engine = create_engine(f"sqlite:///{database.as_posix()}")
     try:
         with engine.connect() as connection:
-            assert connection.execute(text("SELECT count(*) FROM roles")).scalar_one() == 0
-            assert connection.execute(text("SELECT count(*) FROM users WHERE username='admin'")).scalar_one() == 0
+            assert connection.execute(text("SELECT count(*) FROM roles")).scalar_one() == 4
+            assert connection.execute(text("SELECT count(*) FROM users WHERE username='admin'")).scalar_one() == 1
     finally:
         engine.dispose()
 

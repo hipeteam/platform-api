@@ -1,7 +1,7 @@
 """add agentflow runtime commands table
 
-Revision ID: 8895c3606f19
-Revises: c7b923b457cc
+Revision ID: 202611150002
+Revises: 202611150001
 Create Date: 2026-11-15 18:37:22.898709
 
 """
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '8895c3606f19'
-down_revision: Union[str, Sequence[str], None] = 'c7b923b457cc'
+revision: str = '202611150002'
+down_revision: Union[str, Sequence[str], None] = '202611150001'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

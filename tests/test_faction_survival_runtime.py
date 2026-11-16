@@ -1,5 +1,7 @@
 """Focused tests for the ticket-independent Python game runtime."""
 
+import time
+
 from app.services.faction_survival.engine import FactionSurvivalEngine, TICK_MS
 from app.services.faction_survival.lobby import (
     FactionSurvivalLobby,
@@ -51,6 +53,29 @@ def test_lobby_readiness_and_locking_invariants():
         pass
     else:
         raise AssertionError("locked lobbies must reject readiness changes")
+
+
+def test_lobby_players_join_not_ready_by_default_and_can_start_gate():
+    lobby = FactionSurvivalLobby("room")
+    lobby.add_player(LobbyPlayer("host"))
+    lobby.add_player(LobbyPlayer("guest"))
+    # Joining players must not be auto-ready; the ready gate must be opt-in.
+    assert lobby.players["host"].is_ready is False
+    assert lobby.players["guest"].is_ready is False
+    allowed, reason = lobby.can_start()
+    assert allowed is False
+    assert reason is not None and "host" in reason
+
+    # Host ready alone is insufficient; every member must be ready.
+    lobby.set_ready("host", True)
+    allowed, _ = lobby.can_start()
+    assert allowed is False
+
+    # All members (including host) ready -> start allowed.
+    lobby.set_ready("guest", True)
+    allowed, reason = lobby.can_start()
+    assert allowed is True
+    assert reason is None
 
 
 def test_team_capacity_preference_updates_and_unlock_match_node_lobby_api():
@@ -425,7 +450,7 @@ def test_room_manager_join_ready_start_and_reconnect_grace():
         manager.handle_message(connection, {
             "type": "FS_SET_READY", "roomId": "room", "ready": True,
         })
-    manager.handle_message(one, {"type": "FS_START_MATCH", "roomId": "room"})
+    manager.handle_message(one, {"type": "FS_START_MATCH", "roomId": "room", "skipCountdown": True})
     assert any(msg["type"] == "FS_ROOM_JOINED" for _, msg in sent)
     assert any(msg["type"] == "FS_STATE_SNAPSHOT" and msg["status"] == "ACTIVE" for _, msg in sent)
     assert manager.rooms["room"].engine.is_match_active
@@ -511,7 +536,7 @@ def test_room_manager_ticks_only_active_rooms():
     add_ready_room("waiting")
     manager.handle_message(
         active_connections[0],
-        {"type": "FS_START_MATCH", "roomId": "active"},
+        {"type": "FS_START_MATCH", "roomId": "active", "skipCountdown": True},
     )
 
     manager.tick(now_ms=1_033)
@@ -539,9 +564,9 @@ def test_room_manager_enforces_host_and_readiness_before_start():
             "selectedClass": "WARRIOR",
         })
 
-    manager.handle_message(guest, {"type": "FS_START_MATCH", "roomId": "room"})
+    manager.handle_message(guest, {"type": "FS_START_MATCH", "roomId": "room", "skipCountdown": True})
     assert sent[-1][1]["code"] == "HOST_ONLY"
-    manager.handle_message(host, {"type": "FS_START_MATCH", "roomId": "room"})
+    manager.handle_message(host, {"type": "FS_START_MATCH", "roomId": "room", "skipCountdown": True})
     assert sent[-1][1]["code"] == "LOBBY_NOT_READY"
 
     manager.handle_message(host, {"type": "FS_SET_READY", "roomId": "room", "ready": True})
@@ -549,7 +574,7 @@ def test_room_manager_enforces_host_and_readiness_before_start():
     assert sent[-1][1]["canStart"] is False
     manager.handle_message(guest, {"type": "FS_SET_READY", "roomId": "room", "ready": True})
     assert sent[-1][1]["canStart"] is True
-    manager.handle_message(host, {"type": "FS_START_MATCH", "roomId": "room"})
+    manager.handle_message(host, {"type": "FS_START_MATCH", "roomId": "room", "skipCountdown": True})
     assert any(message.get("eventType") == "MATCH_START" for _, message in sent)
     assert any(
         message.get("type") == "FS_STATE_SNAPSHOT" and message.get("status") == "ACTIVE"
@@ -605,3 +630,60 @@ def test_input_and_control_rate_limits_use_independent_windows():
     rate_limited = [message for message in sent if message.get("code") == "RATE_LIMITED"]
     assert len(rate_limited) == 2
     assert sum(message["type"] == "FS_PONG" for message in sent) == 120
+
+
+def _fs_join_ready(manager, host, guest):
+    for connection, player_id in ((host, "host"), (guest, "guest")):
+        manager.handle_message(connection, {
+            "type": "FS_JOIN",
+            "ticket": "validated-by-route",
+            "roomId": "room",
+            "preferredRole": "AUTO",
+            "selectedClass": "WARRIOR",
+        })
+    manager.handle_message(host, {"type": "FS_SET_READY", "roomId": "room", "ready": True})
+    manager.handle_message(guest, {"type": "FS_SET_READY", "roomId": "room", "ready": True})
+
+
+def test_countdown_auto_starts_match_after_duration():
+    sent = []
+    manager = FactionSurvivalRoomManager(send=lambda connection, message: sent.append((connection, message)), clock=None)
+    host, guest = Connection(), Connection()
+    manager.register_connection(host, "host")
+    manager.register_connection(guest, "guest")
+    _fs_join_ready(manager, host, guest)
+    manager.handle_message(host, {"type": "FS_START_MATCH", "roomId": "room"})
+    # Match must not start immediately; countdown begins instead.
+    assert not any(message.get("eventType") == "MATCH_START" for _, message in sent)
+    lobby_states = [message for _, message in sent if message.get("type") == "FS_LOBBY_STATE"]
+    assert lobby_states[-1]["countdownDeadlineMs"] is not None
+    # Readiness is locked while counting down.
+    manager.handle_message(guest, {"type": "FS_SET_READY", "roomId": "room", "ready": False})
+    assert any(message.get("code") == "COUNTDOWN_ACTIVE" for _, message in sent)
+    # With a real clock, the match starts automatically once the deadline passes.
+    time.sleep(4)
+    assert any(message.get("eventType") == "MATCH_START" for _, message in sent)
+
+
+def test_host_can_cancel_countdown():
+    sent = []
+    manager = FactionSurvivalRoomManager(send=lambda connection, message: sent.append((connection, message)), clock=None)
+    host, guest = Connection(), Connection()
+    manager.register_connection(host, "host")
+    manager.register_connection(guest, "guest")
+    _fs_join_ready(manager, host, guest)
+    manager.handle_message(host, {"type": "FS_START_MATCH", "roomId": "room"})
+    assert sent[-1][1]["type"] == "FS_LOBBY_STATE"
+    assert sent[-1][1]["countdownDeadlineMs"] is not None
+    # Non-host cannot cancel.
+    manager.handle_message(guest, {"type": "FS_CANCEL_START", "roomId": "room"})
+    assert any(message.get("code") == "HOST_ONLY" for _, message in sent)
+    # Host cancels.
+    manager.handle_message(host, {"type": "FS_CANCEL_START", "roomId": "room"})
+    lobby_states = [message for _, message in sent if message.get("type") == "FS_LOBBY_STATE"]
+    assert lobby_states[-1]["countdownDeadlineMs"] is None
+    time.sleep(4)
+    assert not any(message.get("eventType") == "MATCH_START" for _, message in sent)
+    # After cancellation, a fresh start (skipping countdown) still works.
+    manager.handle_message(host, {"type": "FS_START_MATCH", "roomId": "room", "skipCountdown": True})
+    assert any(message.get("eventType") == "MATCH_START" for _, message in sent)

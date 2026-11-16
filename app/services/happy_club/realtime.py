@@ -21,12 +21,18 @@ from typing import Any, Callable
 
 from fastapi import WebSocket
 
-from app.schemas.happy_club import HC_MAX_PAYLOAD_BYTES, HC_PROTOCOL_VERSION
+from app.schemas.happy_club import (
+    HC_MAX_PAYLOAD_BYTES,
+    HC_PROTOCOL_VERSION,
+    HC_PROTOCOL_VERSION_V2,
+    HC_WS_PROTOCOL_V2,
+)
 from app.services.happy_club import rooms as rooms_service
 from app.services.happy_club import tickets as tickets_service
 from app.services.happy_club.color_rush.engine import MatchState
 
 PROTOCOL = "happy-club.v1"
+PROTOCOL_V2 = "happy-club.v2"
 WS_PATH = "/api/happy-club/ws"
 MAX_MESSAGE_BYTES = HC_MAX_PAYLOAD_BYTES
 OUTBOUND_QUEUE_MAX = 128
@@ -797,6 +803,262 @@ class HappyClubRealtimeManager:
             },
             critical=False,
         )
+
+    async def handle_message_v2(self, connection: HCConnection, msg: dict[str, Any]) -> None:
+        """Handle v2 protocol messages with extended action types."""
+        if not connection.authenticated or not connection.player_id or not connection.room_code:
+            connection.enqueue(
+                {
+                    "type": "error",
+                    "protocol": PROTOCOL_V2,
+                    "code": "UNAUTHENTICATED",
+                    "message": "Join with ticket first",
+                },
+                critical=False,
+            )
+            connection.close(1008, "Unauthenticated")
+            return
+        if not await self._is_active_connection(connection):
+            connection.enqueue(
+                {
+                    "type": "error",
+                    "protocol": PROTOCOL_V2,
+                    "code": "CONNECTION_REPLACED",
+                    "message": "Connection replaced",
+                },
+                critical=True,
+            )
+            connection.close(4001, "Replaced by newer connection")
+            return
+        err = _validate_envelope(msg)
+        if err:
+            connection.enqueue(
+                {"type": "error", "protocol": PROTOCOL_V2, "code": err, "message": "Invalid message"},
+                critical=False,
+            )
+            if err == "UNSUPPORTED_PROTOCOL":
+                connection.close(1002, "Unsupported protocol")
+            return
+        msg_type = msg.get("type")
+        seq = msg.get("seq")
+        if isinstance(seq, int):
+            if msg_type in {"move", "dash", "slap", "grab", "throw", "emote"} and seq <= connection.last_seq_seen:
+                connection.enqueue(
+                    {
+                        "type": "error",
+                        "protocol": PROTOCOL_V2,
+                        "code": "STALE_SEQUENCE",
+                        "message": "Stale sequence",
+                    },
+                    critical=False,
+                )
+                return
+            if seq > connection.last_seq_seen:
+                connection.last_seq_seen = seq
+        if msg_type == "ping":
+            if not connection.check_rate("ping", PING_RATE_LIMIT_PER_SEC):
+                connection.enqueue(
+                    {
+                        "type": "error",
+                        "protocol": PROTOCOL_V2,
+                        "code": "RATE_LIMITED",
+                        "message": "Rate limited",
+                    },
+                    critical=False,
+                )
+                return
+            connection.enqueue(
+                {"type": "pong", "protocol": PROTOCOL_V2, "ts": msg.get("ts")}, critical=False
+            )
+            return
+        if msg_type == "sync":
+            if not connection.check_rate("sync", SYNC_RATE_LIMIT_PER_SEC):
+                connection.enqueue(
+                    {
+                        "type": "error",
+                        "protocol": PROTOCOL_V2,
+                        "code": "RATE_LIMITED",
+                        "message": "Rate limited",
+                    },
+                    critical=False,
+                )
+                return
+            await self.send_snapshot(connection, msg_type="room_snapshot")
+            return
+        if msg_type == "move":
+            if not connection.check_rate("move", MOVE_RATE_LIMIT_PER_SEC):
+                connection.enqueue(
+                    {
+                        "type": "error",
+                        "protocol": PROTOCOL_V2,
+                        "code": "RATE_LIMITED",
+                        "message": "Rate limited",
+                    },
+                    critical=False,
+                )
+                return
+            payload, perr = _validate_move(msg)
+            if perr or payload is None:
+                connection.enqueue(
+                    {
+                        "type": "error",
+                        "protocol": PROTOCOL_V2,
+                        "code": perr or "INVALID_INPUT",
+                        "message": "Invalid move",
+                    },
+                    critical=False,
+                )
+                return
+            await self._apply_move_v2(connection, payload)
+            return
+        if msg_type == "dash":
+            if not connection.check_rate("move", MOVE_RATE_LIMIT_PER_SEC):
+                connection.enqueue(
+                    {
+                        "type": "error",
+                        "protocol": PROTOCOL_V2,
+                        "code": "RATE_LIMITED",
+                        "message": "Rate limited",
+                    },
+                    critical=False,
+                )
+                return
+            payload, perr = _validate_move(msg)
+            if perr or payload is None:
+                connection.enqueue(
+                    {
+                        "type": "error",
+                        "protocol": PROTOCOL_V2,
+                        "code": perr or "INVALID_INPUT",
+                        "message": "Invalid dash",
+                    },
+                    critical=False,
+                )
+                return
+            await self._apply_dash_v2(connection, payload)
+            return
+        if msg_type == "slap":
+            await self._apply_slap_v2(connection, msg.get("payload", {}))
+            return
+        if msg_type == "grab":
+            await self._apply_grab_v2(connection, msg.get("payload", {}))
+            return
+        if msg_type == "throw":
+            await self._apply_throw_v2(connection, msg.get("payload", {}))
+            return
+        if msg_type == "emote":
+            await self._apply_emote_v2(connection, msg.get("payload", {}))
+            return
+        if msg_type == "join":
+            connection.enqueue(
+                {
+                    "type": "error",
+                    "protocol": PROTOCOL_V2,
+                    "code": "ALREADY_JOINED",
+                    "message": "Already authenticated",
+                },
+                critical=False,
+            )
+            return
+        connection.enqueue(
+            {
+                "type": "error",
+                "protocol": PROTOCOL_V2,
+                "code": "UNKNOWN_MESSAGE",
+                "message": "Unknown message type",
+            },
+            critical=False,
+        )
+
+    async def _apply_move_v2(self, connection: HCConnection, payload: dict[str, float]) -> None:
+        """Apply movement input for v2 (includes dz for 3D)."""
+        # For now, reuse the v1 move logic but accept dz
+        await self._apply_move(connection, payload)
+
+    async def _apply_dash_v2(self, connection: HCConnection, payload: dict[str, float]) -> None:
+        """Apply dash input - burst of speed consuming stamina."""
+        room_code = connection.room_code
+        player_id = connection.player_id
+        match_id = connection.match_id
+        if not room_code or not player_id:
+            return
+        if not await self._is_active_for_gameplay(connection, room_code=room_code, match_id=match_id):
+            return
+        now_mono = self._clock()
+
+        def _do() -> bool:
+            if not room_code or not player_id:
+                return False
+            room = rooms_service.happy_club_room_store.get_by_code(room_code)
+            if room is None or room.engine is None:
+                return False
+            if match_id and room.match_id != match_id:
+                return False
+            member = room.members.get(player_id)
+            if member is None or getattr(member, "left", False) or not getattr(member, "connected", True):
+                return False
+            # Check if engine supports v2 actions (has stamina system)
+            engine = room.engine
+            if not hasattr(engine, "apply_dash"):
+                return False
+            engine_now = rooms_service.happy_club_room_store._engine_now_s(room, now_s=now_mono)
+            return bool(
+                engine.apply_dash(
+                    player_id,
+                    {"player_id": player_id, "dx": payload["dx"], "dy": payload["dy"], "dz": payload.get("dz", 0.0)},
+                    now_s=engine_now,
+                )
+            )
+
+        try:
+            await asyncio.to_thread(_do)
+        except Exception:
+            _logger.exception("Failed to apply Happy Club v2 dash room=%s player=%s", room_code, player_id)
+
+    async def _apply_slap_v2(self, connection: HCConnection, payload: dict[str, Any]) -> None:
+        """Apply slap action - knockback nearby player."""
+        # Implementation will be added when PlushieKnockoutEngine is created
+        pass
+
+    async def _apply_grab_v2(self, connection: HCConnection, payload: dict[str, Any]) -> None:
+        """Apply grab action - grab player or item."""
+        # Implementation will be added when PlushieKnockoutEngine is created
+        pass
+
+    async def _apply_throw_v2(self, connection: HCConnection, payload: dict[str, Any]) -> None:
+        """Apply throw action - throw held item."""
+        # Implementation will be added when GummyCandyRushEngine is created
+        pass
+
+    async def _apply_emote_v2(self, connection: HCConnection, payload: dict[str, Any]) -> None:
+        """Apply emote action - play emote animation."""
+        # Broadcast emote to other players
+        room_code = connection.room_code
+        player_id = connection.player_id
+        if not room_code or not player_id:
+            return
+        emote_id = payload.get("emote_id", "wave")
+        await self.broadcast_room(
+            room_code,
+            msg_type="emote_played",
+            extra={"player_id": player_id, "emote_id": emote_id},
+        )
+
+    async def broadcast_room(
+        self, room_code: str, *, msg_type: str = "room_snapshot", extra: dict[str, Any] | None = None
+    ) -> None:
+        async with self._lock:
+            targets = [
+                c
+                for c in self._connections.values()
+                if c.authenticated and c.room_code == room_code and c.player_id
+            ]
+        for conn in targets:
+            snap = await self.build_snapshot(room_code, conn.player_id)
+            snap["type"] = msg_type
+            if extra:
+                snap.update(extra)
+            conn.enqueue(snap, critical=False)
 
     async def _apply_move(self, connection: HCConnection, payload: dict[str, float]) -> None:
         room_code = connection.room_code
