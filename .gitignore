@@ -39,6 +39,9 @@ node_modules/
 
 # Test
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.schemathesis/
 .coverage
 htmlcov/
 
