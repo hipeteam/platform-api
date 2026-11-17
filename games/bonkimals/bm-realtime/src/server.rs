@@ -1830,20 +1830,21 @@ async fn handle_websocket(
                         }
                         ClientMessageType::UseSkill => {
                             if let Some(pid) = player_id {
-                                let skill_id = client_msg
+                                let look_yaw = client_msg
                                     .payload
-                                    .get("skill_id")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("");
+                                    .get("look_yaw")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0)
+                                    as f32;
                                 let mut input = ClientInput::new(pid, 0, 0);
                                 input.flags = bm_protocol::BMInputFlags::SKILL;
+                                input.look_yaw = look_yaw;
                                 if let Some(room_arc) = room_manager.get_room(&room_code_recv) {
                                     let mut room = room_arc.write();
                                     if let Some(sim) = &mut room.simulation {
                                         sim.queue_input(input);
                                     }
                                 }
-                                let _ = skill_id;
                             }
                         }
                         ClientMessageType::Mash => {

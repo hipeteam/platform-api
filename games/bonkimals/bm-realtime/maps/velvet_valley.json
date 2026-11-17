@@ -1,0 +1,7 @@
+{
+  "id": "velvet_valley",
+  "name": "Velvet Valley",
+  "arena": { "half_extents": [6.5, 0.5, 4.5], "floor_y": 0.0, "friction": 0.7, "restitution": 0.15 },
+  "hazards": [],
+  "spawn_points": [[-4.5, 1.0, -3.0], [4.5, 1.0, -3.0], [-4.5, 1.0, 3.0], [4.5, 1.0, 3.0]]
+}

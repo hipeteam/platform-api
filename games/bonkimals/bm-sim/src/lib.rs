@@ -44,8 +44,39 @@ pub fn load_map_config(map_id: &BMMapId) -> MapConfig {
         BMMapId::SteamingDimsumTable => {
             include_str!("../../bm-realtime/maps/steaming_dimsum_table.json")
         }
-        BMMapId::FloatingDuckyTub => include_str!("../../bm-realtime/maps/floating_ducky_tub.json"),
-        _ => include_str!("../../bm-realtime/maps/steaming_dimsum_table.json"),
+        BMMapId::FloatingDuckyTub => {
+            include_str!("../../bm-realtime/maps/floating_ducky_tub.json")
+        }
+        BMMapId::GummySpringBox => {
+            include_str!("../../bm-realtime/maps/gummy_spring_box.json")
+        }
+        BMMapId::TetCandyTray => {
+            include_str!("../../bm-realtime/maps/tet_candy_tray.json")
+        }
+        BMMapId::BobaMilkTeaFactory => {
+            include_str!("../../bm-realtime/maps/boba_milk_tea_factory.json")
+        }
+        BMMapId::ToyTrainStation => {
+            include_str!("../../bm-realtime/maps/toy_train_station.json")
+        }
+        BMMapId::VelvetValley => {
+            include_str!("../../bm-realtime/maps/velvet_valley.json")
+        }
+        BMMapId::SweetCanyon => {
+            include_str!("../../bm-realtime/maps/sweet_canyon.json")
+        }
+        BMMapId::MarshmallowMaze => {
+            include_str!("../../bm-realtime/maps/marshmallow_maze.json")
+        }
+        BMMapId::GummyPlains => {
+            include_str!("../../bm-realtime/maps/gummy_plains.json")
+        }
+        BMMapId::CottonPeaks => {
+            include_str!("../../bm-realtime/maps/cotton_peaks.json")
+        }
+        BMMapId::BouncyArena => {
+            include_str!("../../bm-realtime/maps/bouncy_arena.json")
+        }
     };
     serde_json::from_str(json).unwrap_or_else(|_| MapConfig {
         id: "default".into(),
@@ -404,6 +435,7 @@ impl BMWorld {
             ledge_contact_point: None,
             held_item: None,
             upright_correction: 0.0,
+            original_scale: None,
         };
 
         self.players.insert(player_id, player_physics);
@@ -626,7 +658,7 @@ impl BMWorld {
         }
 
         if input.flags.contains(BMInputFlags::SKILL) {
-            self.use_skill(player_id, body_handle)?;
+            self.use_skill(player_id, body_handle, input.look_yaw)?;
         }
 
         if input.flags.contains(BMInputFlags::LEDGE_GRAB) {
@@ -951,7 +983,12 @@ impl BMWorld {
         Ok(())
     }
 
-    pub fn use_skill(&mut self, player_id: Uuid, body_handle: RigidBodyHandle) -> SimResult<()> {
+    pub fn use_skill(
+        &mut self,
+        player_id: Uuid,
+        body_handle: RigidBodyHandle,
+        look_yaw: f32,
+    ) -> SimResult<()> {
         let skill_info = {
             let player = self
                 .players
@@ -1046,10 +1083,12 @@ impl BMWorld {
             "bep" => {
                 let cone_range = 4.0;
                 let stun_duration = 1.5;
+                // look_yaw from input, set in process_input
+                let look_dir = Vector3::new(look_yaw.sin(), 0.0, look_yaw.cos());
                 for (pid, _tb, tpos, dist) in &target_data {
                     if *dist < cone_range && *dist > 0.1 {
                         let dir = (*tpos - player_pos) / *dist;
-                        if dir.z > 0.3 {
+                        if dir.dot(&look_dir) > 0.5 {
                             if let Some(t) = self.players.get_mut(pid) {
                                 t.state = BMPlayerState::Stunned;
                                 t.stun_timer = stun_duration;
@@ -1753,13 +1792,13 @@ impl BMWorld {
     }
 
     fn get_spawn_position(&mut self) -> Vector3<f32> {
-        let idx = self.rng.gen_range(0..4);
-        match idx {
-            0 => Vector3::new(-4.0, 1.0, -2.0),
-            1 => Vector3::new(4.0, 1.0, -2.0),
-            2 => Vector3::new(-4.0, 1.0, 2.0),
-            _ => Vector3::new(4.0, 1.0, 2.0),
+        let map_config = load_map_config(&self.map_id);
+        if map_config.spawn_points.is_empty() {
+            return Vector3::new(0.0, 1.0, 0.0);
         }
+        let idx = self.rng.gen_range(0..map_config.spawn_points.len());
+        let sp = map_config.spawn_points[idx];
+        Vector3::new(sp[0], sp[1], sp[2])
     }
 
     pub fn teleport_player(&mut self, player_id: Uuid, pos: Vector3<f32>) -> SimResult<()> {
@@ -1958,10 +1997,17 @@ impl BMWorld {
                 self.gravity.y = -2.0;
             }
             ChaosEffectType::GiantPlushies => {
-                for target_player in self.players.values() {
-                    let body_handle = target_player.body_handle;
-                    if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
-                        body_mut.set_translation(body_mut.translation() * 1.5, true);
+                let player_ids: Vec<uuid::Uuid> = self.players.keys().cloned().collect();
+                for pid in player_ids {
+                    if let Some(player) = self.players.get_mut(&pid) {
+                        if player.original_scale.is_none() {
+                            player.original_scale = Some(1.0);
+                        }
+                        let body_handle = player.body_handle;
+                        if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
+                            let pos = *body_mut.translation();
+                            body_mut.set_translation(pos * 1.5, true);
+                        }
                     }
                 }
             }
@@ -2005,6 +2051,21 @@ impl BMWorld {
                     for player in self.players.values_mut() {
                         player.max_stamina = MAX_STAMINA;
                         player.stamina = player.stamina.min(MAX_STAMINA);
+                    }
+                }
+                ChaosEffectType::GiantPlushies => {
+                    let player_ids: Vec<uuid::Uuid> = self.players.keys().cloned().collect();
+                    for pid in player_ids {
+                        if let Some(player) = self.players.get_mut(&pid) {
+                            if player.original_scale.take().is_some() {
+                                let body_handle = player.body_handle;
+                                if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
+                                    let pos = *body_mut.translation();
+                                    // scale back to 1/1.5 ≈ 0.667
+                                    body_mut.set_translation(pos / 1.5, true);
+                                }
+                            }
+                        }
                     }
                 }
                 _ => {}

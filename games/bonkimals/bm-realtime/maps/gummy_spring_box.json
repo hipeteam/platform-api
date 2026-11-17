@@ -1,0 +1,9 @@
+{
+  "id": "gummy_spring_box",
+  "name": "Gummy Spring Box",
+  "arena": { "half_extents": [5.5, 0.5, 3.5], "floor_y": 0.0, "friction": 0.3, "restitution": 0.6 },
+  "hazards": [
+    { "type": "tilt_platform", "position": [0.0, 0.0, 0.0], "params": { "tilt_angle": 0.35, "tilt_period": 2.5 } }
+  ],
+  "spawn_points": [[-3.5, 1.0, -2.0], [3.5, 1.0, -2.0], [-3.5, 1.0, 2.0], [3.5, 1.0, 2.0]]
+}

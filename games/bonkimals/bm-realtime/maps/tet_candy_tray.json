@@ -1,0 +1,10 @@
+{
+  "id": "tet_candy_tray",
+  "name": "Tet Candy Tray",
+  "arena": { "half_extents": [7.0, 0.5, 4.5], "floor_y": 0.0, "friction": 0.5, "restitution": 0.2 },
+  "hazards": [
+    { "type": "steamer", "position": [-2.0, 0.5, 0.0], "params": { "steam_interval": 4.0, "steam_force": 12.0, "radius": 1.8 } },
+    { "type": "steamer", "position": [2.0, 0.5, 0.0], "params": { "steam_interval": 4.0, "steam_force": 12.0, "radius": 1.8 } }
+  ],
+  "spawn_points": [[-5.0, 1.0, -3.0], [5.0, 1.0, -3.0], [-5.0, 1.0, 3.0], [5.0, 1.0, 3.0], [0.0, 1.0, -3.0], [0.0, 1.0, 3.0]]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "toy_train_station",
+  "name": "Toy Train Station",
+  "arena": { "half_extents": [8.0, 0.5, 3.0], "floor_y": 0.0, "friction": 0.6, "restitution": 0.1 },
+  "hazards": [
+    { "type": "moving_lid", "position": [0.0, 2.0, 0.0], "params": { "move_range": 6.0, "move_speed": 2.0 } }
+  ],
+  "spawn_points": [[-6.0, 1.0, -1.5], [6.0, 1.0, -1.5], [-6.0, 1.0, 1.5], [6.0, 1.0, 1.5], [0.0, 1.0, 0.0]]
+}

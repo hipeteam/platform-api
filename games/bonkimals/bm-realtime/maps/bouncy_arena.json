@@ -1,0 +1,9 @@
+{
+  "id": "bouncy_arena",
+  "name": "Bouncy Arena",
+  "arena": { "half_extents": [6.0, 0.5, 4.0], "floor_y": 0.0, "friction": 0.2, "restitution": 0.8 },
+  "hazards": [
+    { "type": "moving_lid", "position": [0.0, 3.0, 0.0], "params": { "move_range": 4.0, "move_speed": 1.2 } }
+  ],
+  "spawn_points": [[-4.0, 1.0, -2.0], [4.0, 1.0, -2.0], [-4.0, 1.0, 2.0], [4.0, 1.0, 2.0]]
+}

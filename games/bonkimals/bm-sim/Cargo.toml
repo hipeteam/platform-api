@@ -18,8 +18,6 @@ thiserror = { workspace = true }
 uuid = { workspace = true }
 wasm-bindgen = { workspace = true, optional = true }
 js-sys = { workspace = true, optional = true }
-web-sys = { workspace = true, optional = true }
-serde-wasm-bindgen = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 getrandom = { version = "0.2", features = ["js"], optional = true }
 
@@ -40,7 +38,7 @@ wasm-opt = false
 [features]
 default = ["native"]
 native = []
-wasm = ["wasm-bindgen", "js-sys", "web-sys", "serde-wasm-bindgen", "console_error_panic_hook", "getrandom", "bm-protocol/wasm"]
+wasm = ["wasm-bindgen", "js-sys", "console_error_panic_hook", "getrandom", "bm-protocol/wasm"]
 
 [dev-dependencies]
 bm-protocol = { path = "../bm-protocol" }

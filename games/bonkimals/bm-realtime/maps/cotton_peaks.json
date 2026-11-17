@@ -1,0 +1,9 @@
+{
+  "id": "cotton_peaks",
+  "name": "Cotton Peaks",
+  "arena": { "half_extents": [5.5, 0.5, 4.0], "floor_y": 2.0, "friction": 0.55, "restitution": 0.2 },
+  "hazards": [
+    { "type": "tilt_platform", "position": [0.0, 2.0, 0.0], "params": { "tilt_angle": 0.22, "tilt_period": 3.5 } }
+  ],
+  "spawn_points": [[-3.5, 3.0, -2.5], [3.5, 3.0, -2.5], [-3.5, 3.0, 2.5], [3.5, 3.0, 2.5]]
+}

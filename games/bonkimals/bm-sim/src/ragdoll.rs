@@ -64,6 +64,7 @@ pub struct PlayerPhysics {
     pub ledge_contact_point: Option<Vector3<f32>>,
     pub held_item: Option<(Uuid, ImpulseJointHandle)>,
     pub upright_correction: f32,
+    pub original_scale: Option<f32>,
 }
 
 pub struct RigBuilder;

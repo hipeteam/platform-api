@@ -1,0 +1,9 @@
+{
+  "id": "sweet_canyon",
+  "name": "Sweet Canyon",
+  "arena": { "half_extents": [5.0, 0.5, 5.0], "floor_y": 0.0, "friction": 0.5, "restitution": 0.25 },
+  "hazards": [
+    { "type": "tilt_platform", "position": [0.0, 0.0, 0.0], "params": { "tilt_angle": 0.28, "tilt_period": 4.0 } }
+  ],
+  "spawn_points": [[-3.0, 1.0, -3.0], [3.0, 1.0, -3.0], [-3.0, 1.0, 3.0], [3.0, 1.0, 3.0]]
+}
