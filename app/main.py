@@ -45,6 +45,7 @@ from app.security import rate_limit_middleware, sanitize_request_id
 from app.services.ai_hub.security import AdminSessionVerifier
 from app.services.faction_survival.room_manager import FactionSurvivalRoomManager
 from app.services.happy_club.realtime import HappyClubRealtimeManager
+from app.services.happy_club.rooms import happy_club_room_store
 
 
 def mask_database_url(database_url: str) -> str:
@@ -109,6 +110,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
         except Exception:
             pass
         tick_task = asyncio.create_task(_run_faction_survival_ticks(faction_survival_room_manager))
+        happy_club_cleanup_task = asyncio.create_task(_run_happy_club_cleanup(happy_club_realtime_manager))
         try:
             yield
         finally:
@@ -121,6 +123,19 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
             except Exception as exc:  # pragma: no cover - defensive
                 errors.append(exc)
                 record_exception("shutdown_tick_cancel_failed", exc, status="FAILED")
+            try:
+                happy_club_cleanup_task.cancel()
+            except Exception as exc:  # pragma: no cover - defensive
+                errors.append(exc)
+                record_exception("shutdown_happy_club_cleanup_cancel_failed", exc, status="FAILED")
+            try:
+                await asyncio.wait_for(asyncio.shield(happy_club_cleanup_task), timeout=shutdown_timeout)
+            except asyncio.CancelledError:
+                record_event("shutdown_happy_club_cleanup_cancelled", status="OK")
+            except asyncio.TimeoutError:
+                record_event("shutdown_happy_club_cleanup_timeout", status="TIMEOUT")
+            except Exception as exc:
+                record_exception("shutdown_happy_club_cleanup_failed", exc, status="FAILED")
             try:
                 await asyncio.wait_for(asyncio.shield(tick_task), timeout=shutdown_timeout)
             except asyncio.CancelledError:
@@ -403,6 +418,31 @@ async def _run_faction_survival_ticks(manager: FactionSurvivalRoomManager) -> No
         except Exception as exc:
             record_exception("faction_survival_tick_failed", exc, status="FAILED")
             raise
+        if loop.time() - next_tick >= interval:
+            next_tick = loop.time()
+
+
+async def _run_happy_club_cleanup(realtime_manager: HappyClubRealtimeManager) -> None:
+    """Periodically promote hosts after the grace window and reap stale rooms.
+
+    Runs every 5s. Host migration is deterministic (earliest-joined active member
+    wins) and stale LOBBY/FINISHED rooms are closed to avoid timer/memory leaks.
+    """
+    loop = asyncio.get_running_loop()
+    interval = 5.0
+    next_tick = loop.time()
+    while True:
+        next_tick += interval
+        await asyncio.sleep(max(0, next_tick - loop.time()))
+        try:
+            happy_club_room_store.cleanup_stale_rooms()
+            for room_code in happy_club_room_store.iter_room_codes():
+                if happy_club_room_store.migrate_host_if_grace_expired(room_code):
+                    await realtime_manager.broadcast_room(room_code)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            record_exception("happy_club_cleanup_failed", exc, status="FAILED")
         if loop.time() - next_tick >= interval:
             next_tick = loop.time()
 

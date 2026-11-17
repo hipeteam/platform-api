@@ -37,7 +37,9 @@ from app.services.happy_club.plushie_knockout.engine import PlushieKnockoutEngin
 from app.services.happy_club.gummy_candy_rush.engine import GummyCandyRushEngine, MatchState as GCRMatchState
 from app.services.happy_club.party_cup.engine import PartyCupEngine, PartyCupPhase
 
-# Common terminal states across all game types
+HC_HOST_GRACE_WINDOW_S = 15.0
+HC_IDLE_LOBBY_TTL_S = 600.0
+HC_FINISHED_ROOM_TTL_S = 300.0
 TERMINAL_MATCH_STATES = {
     CRMatchState.FINISHED.value,
     CRMatchState.CANCELLED.value,
@@ -60,6 +62,7 @@ class HCRoomMember:
     connected: bool = True
     left: bool = False
     joined_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    disconnected_at: float | None = None  # wall-clock seconds when unexpected disconnect occurred
 
 
 @dataclass
@@ -677,6 +680,7 @@ class HappyClubRoomStore:
             if member is None or member.left:
                 raise PermissionError("NOT_A_MEMBER")
             member.connected = True
+            member.disconnected_at = None
             engine = room.engine
             if engine is not None:
                 engine_now = self._engine_now_s(room, now_s=now_s)
@@ -698,6 +702,7 @@ class HappyClubRoomStore:
             if member is None or member.left:
                 raise PermissionError("NOT_A_MEMBER")
             member.connected = False
+            member.disconnected_at = self._now_wall_s(now_s)
             engine = room.engine
             if engine is not None:
                 engine_now = self._engine_now_s(room, now_s=now_s)
@@ -706,6 +711,83 @@ class HappyClubRoomStore:
                 elif player_id in engine.players:
                     engine.set_connected(player_id, False, now_s=engine_now)
             return room
+
+    def migrate_host_if_grace_expired(
+        self, room_code: str, *, now_s: float | None = None, grace_s: float = HC_HOST_GRACE_WINDOW_S
+    ) -> bool:
+        """Promote next active member to host if current host has been disconnected
+        beyond the grace window. Returns True if migration occurred."""
+        with self._lock:
+            room = self.get_by_code(room_code)
+            if room is None or not room.host_player_id:
+                return False
+            host_member = room.members.get(room.host_player_id)
+            if host_member is None or host_member.left:
+                # host already gone; reassign immediately
+                self._reassign_host_if_needed(room)
+                return True
+            if host_member.connected:
+                host_member.disconnected_at = None
+                return False
+            disconnected_at = host_member.disconnected_at
+            if disconnected_at is None:
+                host_member.disconnected_at = self._now_wall_s(now_s)
+                return False
+            now = self._now_wall_s(now_s)
+            if (now - disconnected_at) < grace_s:
+                return False
+            # Grace expired: promote the earliest-joinable active member other than
+            # the disconnected host. Prefer connected members, then fall back to any
+            # active member. This guarantees the host flag actually moves.
+            active = self._active_members(room)
+            candidates = [
+                m for m in active if m.player_id != room.host_player_id and m.connected
+            ]
+            if not candidates:
+                candidates = [m for m in active if m.player_id != room.host_player_id]
+            if candidates:
+                candidates.sort(key=lambda m: (m.joined_at, m.player_id))
+                new_host = candidates[0]
+                room.host_player_id = new_host.player_id
+                for m in room.members.values():
+                    m.is_host = m.player_id == new_host.player_id and not m.left
+                return True
+            # No eligible successor: fall back to the generic reassignment.
+            self._reassign_host_if_needed(room)
+            return True
+
+    def iter_room_codes(self) -> list[str]:
+        """Return a snapshot list of active room codes (thread-safe)."""
+        with self._lock:
+            return [room.room_code for room in self._rooms_by_id.values()]
+
+    def cleanup_stale_rooms(
+        self,
+        *,
+        now_s: float | None = None,
+        idle_lobby_ttl_s: float = HC_IDLE_LOBBY_TTL_S,
+        finished_ttl_s: float = HC_FINISHED_ROOM_TTL_S,
+    ) -> int:
+        """Remove/close stale rooms. Returns number of rooms cleaned."""
+        now = self._now_wall_s(now_s)
+        cleaned = 0
+        with self._lock:
+            for room in list(self._rooms_by_id.values()):
+                age = now - room.created_at.timestamp()
+                if room.status == HCRoomStatus.LOBBY.value and room.engine is None:
+                    if age >= idle_lobby_ttl_s:
+                        self._cancel_countdown_timer(room)
+                        room.status = HCRoomStatus.CLOSED.value
+                        self._rooms_by_code.pop(room.room_code, None)
+                        del self._rooms_by_id[room.room_id]
+                        cleaned += 1
+                elif room.status in {HCRoomStatus.RESULTS.value, HCRoomStatus.CLOSED.value}:
+                    if age >= finished_ttl_s:
+                        self._cancel_countdown_timer(room)
+                        self._rooms_by_code.pop(room.room_code, None)
+                        self._rooms_by_id.pop(room.room_id, None)
+                        cleaned += 1
+        return cleaned
 
     def close_room(self, room_code: str) -> HCRoom:
         with self._lock:
