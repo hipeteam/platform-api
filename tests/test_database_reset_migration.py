@@ -1,4 +1,4 @@
-import os
+﻿import os
 from pathlib import Path
 import subprocess
 import sys
@@ -46,9 +46,9 @@ def test_fresh_database_upgrade_creates_complete_feature_schema(tmp_path):
             "faction_survival_ticket_nonces",
             "rate_limit_events",
             "failed_login_counters",
-            "happy_club_ticket_nonces",
-            "happy_club_matches",
-            "happy_club_match_players",
+            "bonkimals_ticket_nonces",
+            "bonkimals_matches",
+            "bonkimals_match_players",
             "agentflow_runtimes",
             "agentflow_runtime_commands",
             "agentflow_agents",

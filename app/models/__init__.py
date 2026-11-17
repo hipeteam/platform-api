@@ -1,11 +1,11 @@
-from app.models import (
+﻿from app.models import (
     agentflow,
     ai_hub,
     anima_account,
     battle_pet,
     distributed_counter,
     faction_survival_ticket,
-    happy_club,
+    bonkimals,
     love_pet,
     slither_arena,
     system_user,
@@ -33,7 +33,7 @@ __all__ = [
     "battle_pet",
     "distributed_counter",
     "faction_survival_ticket",
-    "happy_club",
+    "bonkimals",
     "love_pet",
     "slither_arena",
     "system_user",

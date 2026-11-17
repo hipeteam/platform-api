@@ -13,6 +13,7 @@ from app.models.ai_hub import (
     PlatformQuotaReset,
     Provider,
     ProviderAccount,
+    ProviderModel,
     RoutingPolicy,
     UsageEvent,
     UserQuotaRecord,
@@ -34,6 +35,8 @@ from app.schemas.ai_hub import (
     PlatformQuotaResetRequest,
     PlatformQuotaResetResponse,
     ProviderResponse,
+    ProviderModelResponse,
+    ProviderModelUpsertRequest,
     QuotaResponse,
     RoleResponse,
     RoutingPolicyRequest,
@@ -127,6 +130,69 @@ def usage_history(
 @router.get("/providers", response_model=list[ProviderResponse])
 def providers(identity: AuthenticatedIdentity = Depends(require_identity), db: Session = Depends(get_db)) -> list[Provider]:
     return db.query(Provider).filter(Provider.enabled.is_(True)).order_by(Provider.id.asc()).all()
+
+
+@router.get("/providers/{provider_id}/models", response_model=list[ProviderModelResponse])
+def list_provider_models(
+    provider_id: int,
+    identity: AuthenticatedIdentity = Depends(require_identity),
+    db: Session = Depends(get_db),
+) -> list[ProviderModel]:
+    if db.query(Provider).filter(Provider.id == provider_id).one_or_none() is None:
+        raise HTTPException(status_code=404, detail="Provider not found")
+    return (
+        db.query(ProviderModel)
+        .filter(ProviderModel.provider_id == provider_id)
+        .order_by(ProviderModel.model_key.asc())
+        .all()
+    )
+
+
+@router.put("/providers/{provider_id}/models/{model_key}", response_model=ProviderModelResponse)
+def upsert_provider_model(
+    provider_id: int,
+    model_key: str,
+    payload: ProviderModelUpsertRequest,
+    identity: AuthenticatedIdentity = Depends(require_ai_hub_admin),
+    db: Session = Depends(get_db),
+) -> ProviderModel:
+    if db.query(Provider).filter(Provider.id == provider_id).one_or_none() is None:
+        raise HTTPException(status_code=404, detail="Provider not found")
+    row = (
+        db.query(ProviderModel)
+        .filter(ProviderModel.provider_id == provider_id, ProviderModel.model_key == model_key)
+        .one_or_none()
+    )
+    if row is None:
+        row = ProviderModel(provider_id=provider_id, model_key=model_key)
+        db.add(row)
+    row.display_name = payload.display_name
+    row.alias = payload.alias
+    row.enabled = payload.enabled
+    row.input_price_per_1m = payload.input_price_per_1m
+    row.output_price_per_1m = payload.output_price_per_1m
+    row.context_window = payload.context_window
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.delete("/providers/{provider_id}/models/{model_key}", status_code=204)
+def delete_provider_model(
+    provider_id: int,
+    model_key: str,
+    identity: AuthenticatedIdentity = Depends(require_ai_hub_admin),
+    db: Session = Depends(get_db),
+) -> None:
+    row = (
+        db.query(ProviderModel)
+        .filter(ProviderModel.provider_id == provider_id, ProviderModel.model_key == model_key)
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Provider model not found")
+    db.delete(row)
+    db.commit()
 
 
 @router.get("/accounts", response_model=list[AccountResponse])

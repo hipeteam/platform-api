@@ -15,6 +15,28 @@ class Provider(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class ProviderModel(Base):
+    """Per-provider model catalog entry: enable/disable, alias, and pricing."""
+
+    __tablename__ = "ai_hub_provider_models"
+    __table_args__ = (
+        UniqueConstraint("provider_id", "model_key", name="uq_ai_hub_provider_model"),
+        Index("ix_ai_hub_provider_model_provider", "provider_id"),
+    )
+    id = Column(Integer, primary_key=True)
+    provider_id = Column(Integer, ForeignKey("ai_hub_providers.id", ondelete="CASCADE"), nullable=False)
+    model_key = Column(String(160), nullable=False)
+    display_name = Column(String(255), nullable=True)
+    alias = Column(String(160), nullable=True)
+    enabled = Column(Boolean, nullable=False, default=True, server_default=true())
+    input_price_per_1m = Column(Numeric(24, 8), nullable=True)
+    output_price_per_1m = Column(Numeric(24, 8), nullable=True)
+    context_window = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    provider = relationship("Provider")
+
+
 class ProviderAccount(Base):
     __tablename__ = "ai_hub_provider_accounts"
     __table_args__ = (

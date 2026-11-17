@@ -1,0 +1,27 @@
+[package]
+name = "svc-agentflow"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+authors = { workspace = true }
+publish = false
+
+[dependencies]
+core-auth = { path = "../core-auth" }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+uuid = { workspace = true, features = ["v4", "serde"] }
+sqlx = { workspace = true, features = ["macros"] }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lib]
+name = "svc_agentflow"
+path = "src/lib.rs"

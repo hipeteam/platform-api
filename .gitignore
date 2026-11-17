@@ -36,6 +36,10 @@ dist/
 build/
 node_modules/
 *.egg-info/
+target/
+**/target/
+*.whl
+**/*.rs.bk
 
 # Test
 .pytest_cache/

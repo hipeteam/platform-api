@@ -1,1 +1,0 @@
-"""Happy Club service package."""

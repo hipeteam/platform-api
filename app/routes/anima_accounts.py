@@ -1,4 +1,4 @@
-"""Account login and the cloud save for Anima Arena."""
+﻿"""Account login and the cloud save for Anima Arena."""
 
 import hashlib
 import hmac
@@ -352,7 +352,7 @@ async def bootstrap_guest(
     limit_auth_attempts(request, "guest-bootstrap", 20)
     uid = uuid4().hex[:12]
     username = f"guest_{uid}"
-    email = f"guest_{uid}@guest.happy-club.local"
+    email = f"guest_{uid}@guest.bonkimals.local"
     display_name = (payload.display_name or f"Guest {uid[:4].upper()}").strip()[:48]
     if "<" in display_name or ">" in display_name:
         display_name = f"Guest {uid[:4].upper()}"

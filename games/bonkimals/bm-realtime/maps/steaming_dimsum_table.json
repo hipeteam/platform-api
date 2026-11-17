@@ -1,0 +1,35 @@
+{
+  "id": "steaming_dimsum_table",
+  "name": "Steaming Dimsum Table",
+  "arena": {
+    "half_extents": [6.0, 0.5, 4.0],
+    "floor_y": 0.0,
+    "friction": 0.6,
+    "restitution": 0.1
+  },
+  "hazards": [
+    {
+      "type": "steamer",
+      "position": [0.0, 0.5, 0.0],
+      "params": {
+        "steam_interval": 3.0,
+        "steam_force": 15.0,
+        "radius": 2.0
+      }
+    },
+    {
+      "type": "moving_lid",
+      "position": [0.0, 3.0, 0.0],
+      "params": {
+        "move_range": 2.0,
+        "move_speed": 1.0
+      }
+    }
+  ],
+  "spawn_points": [
+    [-4.0, 1.0, -2.0],
+    [4.0, 1.0, -2.0],
+    [-4.0, 1.0, 2.0],
+    [4.0, 1.0, 2.0]
+  ]
+}

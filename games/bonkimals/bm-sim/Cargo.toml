@@ -1,0 +1,52 @@
+[package]
+name = "bm-sim"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+authors = { workspace = true }
+publish = false
+
+[dependencies]
+bm-protocol = { path = "../bm-protocol" }
+nalgebra = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+bincode = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+wasm-bindgen = { workspace = true, optional = true }
+js-sys = { workspace = true, optional = true }
+web-sys = { workspace = true, optional = true }
+serde-wasm-bindgen = { workspace = true, optional = true }
+console_error_panic_hook = { workspace = true, optional = true }
+getrandom = { version = "0.2", features = ["js"], optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rapier3d = { workspace = true }
+
+[lib]
+name = "bm_sim"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+# The wasm-opt binary bundled with wasm-pack is too old to validate the
+# bulk-memory instructions emitted by current rustc for wasm32. Skip the
+# post-optimization pass; the wasm-bindgen output is already valid.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+[features]
+default = ["native"]
+native = []
+wasm = ["wasm-bindgen", "js-sys", "web-sys", "serde-wasm-bindgen", "console_error_panic_hook", "getrandom", "bm-protocol/wasm"]
+
+[dev-dependencies]
+bm-protocol = { path = "../bm-protocol" }
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { workspace = true, features = ["js"] }
+getrandom = { version = "0.2", features = ["js"] }
+rapier3d = { version = "0.22", features = ["enhanced-determinism", "serde-serialize"] }

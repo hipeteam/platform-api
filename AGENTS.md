@@ -1,48 +1,55 @@
-# Backend Agent Guide (`dev-backend`)
+﻿# Backend Agent Guide (`devnexus-backend` — Pure Rust Target Architecture)
 
 > **Universal Compatibility:** Applies to **all** coding agents (Antigravity/Gemini, Claude Code, OpenAI Codex, Kilo Code, Cursor, Cline, Windsurf, OpenCode, GitHub Copilot). Inherit the repository-root [`../AGENTS.md`](../AGENTS.md) and apply this file to all backend changes.
+> **Strategic Direction (100% Pure Rust, Zero Python / No Hybrid):** The backend is migrating completely to a **Pure Rust Cargo Workspace (`axum` + `tokio` + `sqlx` + `rapier3d`)** compiled into a single binary (`bin/devnexus-server`). Do **not** introduce `PyO3`/`maturin` hybrid bridges or new Python features when building Rust crates; build native Rust crates under `crates/` and `games/` directly.
 
 ## 1. Mandatory Default Execution Workflow (Always-On)
 
 Even when the user prompt does **NOT** specify a skill name, you **MUST** automatically follow this workflow for any non-trivial backend task:
 
 1. **Plan & Anti-Overengineering Check (`superpowers:writing-plans` + `anti-overengineering`):**
-   - Inspect target files, router registrations, schemas, callers, and tests first (`token-optimization`).
-   - Apply the **Ponytail 7-Rung Ladder of Laziness** (`.agents/skills/anti-overengineering/SKILL.md`): reuse existing services/schemas/utils, use Python standard library or installed packages in `requirements.txt`, and **never** add unapproved dependencies or speculative abstractions.
+   - Inspect target crates/files, router registrations, schemas/types, callers, and tests first (`token-optimization`).
+   - Apply the **Ponytail 7-Rung Ladder of Laziness** (`.agents/skills/anti-overengineering/SKILL.md`): reuse existing crates/services/schemas, use standard library or approved workspace dependencies in `Cargo.toml` (or `requirements.txt` for legacy maintenance), and **never** add unapproved dependencies or speculative abstractions.
    - Formulate a clear step-by-step plan before editing code. For new features or breaking changes, confirm the design/plan with the user first (`superpowers:brainstorming`).
 2. **Test-First & Root-Cause Debugging (`superpowers:test-driven-development` + `superpowers:systematic-debugging` + `build-error-resolver`):**
-   - For bugs: reproduce the failure with `pytest`, read the exact traceback, isolate the root cause, and apply a minimal surgical fix without refactoring unrelated code.
-   - For features: add/update deterministic `pytest` tests covering happy path, validation errors, auth/permission boundaries, and edge cases.
+   - For bugs: reproduce the failure with `cargo test` (or `pytest` on legacy modules), read the exact traceback/compiler error, isolate the root cause, and apply a minimal surgical fix without refactoring unrelated code.
+   - For features: add/update deterministic unit and integration tests covering happy path, validation errors, auth/permission boundaries, and determinism/edge cases.
 3. **Verification Loop (`verification-loop` + `superpowers:verification-before-completion`):**
-   - Run `python -m pytest -q -p no:cacheprovider tests` and verify `git diff` contains no secrets, no unintended file edits, and no missing Alembic migrations before declaring the task done.
+   - Run `cargo test --workspace` (and `python -m pytest -q -p no:cacheprovider tests` while legacy `app/` exists) and verify `git diff` contains no secrets, no unintended file edits, and no missing migrations before declaring the task done.
 4. **Continuous Learning (`continuous-learning`):**
    - Record any newly discovered backend gotcha or user correction into the relevant `.agents/skills/<skill>/SKILL.md`.
 
 ---
 
-## 2. Repo Map
+## 2. Repo Map (Pure Rust Workspace + Legacy Transition)
 
 Verify these paths before editing and update this section if the repository differs:
 
-- `app/main.py`: FastAPI app factory, middleware, CORS, router registration, `/api/health` and `/api/ready` checks.
-- `app/routes/`: API and WebSocket route entry points:
-  - `app/routes/auth.py`: unified authentication API (`/api/auth/login`, `/api/auth/logout`, `/api/auth/me`).
-  - `app/routes/anima_accounts.py`: player account registration, profile, password reset, and legacy aliases.
-  - `app/routes/ai_hub.py` & `app/routes/gateway.py`: AI Hub admin, providers, routing, usage, and gateway endpoints.
-  - `app/routes/agentflow/`: AgentFlow orchestration routes.
-  - `app/routes/faction_survival.py`, `app/routes/battle_pets.py`, `app/routes/slither_arena.py`: active WebSocket & realtime game endpoints.
-  - `app/routes/happy_club.py`, `app/routes/love_lab.py`, `app/routes/pet_world.py`: feature & game domain routes.
-  - `app/routes/versions.py`: version-management API.
-- `app/services/`: business logic for auth (`auth_service.py`), AI Hub (`app/services/ai_hub/`), version management (`version_service.py`), Google Drive (`google_drive_service.py`), and game services.
-- `app/models/`: SQLAlchemy ORM models.
-- `app/schemas/`: Pydantic request and response models (`auth.py`, etc.).
-- `app/database/`: engine, session (`get_db`), and declarative base configuration.
-- `app/config/settings.py`: environment-backed settings.
-- `app/utils/`: shared utilities (e.g., `datetime.py` with `utc_now_naive()`).
-- `alembic/versions/`: database migrations.
-- `scripts/`: operational, maintenance, and seed scripts (`create_tables.py`, `seed_versions.py`, `migrate_to_github.py`).
-- `tests/`: backend `pytest` test suite.
-- `apps/realtime/README.md`: retirement note for the former Node.js/Fastify runtime (all active realtime endpoints are served by FastAPI).
+### 2.1 Target Pure Rust Workspace (`Cargo.toml` at Root)
+- `bin/devnexus-server/`: Single production binary entrypoint (`axum` + `tokio`) combining all platform and game routers on one port (~30–50 MB RAM on Render Free).
+- `crates/`: Core platform and business domain crates (100% Pure Rust):
+  - `crates/core-common/`: Environment config, typed error envelope, UTC datetime helpers, tracing/telemetry.
+  - `crates/core-db/`: `sqlx` PostgreSQL/SQLite connection pool, shared repositories, transaction helpers.
+  - `crates/core-auth/`: Unified authentication (`/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/anima/*`), JWT, session cookies, and single-use HMAC/DB ticket nonces.
+  - `crates/svc-ai-hub/`: AI Hub admin, universal OpenAI-compatible gateway (`/api/ai-hub/*`, `/v1/*`), SSE streaming, fallback chain & circuit breaker.
+  - `crates/svc-agentflow/`: AgentFlow orchestration (`/api/admin/agentflow/*`), typed `enum RunState` DAG runner, realtime run WebSockets, MCP & skills.
+  - `crates/svc-love-lab/`: Love Lab Studio routes and session locks (`/api/love-lab/*`).
+  - `crates/svc-versions/`: Version and changelog management (`/api/versions/*`).
+- `games/`: Native Rust game simulation engines, protocols, and realtime WebSocket routers (do **not** place standalone game folders at the repository root):
+  - `games/bonkimals/`:
+    - `bm-protocol/`: Shared network/snapshot structs + `ts-rs` TypeScript type generator for `devnexus-frontend`.
+    - `bm-sim/`: Pure Rust `rapier3d` (`enhanced-determinism`) simulation crate — linked natively (`rlib`) into `bm-realtime` and compiled to `bm-sim-wasm` (`wasm-bindgen`) for client-side prediction.
+    - `bm-realtime/`: Axum HTTP/WebSocket router, `RoomManager`, host migration, and 60Hz/20Hz match loop mounted at `/api/bonkimals/*` and `/api/bonkimals/*`.
+    - `maps/`: Shared JSON arena map definitions (`steaming_dimsum_table.json`, `floating_ducky_tub.json`, etc.).
+  - `games/anima-arena/`: Anima Arena / Battle Pets PvP simulation and WebSocket crate (`/api/battle-pets/*`, `/api/anima-arena/*`).
+  - `games/slither-arena/`: Slither Arena realtime simulation and WebSocket crate (`/api/slither/*`).
+  - `games/pet-world/`: Pet World domain crate (`/api/pet-world/*`).
+- `migrations/`: `sqlx` SQL migrations (replacing `alembic/`).
+- `docs/`: Architecture documents, audits, and migration plans (`BONKIMALS_RUST_MIGRATION_PLAN.md`).
+
+### 2.2 Legacy Python Layer (Being Strangled & Removed in Phase 10)
+- `app/`: Legacy FastAPI routes (`app/routes/`), services (`app/services/`), models (`app/models/`), and schemas (`app/schemas/`). Kept for API parity reference until all routes are cut over to `bin/devnexus-server` and `app/` is deleted.
+- *(Note: `bonkimals/` at the repository root is being moved into `games/bonkimals/` under the root Cargo workspace).*
 
 ---
 
@@ -56,8 +63,8 @@ All skills in `.agents/skills/` are formatted in universal Markdown (`SKILL.md`)
 - **Build / Test / Migration Error Fixing (ECC):** `.agents/skills/build-error-resolver/SKILL.md`
 - **Self-Improvement / Instincts (ECC):** `.agents/skills/continuous-learning/SKILL.md`
 - **Context & Token Efficiency:** `.agents/skills/token-optimization/SKILL.md`
-- **FastAPI Routes & Services:** `.agents/skills/fastapi-backend/SKILL.md`
-- **SQLAlchemy Models & Alembic Migrations:** `.agents/skills/sqlalchemy-database/SKILL.md`
+- **Backend Routes & Services:** `.agents/skills/fastapi-backend/SKILL.md`
+- **Database & Migrations:** `.agents/skills/sqlalchemy-database/SKILL.md`
 - **CORS, Headers, Auth, Env & Secret Safety:** `.agents/skills/security-auth/SKILL.md`
 - **Security Scanning (Semgrep / Schemathesis):** `.agents/skills/security-testing/SKILL.md`
 - **Code Review:** `.agents/skills/code-review/SKILL.md`
@@ -65,40 +72,41 @@ All skills in `.agents/skills/` are formatted in universal Markdown (`SKILL.md`)
 
 ---
 
-## 4. Backend Discovery & API Contract Rules
+## 4. Architecture & API Contract Rules (Pure Rust Idioms)
 
-- Inspect target files, router registration, dependencies, callers, and tests before changing a route, schema, model, or integration.
-- Keep route handlers thin; put business logic in `app/services/`.
-- Keep request and response contracts in `app/schemas/`.
-- Return typed, user-safe errors through the existing error envelope.
-- Preserve API compatibility unless the task explicitly approves a breaking change.
-- Coordinate enum values, nullable fields, timestamps, filters, pagination, and error codes with frontend types (`dev-frontend/src/types/`).
-- Use `utc_now_naive()` from `app/utils/datetime.py` instead of deprecated `datetime.utcnow()`.
-- Do not return fabricated fallback data from production endpoints.
+- **Idiomatic Rust over 1:1 Python Translation:** Design internals using Rust `enum` state machines, `trait` abstractions, `tokio` tasks/channels, `DashMap`/`parking_lot`, and `sqlx` queries rather than copying Python dynamic dicts or OOP hierarchies.
+- **Strict API Contract Compatibility:** Keep HTTP endpoints, JSON field casing, WebSocket message envelopes, status codes, and error payloads 100% compatible with `devnexus-frontend`.
+- **Single Source of Truth for Game Protocols:** Define game message/snapshot types in `<game>-protocol` (e.g., `games/bonkimals/bm-protocol`) and export TypeScript bindings via `ts-rs` directly to `devnexus-frontend`.
+- **Zero Python/FFI Overhead:** Link simulation crates (`bm-sim`, etc.) directly as Rust libraries (`rlib`) into their realtime Axum routers (`bm-realtime`) inside `bin/devnexus-server`.
 
 ## 5. Data, Migration, and Security Rules
 
-- Use Alembic (`python -m alembic upgrade head`) for production schema changes.
-- Do not call `Base.metadata.create_all()` during production startup.
-- Add or update migrations, models, schemas, services, and tests as one coherent change.
-- Review downgrade behavior and data-loss risk before applying a migration.
-- Do not delete a table, column, endpoint, or stored data merely because a frontend page was removed.
+- Preserve database compatibility across the transition (`sqlx` migrations in `migrations/`; Alembic in `alembic/` until Phase 10 cutover).
+- Do not delete a table, column, endpoint, or stored data merely because a frontend page was removed (except explicitly retired features like `Faction Survival Warfare` per the migration plan).
 - Keep secrets, credentials, tokens, account IDs, production URLs, and API keys out of source.
 - Do not print or log a complete `DATABASE_URL`, credentials, authorization headers, or service-account data.
-- `POST /api/auth/login` (`app/routes/auth.py` -> `app/services/auth_service.py`) is the unified login endpoint; do not restore retired login handlers.
+- `POST /api/auth/login` is the unified login endpoint; preserve its contract in `crates/core-auth`.
 
-## 6. Realtime Service Boundary
+## 6. Realtime & Game Simulation Boundary
 
-- FastAPI serves active WebSocket endpoints for Faction Survival, Anima Arena / Battle Pets, and Slither Arena in the existing application process.
-- Faction Survival tickets construct the WebSocket URL from the API request and use the persisted, single-use ticket nonce validator in `faction_survival_ticket_nonces` (5-minute TTL).
-- The standalone Node/Fastify runtime is retired; do not restore its deployment or CI job without a new product decision.
+- `bin/devnexus-server` (Axum) serves all active HTTP and WebSocket endpoints in a single Rust process:
+  - Bonkimals / Bonkimals: `/api/bonkimals/*` and `/api/bonkimals/*` (`games/bonkimals/bm-realtime` + `bm-sim`).
+  - Anima Arena / Battle Pets: `/api/battle-pets/*` and `/api/anima-arena/*` (`games/anima-arena`).
+  - Slither Arena: `/api/slither/*` (`games/slither-arena`).
+  - Pet World: `/api/pet-world/*` (`games/pet-world`).
+- WebSocket tickets use persisted, single-use ticket nonce validation (`bonkimals_ticket_nonces`).
+- Physics simulations (`bm-sim` with `rapier3d` `enhanced-determinism`) must remain deterministic across native server (`x86_64`/`aarch64`) and browser (`wasm32-unknown-unknown`).
 
 ## 7. Operational Guardrails & Completion Criteria
 
-- Avoid generated and heavy paths: `venv/`, `__pycache__/`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `*.pyc`, local `.db` files.
-- Verified test command: `python -m pytest -q -p no:cacheprovider tests` (recorded in `docs/ui-implementation-baseline.md`).
+- Avoid generated and heavy paths: `target/`, `**/target/`, `venv/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `node_modules/`, `*.pyc`, local `.db` files.
+- Verified Rust test commands:
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --workspace --all-targets -- -D warnings`
+  - `cargo test --workspace`
+- Verified Legacy Python test command (until Phase 10 deletion):
+  - `python -m pytest -q -p no:cacheprovider tests`
 - **Completion Criteria:**
-  - Schema, service, route, and migration agree.
-  - Frontend contract impact is documented/aligned.
-  - `python -m pytest -q -p no:cacheprovider tests` passes.
-  - No secret, internal exception, raw SQL, or unsafe provider response is exposed.
+  - Rust crates, routes, protocol schemas (`ts-rs`), and DB queries agree with `devnexus-frontend`.
+  - All workspace tests and linters pass (`cargo test --workspace`, `cargo clippy`).
+  - No secret, internal panic/exception, raw SQL, or unsafe provider response is exposed.

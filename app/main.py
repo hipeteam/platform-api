@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, urlunsplit
@@ -24,7 +24,7 @@ from app.models import love_pet as love_pet_models  # noqa: F401
 from app.models import slither_arena as slither_arena_models  # noqa: F401
 from app.models import system_user as system_user_models  # noqa: F401
 from app.models import version as version_models  # noqa: F401
-from app.models import happy_club as happy_club_models  # noqa: F401
+from app.models import bonkimals as bonkimals_models  # noqa: F401
 from app.models import agentflow as agentflow_models  # noqa: F401
 from app.observability import configure_logging, record_event, record_exception
 from app.routes import (
@@ -35,7 +35,7 @@ from app.routes import (
     battle_pets,
     faction_survival,
     gateway,
-    happy_club,
+    bonkimals,
     love_lab,
     pet_world,
     slither_arena,
@@ -44,8 +44,8 @@ from app.routes import (
 from app.security import rate_limit_middleware, sanitize_request_id
 from app.services.ai_hub.security import AdminSessionVerifier
 from app.services.faction_survival.room_manager import FactionSurvivalRoomManager
-from app.services.happy_club.realtime import HappyClubRealtimeManager
-from app.services.happy_club.rooms import happy_club_room_store
+from app.services.bonkimals.realtime import BonkimalsRealtimeManager
+from app.services.bonkimals.rooms import bonkimals_room_store
 
 
 def mask_database_url(database_url: str) -> str:
@@ -90,7 +90,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
 
     is_production = app_settings.app_env.lower() == "production"
     faction_survival_room_manager = FactionSurvivalRoomManager()
-    happy_club_realtime_manager = HappyClubRealtimeManager()
+    bonkimals_realtime_manager = BonkimalsRealtimeManager()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -106,11 +106,11 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
             record_exception("database_connection_failed", exc, status="FAILED")
             raise
         try:
-            happy_club_realtime_manager._db_session_factory = getattr(app.state, "db_session_factory", None)
+            bonkimals_realtime_manager._db_session_factory = getattr(app.state, "db_session_factory", None)
         except Exception:
             pass
         tick_task = asyncio.create_task(_run_faction_survival_ticks(faction_survival_room_manager))
-        happy_club_cleanup_task = asyncio.create_task(_run_happy_club_cleanup(happy_club_realtime_manager))
+        bonkimals_cleanup_task = asyncio.create_task(_run_bonkimals_cleanup(bonkimals_realtime_manager))
         try:
             yield
         finally:
@@ -124,18 +124,18 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
                 errors.append(exc)
                 record_exception("shutdown_tick_cancel_failed", exc, status="FAILED")
             try:
-                happy_club_cleanup_task.cancel()
+                bonkimals_cleanup_task.cancel()
             except Exception as exc:  # pragma: no cover - defensive
                 errors.append(exc)
-                record_exception("shutdown_happy_club_cleanup_cancel_failed", exc, status="FAILED")
+                record_exception("shutdown_bonkimals_cleanup_cancel_failed", exc, status="FAILED")
             try:
-                await asyncio.wait_for(asyncio.shield(happy_club_cleanup_task), timeout=shutdown_timeout)
+                await asyncio.wait_for(asyncio.shield(bonkimals_cleanup_task), timeout=shutdown_timeout)
             except asyncio.CancelledError:
-                record_event("shutdown_happy_club_cleanup_cancelled", status="OK")
+                record_event("shutdown_bonkimals_cleanup_cancelled", status="OK")
             except asyncio.TimeoutError:
-                record_event("shutdown_happy_club_cleanup_timeout", status="TIMEOUT")
+                record_event("shutdown_bonkimals_cleanup_timeout", status="TIMEOUT")
             except Exception as exc:
-                record_exception("shutdown_happy_club_cleanup_failed", exc, status="FAILED")
+                record_exception("shutdown_bonkimals_cleanup_failed", exc, status="FAILED")
             try:
                 await asyncio.wait_for(asyncio.shield(tick_task), timeout=shutdown_timeout)
             except asyncio.CancelledError:
@@ -157,15 +157,15 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
                 record_exception("shutdown_room_manager_failed", exc, status="FAILED")
             try:
                 await asyncio.wait_for(
-                    asyncio.shield(happy_club_realtime_manager.shutdown()),
+                    asyncio.shield(bonkimals_realtime_manager.shutdown()),
                     timeout=shutdown_timeout,
                 )
-                record_event("shutdown_happy_club_realtime", status="OK")
+                record_event("shutdown_bonkimals_realtime", status="OK")
             except asyncio.TimeoutError:
-                record_event("shutdown_happy_club_realtime_timeout", status="TIMEOUT")
+                record_event("shutdown_bonkimals_realtime_timeout", status="TIMEOUT")
             except Exception as exc:
                 errors.append(exc)
-                record_exception("shutdown_happy_club_realtime_failed", exc, status="FAILED")
+                record_exception("shutdown_bonkimals_realtime_failed", exc, status="FAILED")
             try:
                 dispose_engine()
                 record_event("shutdown_database_disposed", status="OK")
@@ -187,12 +187,12 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.state.settings = app_settings
     app.state.feature_flags = flags
     app.state.faction_survival_room_manager = faction_survival_room_manager
-    app.state.happy_club_realtime_manager = happy_club_realtime_manager
+    app.state.bonkimals_realtime_manager = bonkimals_realtime_manager
     auth_session_factory = sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
     app.state.auth_session_factory = auth_session_factory
     app.state.db_session_factory = auth_session_factory
     try:
-        happy_club_realtime_manager._db_session_factory = auth_session_factory
+        bonkimals_realtime_manager._db_session_factory = auth_session_factory
     except Exception:
         pass
     app.state.faction_survival_ticket_validator = faction_survival.create_ticket_validator(
@@ -335,7 +335,7 @@ def create_app(app_settings: Settings = settings, db_engine: Engine = engine) ->
     app.include_router(pet_world.router, prefix="/api")
     app.include_router(battle_pets.router, prefix="/api")
     app.include_router(faction_survival.router, prefix="/api")
-    app.include_router(happy_club.router, prefix="/api")
+    app.include_router(bonkimals.router, prefix="/api")
     app.include_router(slither_arena.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(anima_accounts.auth_router, prefix="/api")
@@ -422,7 +422,7 @@ async def _run_faction_survival_ticks(manager: FactionSurvivalRoomManager) -> No
             next_tick = loop.time()
 
 
-async def _run_happy_club_cleanup(realtime_manager: HappyClubRealtimeManager) -> None:
+async def _run_bonkimals_cleanup(realtime_manager: BonkimalsRealtimeManager) -> None:
     """Periodically promote hosts after the grace window and reap stale rooms.
 
     Runs every 5s. Host migration is deterministic (earliest-joined active member
@@ -435,14 +435,14 @@ async def _run_happy_club_cleanup(realtime_manager: HappyClubRealtimeManager) ->
         next_tick += interval
         await asyncio.sleep(max(0, next_tick - loop.time()))
         try:
-            happy_club_room_store.cleanup_stale_rooms()
-            for room_code in happy_club_room_store.iter_room_codes():
-                if happy_club_room_store.migrate_host_if_grace_expired(room_code):
+            bonkimals_room_store.cleanup_stale_rooms()
+            for room_code in bonkimals_room_store.iter_room_codes():
+                if bonkimals_room_store.migrate_host_if_grace_expired(room_code):
                     await realtime_manager.broadcast_room(room_code)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            record_exception("happy_club_cleanup_failed", exc, status="FAILED")
+            record_exception("bonkimals_cleanup_failed", exc, status="FAILED")
         if loop.time() - next_tick >= interval:
             next_tick = loop.time()
 

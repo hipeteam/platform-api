@@ -1,4 +1,4 @@
-import os
+﻿import os
 from pathlib import Path
 import subprocess
 import sys
@@ -77,9 +77,9 @@ def test_fresh_upgrade_and_downgrade_chain(tmp_path):
         "faction_survival_ticket_nonces",
         "rate_limit_events",
         "failed_login_counters",
-        "happy_club_ticket_nonces",
-        "happy_club_matches",
-        "happy_club_match_players",
+        "bonkimals_ticket_nonces",
+        "bonkimals_matches",
+        "bonkimals_match_players",
         "agentflow_runtimes",
         "agentflow_runtime_commands",
         "agentflow_agents",
@@ -107,7 +107,7 @@ def test_fresh_upgrade_and_downgrade_chain(tmp_path):
     assert _get_version(database) == "202611130037"
     tables = _get_tables(database)
     assert "failed_login_counters" in tables
-    assert "happy_club_ticket_nonces" not in tables
+    assert "bonkimals_ticket_nonces" not in tables
     assert "agentflow_runtimes" not in tables
     assert "agentflow_settings" not in tables
     engine = create_engine(f"sqlite:///{database.as_posix()}")

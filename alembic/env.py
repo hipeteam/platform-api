@@ -1,9 +1,9 @@
-from logging.config import fileConfig
+﻿from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool, inspect, MetaData, Table, Column, String
 from app.config.settings import settings
 from app.database.session import Base
-from app.models import agentflow, ai_hub, anima_account, battle_pet, happy_club, love_pet, slither_arena, system_user, version  # noqa: F401
+from app.models import agentflow, ai_hub, anima_account, battle_pet, bonkimals, love_pet, slither_arena, system_user, version  # noqa: F401
 
 config = context.config
 database_url = settings.get_database_url()

@@ -52,6 +52,28 @@ class ProviderResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ProviderModelResponse(BaseModel):
+    id: int
+    provider_id: int
+    model_key: str
+    display_name: str | None = None
+    alias: str | None = None
+    enabled: bool
+    input_price_per_1m: float | None = None
+    output_price_per_1m: float | None = None
+    context_window: int | None = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProviderModelUpsertRequest(BaseModel):
+    display_name: str | None = Field(default=None, max_length=255)
+    alias: str | None = Field(default=None, max_length=160)
+    enabled: bool = True
+    input_price_per_1m: float | None = Field(default=None, ge=0)
+    output_price_per_1m: float | None = Field(default=None, ge=0)
+    context_window: int | None = Field(default=None, ge=1, le=10_000_000)
+
+
 class AccountCreateRequest(BaseModel):
     workspace_id: int
     provider_id: int
