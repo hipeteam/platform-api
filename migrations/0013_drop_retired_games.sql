@@ -1,4 +1,4 @@
-﻿-- 0013_drop_retired_games.sql
+-- 0013_drop_retired_games.sql
 -- Wave 7: drop retired game tables after code removal in earlier waves.
 -- Keeps migrations/0008_create_pet_world_tables.sql untouched to preserve
 -- _sqlx_migrations checksum (version 8) on databases already migrated.
