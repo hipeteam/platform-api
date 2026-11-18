@@ -1,6 +1,6 @@
 # Technical Audit — FastAPI Backend
 
-**Repository:** `C:\Projects\dev-tool-platform\dev-backend`
+**Repository:** `C:\Projects\dev-tool-platform\platform-api`
 **Audit date:** 2026-11-12
 **Status:** Findings derived from direct source reads. UNKNOWNS marked explicitly.
 **Classification:** Each finding is FACT (directly observed), ASSUMPTION (reasonable inference), or RECOMMENDATION (auditor opinion).

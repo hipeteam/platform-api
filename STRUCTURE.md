@@ -1,22 +1,22 @@
 ﻿# DevNexus Backend — Production Directory Structure (Pure Rust Target Architecture)
 
-Tài liệu này quy định cấu trúc thư mục chuẩn Production cho `devnexus-backend` theo định hướng **100% Pure Rust (`axum` + `tokio` + `sqlx` + `rapier3d`) — loại bỏ hoàn toàn Python và không sử dụng kiến trúc lai (`PyO3`/Hybrid)**.
+Tài liệu này quy định cấu trúc thư mục chuẩn Production cho `platform-api` theo định hướng **100% Pure Rust (`axum` + `tokio` + `sqlx` + `rapier3d`) — loại bỏ hoàn toàn Python và không sử dụng kiến trúc lai (`PyO3`/Hybrid)**.
 
 ---
 
 ## 1. Sơ Đồ Cấu Trúc Chuẩn Production (Root Cargo Workspace)
 
 Toàn bộ repository được tổ chức thành một **Cargo Workspace duy nhất đặt tại root**, chia làm 3 phân khu rõ ràng:
-1. **`bin/devnexus-server/`**: Binary entrypoint duy nhất gom toàn bộ HTTP/WebSocket routers chạy trên 1 process (~30–50 MB RAM, tối ưu cho Render Free).
+1. **`bin/platform-api/`**: Binary entrypoint duy nhất gom toàn bộ HTTP/WebSocket routers chạy trên 1 process (~30–50 MB RAM, tối ưu cho Render Free).
 2. **`crates/`**: Các Core Platform & Business Services (`core-common`, `core-db`, `core-auth`, `svc-ai-hub`, `svc-agentflow`, `svc-love-lab`, `svc-versions`).
 3. **`games/`**: Các Native Rust Game Engines & Realtime WebSocket Servers (`bonkimals`, `anima-arena`, `slither-arena`, `pet-world`).
 
 ```text
-devnexus-backend/
+platform-api/
 ├── Cargo.toml                       # [workspace] quản lý toàn bộ bin/*, crates/*, games/*
 ├── Cargo.lock
 ├── Dockerfile                       # Multi-stage Rust build -> debian:bookworm-slim (~30 MB image)
-├── render.yaml                      # Deploy 1 binary duy nhất `/app/devnexus-server`
+├── render.yaml                      # Deploy 1 binary duy nhất `/app/platform-api`
 │
 ├── .github/
 │   └── workflows/
@@ -28,7 +28,7 @@ devnexus-backend/
 ├── migrations/                      # SQLx database migrations (`sqlx migrate run`, thay thế `alembic/`)
 │
 ├── bin/
-│   └── devnexus-server/             # ENTRYPOINT DUY NHẤT (Axum + Tokio)
+│   └── platform-api/             # ENTRYPOINT DUY NHẤT (Axum + Tokio)
 │       ├── Cargo.toml
 │       └── src/
 │           ├── main.rs              # Khởi tạo Tokio, SQLx Pool, CORS, ghép Router từ crates/ & games/
@@ -48,7 +48,7 @@ devnexus-backend/
 │   │   ├── bm-protocol/             # Shared structs/enums + `ts-rs` tự sinh TypeScript types cho FE
 │   │   ├── bm-sim/                  # Lõi vật lý Rapier3D (`enhanced-determinism`)
 │   │   │                            #   ├─ `native` (rlib): gọi trực tiếp từ `bm-realtime` (0 FFI overhead)
-│   │   │                            #   └─ `wasm` (cdylib): build `bm-sim-wasm` cho `devnexus-frontend`
+│   │   │                            #   └─ `wasm` (cdylib): build `bm-sim-wasm` cho `platform-web`
 │   │   ├── bm-realtime/             # Axum Router + WS RoomManager + 60Hz/20Hz MatchLoop (`/api/bonkimals/*`, `/api/bonkimals/*`)
 │   │   └── maps/                    # JSON map configs dùng chung cho Rust & Three.js
 │   │
@@ -75,12 +75,12 @@ devnexus-backend/
 ## 2. Nguyên Tắc Phân Tầng Chuẩn Production (Pure Rust)
 
 1. **Không đặt thư mục từng game rời rạc ở ngoài root & không tạo workspace con cô lập:**
-   - Root của `devnexus-backend` chứa `Cargo.toml` quản lý toàn bộ workspace.
+   - Root của `platform-api` chứa `Cargo.toml` quản lý toàn bộ workspace.
    - Mọi game đặt trong `games/<game-name>/` (`games/bonkimals/`, `games/anima-arena/`, `games/slither-arena/`, `games/pet-world/`).
    - Mọi dịch vụ nền tảng đặt trong `crates/` (`core-*` cho hạ tầng dùng chung, `svc-*` cho từng miền nghiệp vụ).
 2. **Không dùng cầu nối lai Python-Rust (`PyO3` / `maturin`):**
-   - Các crate mô phỏng vật lý như `games/bonkimals/bm-sim` được liên kết tĩnh (`rlib`) trực tiếp vào `games/bonkimals/bm-realtime` và `bin/devnexus-server`.
-   - Phía trình duyệt (`devnexus-frontend`) dùng `bm-sim-wasm` được biên dịch từ chính `games/bonkimals/bm-sim` (feature `wasm`).
+   - Các crate mô phỏng vật lý như `games/bonkimals/bm-sim` được liên kết tĩnh (`rlib`) trực tiếp vào `games/bonkimals/bm-realtime` và `bin/platform-api`.
+   - Phía trình duyệt (`platform-web`) dùng `bm-sim-wasm` được biên dịch từ chính `games/bonkimals/bm-sim` (feature `wasm`).
 3. **Một cổng CI/CD và 1 Binary Production duy nhất:**
    - GitHub Actions chỉ đọc duy nhất `.github/workflows/` ở root repo.
    - Khi hoàn tất chuyển đổi (Phase 10), toàn bộ thư mục Python (`app/`, `alembic/`, `requirements*.txt`) được gỡ bỏ hoàn toàn.
@@ -97,19 +97,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # Chạy server Rust ở môi trường Development
-cargo run --bin devnexus-server
+cargo run --bin platform-api
 
 # Build binary Production tối ưu dung lượng
-cargo build --release --bin devnexus-server
+cargo build --release --bin platform-api
 ```
 
-### 3.2 Build WASM & Xuất TypeScript Contract Sang `devnexus-frontend`
+### 3.2 Build WASM & Xuất TypeScript Contract Sang `platform-web`
 ```bash
 # Sinh tự động file protocol.generated.ts qua ts-rs
 cargo test -p bm-protocol
 
-# Build gói WASM cho devnexus-frontend
-wasm-pack build games/bonkimals/bm-sim --target web --out-dir ../../../devnexus-frontend/src/features/bonkimals/wasm -- --no-default-features --features wasm
+# Build gói WASM cho platform-web
+wasm-pack build games/bonkimals/bm-sim --target web --out-dir ../../../platform-web/src/features/bonkimals/wasm -- --no-default-features --features wasm
 ```
 
 ### 3.3 Legacy Python Verification (Chỉ dùng cho các route trong `app/` chưa cắt sang Rust)

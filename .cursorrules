@@ -1,10 +1,10 @@
-# Backend Universal Agent Rules (Cursor / Codex / Kilo / Copilot / Claude / Gemini)
+# Backend Universal Agent Rules (`platform-api` — Pure Rust) (Cursor / Codex / Kilo / Copilot / Claude / Gemini)
 
-Always follow `AGENTS.md` in this directory and `../AGENTS.md` at the repository root.
+Always follow `AGENTS.md` in this directory.
 
 ## Mandatory Execution Lifecycle (Always-On)
-1. **Plan First (`superpowers` + `anti-overengineering`):** Inspect target files and callers, apply the Ponytail 7-Rung Ladder (`.agents/skills/anti-overengineering/SKILL.md`), and formulate a clear plan before editing code.
-2. **Test-First / Reproduce First (`superpowers:test-driven-development` + `build-error-resolver`):** Write or update `pytest` tests first; reproduce bugs before fixing with minimal surgical diffs.
-3. **Architecture Guardrails:** Keep routes thin (`app/routes/`), business logic in `app/services/`, contracts in `app/schemas/`, and DB schema changes in `alembic/`. Never call `Base.metadata.create_all()` in production startup.
-4. **Verification Loop (`verification-loop`):** Run `python -m pytest -q -p no:cacheprovider tests` and audit `git diff` before reporting completion.
+1. **Plan First (`superpowers` + `anti-overengineering`):** Inspect target crates, schemas, and callers, apply the Ponytail 7-Rung Ladder (`.agents/skills/anti-overengineering/SKILL.md`), and formulate a clear plan before editing code.
+2. **Test-First / Reproduce First (`superpowers:test-driven-development` + `build-error-resolver`):** Write or update `cargo test` tests first; reproduce compiler/clippy/test failures before fixing with minimal surgical diffs.
+3. **Architecture Guardrails:** Keep routes thin inside crate routers (`crates/svc-*/`, `games/*/src/`), domain types in `bm-protocol` exported via `ts-rs` to `../platform-web`, and DB schema changes in `migrations/` (`sqlx`). Never introduce Python/PyO3 bridges or `Base.metadata.create_all()`.
+4. **Verification Loop (`verification-loop` — Local CI Parity):** Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown`, plus audit `git diff` before reporting completion or pushing.
 5. **Continuous Learning (`continuous-learning`):** Record non-trivial root causes or user corrections in `.agents/skills/<skill>/SKILL.md`.

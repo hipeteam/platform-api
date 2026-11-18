@@ -65,6 +65,7 @@ pub struct PlayerPhysics {
     pub held_item: Option<(Uuid, ImpulseJointHandle)>,
     pub upright_correction: f32,
     pub original_scale: Option<f32>,
+    pub last_look_yaw: f32,
 }
 
 pub struct RigBuilder;

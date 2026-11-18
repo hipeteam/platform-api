@@ -17,6 +17,9 @@ chrono = { workspace = true, features = ["serde"] }
 uuid = { workspace = true, features = ["v4", "serde"] }
 sqlx = { workspace = true, features = ["macros"] }
 
+[dev-dependencies]
+tower = { workspace = true }
+
 [lib]
 name = "pet_world"
 path = "src/lib.rs"

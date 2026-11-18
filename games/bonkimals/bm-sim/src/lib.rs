@@ -97,7 +97,7 @@ pub fn load_map_config(map_id: &BMMapId) -> MapConfig {
     })
 }
 pub const JUMP_IMPULSE: f32 = 8.0;
-pub const SLAP_IMPULSE: f32 = 12.0;
+pub const SLAP_IMPULSE: f32 = 13.5;
 pub const SLAP_COOLDOWN: f32 = 0.5;
 pub const GRAB_RANGE: f32 = 1.5;
 pub const THROW_IMPULSE: f32 = 15.0;
@@ -436,6 +436,7 @@ impl BMWorld {
             held_item: None,
             upright_correction: 0.0,
             original_scale: None,
+            last_look_yaw: 0.0,
         };
 
         self.players.insert(player_id, player_physics);
@@ -569,6 +570,14 @@ impl BMWorld {
             move_dir
         };
 
+        if let Some(player) = self.players.get_mut(&player_id) {
+            if input.look_yaw.is_finite() && input.look_yaw.abs() > 1e-4 {
+                player.last_look_yaw = input.look_yaw;
+            } else if move_dir.magnitude_squared() > 0.01 {
+                player.last_look_yaw = move_dir.x.atan2(move_dir.z);
+            }
+        }
+
         let current_speed = if input.flags.contains(BMInputFlags::DASH) {
             let mut player_opt = self.players.get_mut(&player_id);
             if let Some(player) = player_opt.as_mut() {
@@ -678,8 +687,32 @@ impl BMWorld {
             .get(attacker_body)
             .unwrap()
             .translation();
-        let slap_range = 1.8;
-        let slap_force = SLAP_IMPULSE;
+        let is_flying_attack = self
+            .players
+            .get(&attacker_id)
+            .map(|p| !p.is_grounded || p.state == BMPlayerState::Dashing)
+            .unwrap_or(false);
+        let has_hammer = self
+            .players
+            .get(&attacker_id)
+            .and_then(|p| p.held_item)
+            .and_then(|(item_id, _)| self.ground_items.get(&item_id))
+            .map(|it| it.item_type == "toy_hammer")
+            .unwrap_or(false);
+        let slap_range = if has_hammer {
+            2.5
+        } else if is_flying_attack {
+            2.05
+        } else {
+            1.8
+        };
+        let slap_force = if has_hammer {
+            SLAP_IMPULSE * 1.65
+        } else if is_flying_attack {
+            SLAP_IMPULSE * 1.45
+        } else {
+            SLAP_IMPULSE
+        };
 
         let mut targets = Vec::new();
         for (target_id, target_player) in &self.players {
@@ -698,7 +731,14 @@ impl BMWorld {
         }
 
         for (target_id, target_body_handle, force_dir) in targets {
-            let impulse = force_dir * slap_force;
+            let mut impulse = force_dir * slap_force;
+            if has_hammer {
+                impulse.y += 3.4;
+            } else if is_flying_attack {
+                impulse.y += 2.8;
+            } else {
+                impulse.y += 1.6;
+            }
             if let Some(target_mut) = self.rigid_body_set.get_mut(target_body_handle) {
                 target_mut.apply_impulse(impulse, true);
             }
@@ -708,7 +748,7 @@ impl BMWorld {
                 } else {
                     BMPlayerState::Tumbling
                 };
-                target_player_mut.stun_timer = 0.5;
+                target_player_mut.stun_timer = 0.6;
                 target_player_mut.upright_correction = 0.0;
             }
         }
@@ -737,8 +777,25 @@ impl BMWorld {
 
         if let Some(target_id) = closest_target {
             if let Some(target_player) = self.players.get(&target_id) {
-                let target_body_handle = target_player.body_handle;
-                let anchor1 = Point::from(Vector3::new(0.0, 0.5, 0.0));
+                // Pick the closest body part (head, arms, or torso) for Party Animals style limb grab
+                let candidates = [
+                    target_player.rig.head,
+                    target_player.rig.left_arm,
+                    target_player.rig.right_arm,
+                    target_player.body_handle,
+                ];
+                let mut target_body_handle = target_player.body_handle;
+                let mut best_part_dist = f32::MAX;
+                for &part in &candidates {
+                    if let Some(b) = self.rigid_body_set.get(part) {
+                        let d = (b.translation() - grabber_pos).magnitude();
+                        if d < best_part_dist {
+                            best_part_dist = d;
+                            target_body_handle = part;
+                        }
+                    }
+                }
+                let anchor1 = Point::from(Vector3::new(0.0, 0.45, 0.0));
                 let anchor2 = Point::from(Vector3::new(0.0, 0.0, 0.0));
                 let joint = FixedJointBuilder::new()
                     .local_anchor1(anchor1)
@@ -1602,10 +1659,118 @@ impl BMWorld {
                                 let rotation =
                                     UnitQuaternion::from_euler_angles(tilt_x, 0.0, tilt_z);
                                 collider.set_rotation(rotation);
+                                hazard.rotation = rotation;
                             }
                         }
                     }
                     _ => {}
+                }
+            }
+        }
+        self.update_ground_item_hazards();
+    }
+
+    fn update_ground_item_hazards(&mut self) {
+        let mut to_consume: Vec<(Uuid, String, Vector3<f32>)> = Vec::new();
+        for (item_id, item) in &self.ground_items {
+            if item.held_by.is_some() {
+                continue;
+            }
+            let Some(item_body) = self.rigid_body_set.get(item.body_handle) else {
+                continue;
+            };
+            let item_pos = *item_body.translation();
+            let is_thrown = item.state == "thrown";
+
+            if item.item_type == "banana" {
+                for player in self.players.values() {
+                    if player.state == BMPlayerState::Eliminated
+                        || player.state == BMPlayerState::Ghost
+                        || !player.is_grounded
+                    {
+                        continue;
+                    }
+                    if let Some(pb) = self.rigid_body_set.get(player.body_handle) {
+                        let horiz = Vector3::new(
+                            pb.translation().x - item_pos.x,
+                            0.0,
+                            pb.translation().z - item_pos.z,
+                        );
+                        let speed_xz = Vector3::new(pb.linvel().x, 0.0, pb.linvel().z).magnitude();
+                        if horiz.magnitude() < 0.65 && speed_xz > 0.4 {
+                            to_consume.push((*item_id, "banana".into(), item_pos));
+                            break;
+                        }
+                    }
+                }
+            } else if is_thrown && (item.item_type == "bomb" || item.item_type == "water_balloon") {
+                let mut hit = item_pos.y <= 0.45;
+                if !hit {
+                    for player in self.players.values() {
+                        if player.state == BMPlayerState::Eliminated {
+                            continue;
+                        }
+                        if let Some(pb) = self.rigid_body_set.get(player.body_handle) {
+                            if (*pb.translation() - item_pos).magnitude() < 0.85 {
+                                hit = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if hit {
+                    to_consume.push((*item_id, item.item_type.clone(), item_pos));
+                }
+            }
+        }
+
+        for (item_id, kind, origin) in to_consume {
+            if let Some(item) = self.ground_items.remove(&item_id) {
+                self.rigid_body_set.remove(
+                    item.body_handle,
+                    &mut self.island_manager,
+                    &mut self.collider_set,
+                    &mut self.impulse_joint_set,
+                    &mut self.multibody_joint_set,
+                    true,
+                );
+            }
+            let (radius, force, stun) = match kind.as_str() {
+                "bomb" => (3.2, 18.0, 0.9),
+                "water_balloon" => (2.4, 12.0, 0.55),
+                _ => (0.9, 6.5, 0.75), // banana slip
+            };
+            let mut affected = Vec::new();
+            for (pid, player) in &self.players {
+                if player.state == BMPlayerState::Eliminated || player.state == BMPlayerState::Ghost
+                {
+                    continue;
+                }
+                if let Some(pb) = self.rigid_body_set.get(player.body_handle) {
+                    // These items live on the arena floor while the torso rides
+                    // ~1.1 m above it, so the blast radius must be measured on
+                    // the horizontal plane (matching the banana slip trigger).
+                    let delta = *pb.translation() - origin;
+                    let horiz = Vector3::new(delta.x, 0.0, delta.z);
+                    let dist = horiz.magnitude();
+                    if dist < radius {
+                        let dir = if dist > 0.05 {
+                            horiz / dist
+                        } else {
+                            Vector3::new(0.0, 1.0, 0.0)
+                        };
+                        affected.push((*pid, player.body_handle, dir));
+                    }
+                }
+            }
+            for (pid, body_h, dir) in affected {
+                if let Some(pb_mut) = self.rigid_body_set.get_mut(body_h) {
+                    pb_mut.apply_impulse(dir * force + Vector3::new(0.0, 3.5, 0.0), true);
+                }
+                if let Some(p_mut) = self.players.get_mut(&pid) {
+                    p_mut.state = BMPlayerState::Ragdoll;
+                    p_mut.stun_timer = stun;
+                    p_mut.upright_correction = 0.0;
                 }
             }
         }
@@ -1814,6 +1979,33 @@ impl BMWorld {
         Ok(())
     }
 
+    /// Read-only introspection (tests & diagnostics): the body-part label the
+    /// given player is currently latching onto through a grab joint.
+    ///
+    /// Returns `Some("head" | "left_arm" | "right_arm" | "torso")` while a grab
+    /// is active, or `None` when the player is not grabbing. `try_grab` always
+    /// attaches to the nearest of those four parts, so this reports which one
+    /// won the nearest-part selection.
+    pub fn grab_part_label(&self, player_id: Uuid) -> Option<&'static str> {
+        let player = self.players.get(&player_id)?;
+        let joint = self.impulse_joint_set.get(player.grab_joint?)?;
+        let target_id = player.grab_target?;
+        let target = self.players.get(&target_id)?;
+        let grabbed_body = joint.body2;
+        let rig = &target.rig;
+        if grabbed_body == rig.head {
+            Some("head")
+        } else if grabbed_body == rig.left_arm {
+            Some("left_arm")
+        } else if grabbed_body == rig.right_arm {
+            Some("right_arm")
+        } else if grabbed_body == rig.torso {
+            Some("torso")
+        } else {
+            None
+        }
+    }
+
     pub fn snapshot(&self) -> SimSnapshot {
         let mut players = HashMap::new();
 
@@ -1839,6 +2031,7 @@ impl BMWorld {
                     is_host: player.is_host,
                     is_eliminated: player.state == BMPlayerState::Eliminated,
                     rig_poses,
+                    look_yaw: player.last_look_yaw,
                 };
                 players.insert(*player_id, snapshot);
             }
@@ -2074,6 +2267,56 @@ impl BMWorld {
     }
 }
 
+#[cfg(any(feature = "wasm", test))]
+fn map_id_from_wasm_index(map_id: u8) -> BMMapId {
+    match map_id {
+        0 => BMMapId::SteamingDimsumTable,
+        1 => BMMapId::FloatingDuckyTub,
+        2 => BMMapId::GummySpringBox,
+        3 => BMMapId::TetCandyTray,
+        4 => BMMapId::BobaMilkTeaFactory,
+        5 => BMMapId::ToyTrainStation,
+        6 => BMMapId::VelvetValley,
+        7 => BMMapId::SweetCanyon,
+        8 => BMMapId::MarshmallowMaze,
+        9 => BMMapId::GummyPlains,
+        10 => BMMapId::CottonPeaks,
+        11 => BMMapId::BouncyArena,
+        _ => BMMapId::SteamingDimsumTable,
+    }
+}
+
+#[cfg(test)]
+mod map_id_tests {
+    use super::{map_id_from_wasm_index, BMMapId};
+
+    #[test]
+    fn wasm_map_indices_cover_every_protocol_map() {
+        let expected = [
+            BMMapId::SteamingDimsumTable,
+            BMMapId::FloatingDuckyTub,
+            BMMapId::GummySpringBox,
+            BMMapId::TetCandyTray,
+            BMMapId::BobaMilkTeaFactory,
+            BMMapId::ToyTrainStation,
+            BMMapId::VelvetValley,
+            BMMapId::SweetCanyon,
+            BMMapId::MarshmallowMaze,
+            BMMapId::GummyPlains,
+            BMMapId::CottonPeaks,
+            BMMapId::BouncyArena,
+        ];
+
+        for (index, map_id) in (0u8..).zip(expected) {
+            assert_eq!(map_id_from_wasm_index(index), map_id);
+        }
+        assert_eq!(
+            map_id_from_wasm_index(u8::MAX),
+            BMMapId::SteamingDimsumTable
+        );
+    }
+}
+
 #[cfg(feature = "wasm")]
 mod wasm_bindings {
     use super::*;
@@ -2090,11 +2333,7 @@ mod wasm_bindings {
         #[wasm_bindgen(constructor)]
         pub fn new(map_id: u8, max_rounds: u32, round_duration: f32, seed: u64) -> WasmWorld {
             console_error_panic_hook::set_once();
-            let map = match map_id {
-                0 => BMMapId::SteamingDimsumTable,
-                1 => BMMapId::FloatingDuckyTub,
-                _ => BMMapId::SteamingDimsumTable,
-            };
+            let map = map_id_from_wasm_index(map_id);
             WasmWorld {
                 inner: Mutex::new(BMWorld::new(map, max_rounds, round_duration, seed)),
             }

@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-12  
 **Mode:** Strict read-only forensic review (no cleanup, no corrective changes, no git restore/reset/clean/stage/commit, no env/migration/build artifact mutation).  
-**Scope:** `C:\laragon\www\devnexus-backend`, `C:\laragon\www\devnexus-frontend` only.
+**Scope:** `C:\laragon\www\platform-api`, `C:\laragon\www\platform-web` only.
 
 ## 1. Executive summary
 
@@ -18,30 +18,30 @@
 
 ## 2. Current Git baseline for both repositories
 
-### devnexus-backend
-- **Path/git root:** `C:\laragon\www\devnexus-backend`
+### platform-api
+- **Path/git root:** `C:\laragon\www\platform-api`
 - **Branch/HEAD:** `master` @ `9244140` (`Add project configuration, dependencies, and comprehensive tests`)
-- **Remote:** `origin https://github.com/conghiep1997/devnexus-backend.git` (fetch/push)
+- **Remote:** `origin https://github.com/conghiep1997/platform-api.git` (fetch/push)
 - **Working tree status (observed):**
   - Modified: `.env.example`, `README.md`, `alembic/env.py`, `app/config/settings.py`, `app/main.py`, `app/models/__init__.py`, `app/observability.py`, `app/routes/ai_hub.py`, `app/routes/battle_pets.py`, `app/security.py`, `app/services/ai_hub/security.py`, `app/services/anima_save_guard.py`, `docker-compose.yml`, `docs/API_VERSIONING.md`, `docs/audit/OPTIMIZATION_ROADMAP.md`, `docs/audit/TECHNICAL_AUDIT.md`, `requirements.txt`, `scripts/backup_legacy_versions.py`, `tests/conftest.py`, `tests/test_ai_hub_admin_auth.py`, `tests/test_anima_accounts.py`, `tests/test_production_settings.py`, `tests/test_security_regression.py`
   - Deleted (tracked): `app/integrations/capital_flow/*`, `app/models/capital_flow_persistence.py`, `app/routes/capital_flow.py`, `app/schemas/capital_flow.py`, `app/services/capital_flow*.py`, `scripts/ingest_capital_flow.py`, `scripts/register_battle_router.py`, `scripts/run_database_e2e.py`, `scripts/schedule_capital_flow.py`, `scripts/seed_capital_flow_database.py`, `tests/support/seed_capital_flow.py`, `tests/test_capital_flow*.py`, `tests/test_ingestion_connectors.py`, `tests/test_live_sources.py`, `tests/test_performance_regression.py`
   - Untracked: `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py`, `app/valkey_client.py`, `docs/MCP_SKILLS_IMPLEMENTATION_ROADMAP.md`, `docs/MCP_SKILLS_INTEGRATION_AUDIT.md`, `docs/MCP_SKILLS_INTEGRATION_REVIEW.md`, `docs/MCP_SKILLS_PHASE_4_PRE_IMPLEMENTATION_VALIDATION.md`, `docs/dead-code-audit/`, `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py`, `tests/test_valkey.py`
 
-### devnexus-frontend
-- **Path/git root:** `C:\laragon\www\devnexus-frontend`
+### platform-web
+- **Path/git root:** `C:\laragon\www\platform-web`
 - **Branch/HEAD:** `master` @ `53b9032` (`refactor: streamline Love Lab API authentication and session management`)
-- **Remote:** `origin https://github.com/conghiep1997/dev-frontend.git` (fetch/push)
+- **Remote:** `origin https://github.com/conghiep1997/platform-web.git` (fetch/push)
 - **Working tree status:** 56 changed/untracked entries observed (modified + untracked), including ongoing Faction Survival/Anima Arena/docs/tests/assets and `docs/ui-implementation-baseline.md`.
 
 **Attribution caution:** working tree includes Phase 3.4.3 domain-removal changes and substantial pre-existing/uncommitted/provenance-unknown changes (e.g. Valkey, observability, auth/session, deps, docs). Not all current diffs are attributable to 3.4.3.
 
 ## 3. Critical Review A – `register_battle_router.py`
 
-**Path:** `devnexus-backend/scripts/register_battle_router.py` (deleted in working tree; inspected via `git show HEAD:scripts/register_battle_router.py`)  
+**Path:** `platform-api/scripts/register_battle_router.py` (deleted in working tree; inspected via `git show HEAD:scripts/register_battle_router.py`)  
 **Git evidence:** `D scripts/register_battle_router.py`; present at HEAD (`9244140`) and earlier commits including `d23d733 feat(pets): add Love Lab, Pet World, and Battle Pets modules...`.
 
 ### 3.1 Original implementation (complete behavior)
-- Opened hardcoded path `c:/laragon/www/devnexus-backend/app/main.py` (UTF-8).
+- Opened hardcoded path `c:/laragon/www/platform-api/app/main.py` (UTF-8).
 - Replaced `from app.routes import ai_hub, capital_flow, gateway, love_lab, pet_world, versions` with import including `battle_pets` (and still `capital_flow`).
 - Replaced `app.include_router(pet_world.router, prefix="/api")` by adding `app.include_router(battle_pets.router, prefix="/api")`.
 - Asserted both targets existed; wrote file; printed `BATTLE PETS ROUTER REGISTERED IN MAIN.PY`.
@@ -185,7 +185,7 @@ Search terms: `capital_flow`, `capital-flow`, `Money Capital`, `MoneyCapital`, r
 | `docs/audit/*` | Historical descriptions/diagrams/test references | **HISTORICAL_REFERENCE / AUDIT_DOCUMENT** | Stale as current-state docs; preserve evidence |
 | `docs/MCP_SKILLS_*` | Historical/planning references including deleted paths | **AUDIT_DOCUMENT / HISTORICAL_REFERENCE** | Non-runtime |
 | `docs/dead-code-audit/*` | Intentional records of removal/supersession/verification | **AUDIT_DOCUMENT** | Expected |
-| `devnexus-frontend/docs/ui-implementation-baseline.md` | Notes completed unified domain removal scope | **HISTORICAL_REFERENCE (intentional)** | Not active UI route/code |
+| `platform-web/docs/ui-implementation-baseline.md` | Notes completed unified domain removal scope | **HISTORICAL_REFERENCE (intentional)** | Not active UI route/code |
 | Deleted script/test names in git history/docs only | Referenced in audit records | **HISTORICAL_REFERENCE / AUDIT_DOCUMENT** | No active invocations found |
 | External deployment/secret/runbook references | Not observable in repos | **UNEXPECTED_DEPENDENCY (external, unverified)** | Requires ops verification |
 
@@ -238,7 +238,7 @@ No `ACTIVE_REFERENCE` found in application runtime source after cleanup within r
 ## 13. Phase 3.4.3.2 – F-001 Targeted Regression Coverage Recovery (corrective action)
 
 **Date:** 2026-11-12  
-**Scope:** `C:\laragon\www\devnexus-backend` only (tests + specified audit docs). No production source behavior changed. No Valkey/auth/session/ticket/DB lifecycle/middleware changes. No Capital Flow implementation restored. No unrelated tests rewritten to hide failures. Nothing staged or committed.
+**Scope:** `C:\laragon\www\platform-api` only (tests + specified audit docs). No production source behavior changed. No Valkey/auth/session/ticket/DB lifecycle/middleware changes. No Capital Flow implementation restored. No unrelated tests rewritten to hide failures. Nothing staged or committed.
 
 ### 13.1 F-001 resolution
 - **Finding:** `tests/test_performance_regression.py` deleted in 3.4.3; it contained generic/protected endpoint coverage (`/api/health`, `/api/ready`, `/api/versions`, `/battle-pets/starters`) but was coupled to removed `capital_flow_read_source`.

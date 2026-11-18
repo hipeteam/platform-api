@@ -48,4 +48,5 @@ name = "bm-realtime"
 path = "src/main.rs"
 
 [dev-dependencies]
+tower = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }

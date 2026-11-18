@@ -16,6 +16,9 @@ tracing = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 sqlx = { workspace = true, features = ["macros"] }
 
+[dev-dependencies]
+tower = { workspace = true }
+
 [lib]
 name = "svc_versions"
 path = "src/lib.rs"

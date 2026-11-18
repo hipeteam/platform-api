@@ -1,6 +1,6 @@
 # Audit Progress Tracker — DevNexus Full Stack Audit
 
-**Repository:** `C:\laragon\www\devnexus-backend` (backend), `C:\laragon\www\devnexus-frontend` (frontend)
+**Repository:** `C:\laragon\www\platform-api` (backend), `C:\laragon\www\platform-web` (frontend)
 **Audit date:** 2026-11-13
 **Status:** Phase 5 Complete (Database & Data Integrity Audit)
 

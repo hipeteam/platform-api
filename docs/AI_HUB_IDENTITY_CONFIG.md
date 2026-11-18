@@ -1,6 +1,6 @@
 # AI Hub Identity Provider — Configuration Required
 
-**Repository:** `C:\Projects\dev-tool-platform\dev-backend`
+**Repository:** `C:\Projects\dev-tool-platform\platform-api`
 **Status:** BLOCKED — requires OIDC/JWT identity provider configuration from the customer.
 **Audit reference:** C2 in OPTIMIZATION_ROADMAP.md
 

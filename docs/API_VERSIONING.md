@@ -1,6 +1,6 @@
 # API Versioning Strategy — DevNexus Backend
 
-**Repository:** `C:\Projects\dev-tool-platform\dev-backend`
+**Repository:** `C:\Projects\dev-tool-platform\platform-api`
 **Status:** Documented — no code changes required for this strategy record.
 **Audit reference:** H7 in OPTIMIZATION_ROADMAP.md
 

@@ -1,13 +1,38 @@
+# Local development stack for the Pure Rust backend (Phase 10, Zero-Python).
+# Builds `Dockerfile.rust` and runs the single `platform-api` binary against a
+# local PostgreSQL. For production, see `render.yaml`.
 services:
-  backend:
-    build: .
-    ports:
-      - "8000:8000"
+  db:
+    image: postgres:16-alpine
     environment:
-      APP_ENV: ${APP_ENV:-local}
-      DATABASE_URL: ${DATABASE_URL:-sqlite:///./dev-tool-platform.db}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,testserver}
-      # Phase 3.7: distributed rate limiting and failed-login counters use PostgreSQL (DATABASE_URL).
-      # Valkey service removed from this compose file; retain only if other runtime features require it.
+      POSTGRES_DB: devnexus
+      POSTGRES_USER: devnexus
+      POSTGRES_PASSWORD: devnexus
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devnexus -d devnexus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.rust
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://devnexus:devnexus@db:5432/devnexus
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production}
+      BONKIMALS_TICKET_SECRET: ${BONKIMALS_TICKET_SECRET:-dev-bonkimals-ticket-secret-change-me-32chars}
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  pgdata:

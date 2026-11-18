@@ -1,7 +1,7 @@
 # MCP, AI Agent & Open-Source Skills Integration Review
 
 **Review Date:** 2026-11-12  
-**Repositories:** `devnexus-backend`, `devnexus-frontend`  
+**Repositories:** `platform-api`, `platform-web`  
 **Mode:** READ-ONLY REVIEW / EVIDENCE-BASED VALIDATION / GRAPHIFY DEEP EVALUATION  
 **Status:** Complete — No modifications to application source code  
 **Source Audit:** `docs/MCP_SKILLS_INTEGRATION_AUDIT.md` (69 candidates, 16 P0/P1 recommendations)
@@ -236,7 +236,7 @@ Graphify is a **Claude Code skill backed by a Python library**. The skill orches
 
 #### 3.2.4 Playwright MCP Server — **CONFIRMED P1**
 
-**Evidence:** `devnexus-frontend/package.json` includes `@playwright/test`, Playwright config exists. E2E tests in `src/tests/e2e/`.
+**Evidence:** `platform-web/package.json` includes `@playwright/test`, Playwright config exists. E2E tests in `src/tests/e2e/`.
 
 **Use Case:** MCP-driven E2E test generation, visual regression, automation playground enhancement.
 
@@ -396,33 +396,33 @@ Graphify is a **Claude Code skill backed by a Python library**. The skill orches
 uv tool install graphifyy
 
 # 2. Install Kilo Code skill (project-scoped, commits to repo)
-cd devnexus-backend
+cd platform-api
 graphify install --platform kilo --project
-cd ../devnexus-frontend
+cd ../platform-web
 graphify install --platform kilo --project
 
 # 3. Build initial graphs
-cd devnexus-backend
+cd platform-api
 graphify extract . --code-only
-cd ../devnexus-frontend
+cd ../platform-web
 graphify extract . --code-only
 
 # 4. Install git hooks for auto-rebuild (optional but recommended)
-cd devnexus-backend
+cd platform-api
 graphify hook install
-cd ../devnexus-frontend
+cd ../platform-web
 graphify hook install
 ```
 
 ### 7.3 Files Added to Repositories
 
-**devnexus-backend:**
+**platform-api:**
 - `.kilo/skills/graphify/SKILL.md` (skill body)
 - `.kilo/skills/graphify/references/*.md` (progressive disclosure sidecars)
 - `.graphifyrc` (project config: `query_budget`, `query_depth`, language overrides)
 - `.graphifyignore` (optional, extends `.gitignore`)
 
-**devnexus-frontend:**
+**platform-web:**
 - Same structure under `.kilo/skills/graphify/`
 
 ### 7.4 Usage in Development

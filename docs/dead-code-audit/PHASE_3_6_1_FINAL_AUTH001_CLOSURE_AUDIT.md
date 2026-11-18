@@ -3,8 +3,8 @@
 **Date:** 2026-11-12 (UTC)  
 **Mode:** Read-only, evidence-based audit. **No implementation, no source/test/config/doc modification (except this report), no staging/commit/restore/reset/clean/stash/branch switch.**  
 **Repositories audited (independently):**  
-- Backend: `C:\laragon\www\devnexus-backend` (git root `C:/laragon/www/devnexus-backend`)  
-- Frontend: `C:\laragon\www\devnexus-frontend` (git root `C:/laragon/www/devnexus-frontend`)  
+- Backend: `C:\laragon\www\platform-api` (git root `C:/laragon/www/platform-api`)  
+- Frontend: `C:\laragon\www\platform-web` (git root `C:/laragon/www/platform-web`)  
 - Workspace parent `C:\laragon\www\` is **not** a Git repository.
 
 **Inputs reviewed:** `app/routes/anima_accounts.py`, `tests/test_anima_logout_auth001.py`, `docs/dead-code-audit/PHASE_3_6_AUTH001_REMEDIATION_REPORT.md`, `tests/test_anima_accounts.py`, `app/services/ai_hub/security.py`, relevant async/session call sites (`app/routes/ai_hub.py`, `app/routes/love_lab.py`, tests/scripts).
@@ -83,7 +83,7 @@
 |---|---:|---|---|---|
 | `python -m pytest -q tests/test_anima_logout_auth001.py tests/test_anima_accounts.py` | `True` (`$?`/exit 0) | 13 / 0 / 0 | 6 pre-existing `DeprecationWarning` (`datetime.utcnow`) in `app/routes/anima_accounts.py` | **Yes** |
 | `python -m pytest -q tests/test_anima_logout_auth001.py tests/test_anima_accounts.py tests/test_faction_survival_ticket.py tests/test_versions_api.py tests/test_valkey.py tests/test_performance_regression.py tests/test_battle_pets_api.py tests/test_ai_hub_admin_auth.py tests/test_users_and_quotas_api.py` | `True` (`$?`/exit 0) | 85 / 0 / 8 | 15 warnings total: 2 `PytestUnknownMarkWarning` (`integration` in `tests/test_valkey.py`), pre-existing `datetime.utcnow` deprecations, SQLAlchemy utcnow deprecation in battle-pets flow | **Yes** |
-| `python -m py_compile "C:\laragon\www\devnexus-backend\app\routes\anima_accounts.py"` | `True` (`$?`/exit 0) | n/a | Syntax check only (no source modification) | **Yes** |
+| `python -m py_compile "C:\laragon\www\platform-api\app\routes\anima_accounts.py"` | `True` (`$?`/exit 0) | n/a | Syntax check only (no source modification) | **Yes** |
 | Full backend suite | **Not run** | n/a | Not required for closure audit; out of scope/time-value for this phase | **No** |
 | Frontend tests/build/lint/E2E | **Not run** | n/a | Frontend not modified; separate repo/worktree state preserved | **No** |
 
@@ -140,7 +140,7 @@
 
 ## I. Git Worktree Preservation
 
-### Backend (`C:\laragon\www\devnexus-backend`)
+### Backend (`C:\laragon\www\platform-api`)
 | Item | State |
 |---|---|
 | Branch | `master` |
@@ -151,7 +151,7 @@
 | Phase 3.6-related files present | `M app/routes/anima_accounts.py` (also contains pre-existing async auth changes vs HEAD), `?? tests/test_anima_logout_auth001.py`, `?? docs/dead-code-audit/PHASE_3_6_AUTH001_REMEDIATION_REPORT.md` |
 | Staging/commits/branch changes by this audit | **None.** No `git add/commit/reset/restore/clean/stash/checkout/switch` performed. |
 
-### Frontend (`C:\laragon\www\devnexus-frontend`)
+### Frontend (`C:\laragon\www\platform-web`)
 | Item | State |
 |---|---|
 | Branch | `master` |

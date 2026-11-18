@@ -23,7 +23,7 @@
 ### Backend
 | Item | Value |
 |---|---|
-| Root | `C:/laragon/www/devnexus-backend` |
+| Root | `C:/laragon/www/platform-api` |
 | Branch | `master` |
 | HEAD | `9244140b02537765d649bcd919ddbc0592838b7b` |
 | Status | 76 pre-existing modified/deleted/untracked entries (preserved). Auth/Valkey-relevant: `M app/security.py`, `M app/services/ai_hub/security.py`, `M app/routes/ai_hub.py`, `M app/routes/love_lab.py`, `M app/routes/anima_accounts.py`, `M tests/test_ai_hub_admin_auth.py`, `M tests/test_anima_accounts.py`, `?? app/valkey_client.py`, `?? tests/test_valkey.py`, `?? app/utils/network.py`, etc. (`UNRESOLVED` provenance) |
@@ -31,7 +31,7 @@
 ### Frontend
 | Item | Value |
 |---|---|
-| Root | `C:/laragon/www/devnexus-frontend` |
+| Root | `C:/laragon/www/platform-web` |
 | Branch | `master` |
 | HEAD | `53b903242ef934490c34e25dcbee9888823fbdee` |
 | Status | 56 pre-existing modified/untracked entries (preserved). No material backend auth-degradation logic identified. |

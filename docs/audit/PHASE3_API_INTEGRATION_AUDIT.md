@@ -1,6 +1,6 @@
 # Phase 3: Frontend API Integration Audit Report
 
-**Repository:** `C:\laragon\www\devnexus-frontend` (frontend), `C:\laragon\www\devnexus-backend` (backend)
+**Repository:** `C:\laragon\www\platform-web` (frontend), `C:\laragon\www\platform-api` (backend)
 **Audit date:** 2026-11-13
 **Phase:** 3 - Frontend Function & API Integration Audit
 **Method:** Static code analysis mapping frontend API calls to backend endpoints

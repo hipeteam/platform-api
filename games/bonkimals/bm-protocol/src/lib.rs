@@ -6,7 +6,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, Default)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
 pub enum BMGameMode {
@@ -20,7 +20,7 @@ pub enum BMGameMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
 pub enum BMMapId {
@@ -41,7 +41,7 @@ pub enum BMMapId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
 pub enum BMActionType {
@@ -62,7 +62,7 @@ pub enum BMActionType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
 pub enum BMPlayerState {
@@ -86,7 +86,7 @@ pub enum BMPlayerState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
 pub enum BMPhase {
@@ -132,7 +132,7 @@ impl BMInputFlags {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct ClientInput {
     #[ts(type = "string")]
@@ -167,7 +167,7 @@ impl ClientInput {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct PlayerSnapshot {
     #[ts(type = "string")]
@@ -187,12 +187,14 @@ pub struct PlayerSnapshot {
     pub is_eliminated: bool,
     #[ts(type = "Array<number> | undefined")]
     pub rig_poses: Option<Vec<[f32; 4]>>,
+    #[serde(default)]
+    pub look_yaw: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct RoomSnapshot {
     pub room_code: String,
@@ -217,7 +219,7 @@ pub struct RoomSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct PodiumEntry {
     #[ts(type = "string")]
@@ -234,7 +236,7 @@ pub struct PodiumEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct HazardSnapshot {
     #[ts(type = "string")]
@@ -251,7 +253,7 @@ pub struct HazardSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct GroundItemSnapshot {
     #[ts(type = "string")]
@@ -267,7 +269,7 @@ pub struct GroundItemSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct GhostSnapshot {
     #[ts(type = "string")]
@@ -281,7 +283,7 @@ pub struct GhostSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct ServerMessage {
     pub message_type: ServerMessageType,
@@ -292,7 +294,7 @@ pub struct ServerMessage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
 pub enum ServerMessageType {
@@ -319,7 +321,7 @@ pub enum ServerMessageType {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct ClientMessage {
     pub message_type: ClientMessageType,
@@ -330,7 +332,7 @@ pub struct ClientMessage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
 pub enum ClientMessageType {
@@ -349,7 +351,7 @@ pub enum ClientMessageType {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct JoinRoomPayload {
     pub room_code: String,
@@ -361,7 +363,7 @@ pub struct JoinRoomPayload {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export,
-    export_to = "../../../../../devnexus-frontend/src/features/bonkimals/transport/protocol.generated.ts"
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct RoomConfig {
     pub mode: BMGameMode,

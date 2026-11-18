@@ -1,6 +1,6 @@
 use axum::{
-    extract::{Path, Query, State, WebSocketUpgrade},
-    http::{HeaderMap, StatusCode},
+    extract::{FromRequestParts, Path, Query, State, WebSocketUpgrade},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Json},
     routing::{get, post},
     Router,
@@ -29,8 +29,12 @@ pub struct AppState {
     pub jwt_secret: String,
     pub auth_service: Arc<AuthService>,
     pub db: Option<Arc<DbPool>>,
+    pub db_migrations_applied: bool,
     /// Failed-login throttle shared across auth handlers (per client key).
     pub login_limiter: Arc<LoginRateLimiter>,
+    /// Normalized `CORS_ORIGINS` allowlist, shared by the CORS layer and the
+    /// WebSocket `Origin` gate (migration plan §1.2).
+    pub cors_origins: Vec<String>,
 }
 
 /// Derive a stable client key for rate limiting from proxy headers.
@@ -184,15 +188,38 @@ async fn health_check() -> impl IntoResponse {
 }
 
 async fn ready_check(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let db_ok = state.db.is_some();
-    if db_ok {
-        (StatusCode::OK, Json(serde_json::json!({"status": "ready"})))
+    let database_status = match state.db.as_deref() {
+        Some(db) => match db.health_check().await {
+            Ok(()) => "ok",
+            Err(error) => {
+                tracing::warn!("Readiness database check failed: {}", error);
+                "unavailable"
+            }
+        },
+        None => "not_configured",
+    };
+    let migrations_status = if state.db_migrations_applied {
+        "applied"
     } else {
-        (
-            StatusCode::OK,
-            Json(serde_json::json!({"status": "ready", "db": "not_configured"})),
-        )
-    }
+        "unavailable"
+    };
+    let ready = database_status == "ok" && state.db_migrations_applied;
+    let status = if ready {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+
+    (
+        status,
+        Json(serde_json::json!({
+            "status": if ready { "ready" } else { "not_ready" },
+            "checks": {
+                "database": database_status,
+                "migrations": migrations_status,
+            },
+        })),
+    )
 }
 
 async fn login(
@@ -1590,7 +1617,35 @@ struct WsQuery {
     token: Option<String>,
 }
 
+/// Refuses a WebSocket handshake whose browser `Origin` is outside
+/// `CORS_ORIGINS` (migration plan §1.2).
+///
+/// Modelled as an extractor so the check runs *before* `WebSocketUpgrade`:
+/// a foreign origin gets a clean `403` instead of an extractor rejection.
+/// Requests without an `Origin` header (non-browser clients) pass through.
+struct WsOriginGuard;
+
+#[axum::async_trait]
+impl FromRequestParts<Arc<AppState>> for WsOriginGuard {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        if crate::cors::ws_origin_allowed(parts.headers.get(header::ORIGIN), &state.cors_origins) {
+            return Ok(Self);
+        }
+        tracing::warn!(
+            origin = ?parts.headers.get(header::ORIGIN),
+            "WebSocket upgrade refused: origin is not in CORS_ORIGINS"
+        );
+        Err(StatusCode::FORBIDDEN)
+    }
+}
+
 async fn handle_socket(
+    _origin_guard: WsOriginGuard,
     socket: WebSocketUpgrade,
     Query(params): Query<WsQuery>,
     State(state): State<Arc<AppState>>,
@@ -1904,19 +1959,24 @@ async fn handle_websocket(
 }
 
 async fn tick_simulation(state: Arc<AppState>) {
+    let broadcast_hz: u64 = std::env::var("BONKIMALS_BROADCAST_HZ")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(|hz| hz.clamp(20, 60))
+        .unwrap_or(30);
+    let broadcast_ms = (1000 / broadcast_hz).max(16);
     let sim_interval = tokio::time::interval(tokio::time::Duration::from_millis(16));
-    let broadcast_interval = tokio::time::interval(tokio::time::Duration::from_millis(50));
+    let broadcast_interval =
+        tokio::time::interval(tokio::time::Duration::from_millis(broadcast_ms));
     tokio::pin!(sim_interval);
     tokio::pin!(broadcast_interval);
 
-    let mut tick_count: u64 = 0;
     let mut pending_finishes: std::collections::VecDeque<(String, Vec<serde_json::Value>)> =
         std::collections::VecDeque::new();
 
     loop {
         tokio::select! {
             _ = sim_interval.tick() => {
-                tick_count += 1;
                 let room_codes = state.room_manager.list_rooms();
 
                 for room_code in &room_codes {
@@ -1954,25 +2014,34 @@ async fn tick_simulation(state: Arc<AppState>) {
                 }
             }
             _ = broadcast_interval.tick() => {
-                if tick_count.is_multiple_of(3) {
-                    let room_codes = state.room_manager.list_rooms();
-                    for room_code in room_codes {
-                        if let Some(room_arc) = state.room_manager.get_room(&room_code) {
-                            let snapshot = {
-                                let room = room_arc.read();
-                                if room.state == RoomState::InProgress || room.state == RoomState::Countdown || room.state == RoomState::RoundEnd {
-                                    room.simulation.as_ref().map(|sim| sim.get_snapshot(&room_code))
-                                } else {
-                                    None
-                                }
-                            };
-                            if let Some(snapshot) = snapshot {
-                                let server_msg = ServerMessage {
-                                    message_type: ServerMessageType::Snapshot,
-                                    payload: serde_json::to_value(snapshot).unwrap_or_default(),
-                                };
-                                state.room_manager.broadcast_server_message(&room_code, &server_msg);
+                let room_codes = state.room_manager.list_rooms();
+                for room_code in room_codes {
+                    if let Some(room_arc) = state.room_manager.get_room(&room_code) {
+                        let snapshot = {
+                            let room = room_arc.read();
+                            if room.state == RoomState::InProgress || room.state == RoomState::Countdown || room.state == RoomState::RoundEnd {
+                                room.simulation.as_ref().map(|sim| sim.get_snapshot(&room_code))
+                            } else {
+                                None
                             }
+                        };
+                        if let Some(mut snapshot) = snapshot {
+                            // Compact delta optimization: omit heavy rig_poses for idle/ghost/eliminated players
+                            for p in &mut snapshot.players {
+                                if matches!(
+                                    p.state,
+                                    bm_protocol::BMPlayerState::Idle
+                                        | bm_protocol::BMPlayerState::Eliminated
+                                        | bm_protocol::BMPlayerState::Ghost
+                                ) {
+                                    p.rig_poses = None;
+                                }
+                            }
+                            let server_msg = ServerMessage {
+                                message_type: ServerMessageType::Snapshot,
+                                payload: serde_json::to_value(snapshot).unwrap_or_default(),
+                            };
+                            state.room_manager.broadcast_server_message(&room_code, &server_msg);
                         }
                     }
                 }
@@ -2069,54 +2138,41 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/bonkimals/rooms/:code/reconnect", post(reconnect_room))
         .route("/api/bonkimals/rooms/ticket", post(create_ticket))
         .route("/api/bonkimals/ws/v2", get(handle_socket))
-        .route("/api/bonkimals/rooms", post(create_room).get(list_rooms))
-        .route("/api/bonkimals/rooms/v2", post(create_room_v2))
-        .route("/api/bonkimals/rooms/:code", get(get_room))
-        .route("/api/bonkimals/rooms/:code/join", post(join_room))
-        .route("/api/bonkimals/rooms/:code/ready", post(set_ready))
-        .route("/api/bonkimals/rooms/:code/leave", post(leave_room))
-        .route("/api/bonkimals/rooms/:code/start", post(start_match))
-        .route(
-            "/api/bonkimals/rooms/:code/start/cancel",
-            post(cancel_start_match),
-        )
-        .route("/api/bonkimals/rooms/:code/rematch", post(rematch_room))
-        .route("/api/bonkimals/rooms/:code/match", get(get_match_status))
-        .route(
-            "/api/bonkimals/rooms/:code/match/result",
-            get(get_match_result),
-        )
-        .route("/api/bonkimals/rooms/:code/reconnect", post(reconnect_room))
-        .route("/api/bonkimals/rooms/ticket", post(create_ticket))
-        .route("/api/bonkimals/ws/v2", get(handle_socket))
-        .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(state)
 }
 
 /// Construct shared state, spawn background tasks, and serve the unified router.
 pub async fn run() -> anyhow::Result<()> {
     let cfg = EnvConfig::from_env();
+    let cors_origins = crate::cors::cors_origins_from_env();
+    info!("CORS allowlist: {}", cors_origins.join(", "));
 
     let auth_service = Arc::new(AuthService::from_env());
 
-    let db = match &cfg.database_url {
+    let (db, db_migrations_applied) = match &cfg.database_url {
         Some(url) => match DbPool::new(url, cfg.db_max_connections).await {
             Ok(pool) => {
                 info!("Database connected");
-                match pool.run_migrations().await {
-                    Ok(()) => info!("Database migrations applied"),
-                    Err(e) => tracing::warn!("Database migration failed: {}", e),
-                }
-                Some(Arc::new(pool))
+                let migrations_applied = match pool.run_migrations().await {
+                    Ok(()) => {
+                        info!("Database migrations applied");
+                        true
+                    }
+                    Err(error) => {
+                        tracing::warn!("Database migration failed: {}", error);
+                        false
+                    }
+                };
+                (Some(Arc::new(pool)), migrations_applied)
             }
             Err(e) => {
                 tracing::warn!("Database connection failed: {}", e);
-                None
+                (None, false)
             }
         },
         None => {
             tracing::warn!("DATABASE_URL not set, auth endpoints will be unavailable");
-            None
+            (None, false)
         }
     };
 
@@ -2127,7 +2183,9 @@ pub async fn run() -> anyhow::Result<()> {
         jwt_secret: cfg.jwt_secret.clone(),
         auth_service,
         db,
+        db_migrations_applied,
         login_limiter: Arc::new(LoginRateLimiter::default()),
+        cors_origins: cors_origins.clone(),
     });
 
     let state_tick = state.clone();
@@ -2186,6 +2244,10 @@ pub async fn run() -> anyhow::Result<()> {
 
         info!("AI Hub gateway + admin, AgentFlow admin, Love Lab, Anima Arena, Versions, Pet World and Slither Arena mounted");
     }
+
+    // CORS is applied only once, after every `.merge()`, so the platform and
+    // game routers mounted above inherit the same allowlist (plan §1.2).
+    let app = crate::cors::apply(app, &cors_origins);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.server_port)).await?;
     info!("Server listening on {}", listener.local_addr()?);

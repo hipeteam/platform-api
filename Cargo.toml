@@ -14,7 +14,7 @@ members = [
     "games/bonkimals/bm-realtime",
     "games/pet-world",
     "games/slither-arena",
-    "bin/devnexus-server",
+    "bin/platform-api",
 ]
 
 [workspace.package]
@@ -45,6 +45,7 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
+tower = { version = "0.5", features = ["util"] }
 jsonwebtoken = { version = "9", features = ["use_pem"] }
 chrono = { version = "0.4", features = ["serde"] }
 parking_lot = "0.12"

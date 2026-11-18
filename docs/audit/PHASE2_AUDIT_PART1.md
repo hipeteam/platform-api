@@ -1,6 +1,6 @@
 # Phase 2: Frontend Page-by-Page Audit Report
 
-**Repository:** `C:\laragon\www\devnexus-frontend`
+**Repository:** `C:\laragon\www\platform-web`
 **Audit date:** 2026-11-13
 **Phase:** 2 - Frontend Page-by-Page Audit
 **Method:** Static code analysis + architecture review

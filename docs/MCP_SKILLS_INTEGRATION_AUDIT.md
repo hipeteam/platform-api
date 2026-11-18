@@ -1,7 +1,7 @@
 # MCP, AI Agent & Open-Source Skills Integration Audit
 
 **Audit Date:** 2026-11-12  
-**Repositories:** `devnexus-backend`, `devnexus-frontend`  
+**Repositories:** `platform-api`, `platform-web`  
 **Mode:** READ-ONLY AUDIT / RESEARCH / DISCOVERY ONLY  
 **Status:** Complete — No modifications to application source code
 
@@ -11,14 +11,14 @@
 
 ### 1.1 Overall Integration Readiness
 
-**Backend (`devnexus-backend`)** — **READY** with caveats
+**Backend (`platform-api`)** — **READY** with caveats
 - Mature FastAPI application with layered architecture (routes → services → models)
 - 5 Alembic migrations, comprehensive test suite (229 tests passing)
 - AI Hub Gateway infrastructure exists (provider adapters, routing, orchestration) but **BLOCKED** on OIDC/JWT identity provider configuration
 - In-memory rate limiting and caching — not distributed (Redis blocked)
 - Security baseline strong: strict CORS, CSP, security headers, fail-closed auth
 
-**Frontend (`devnexus-frontend`)** — **READY**
+**Frontend (`platform-web`)** — **READY**
 - React 18 + TypeScript + Vite + MUI + TanStack Query + Three.js
 - Comprehensive game features: Anima Arena (Beast Arena), Slither Arena, Faction Survival, Pet World, Love Lab
 - AI Hub admin UI implemented (Dashboard, Providers, Accounts, Usage, Routing, Activity, Gateway Keys, Quota Resets, Users)
@@ -72,7 +72,7 @@
 
 ## 2. Existing Integration Inventory
 
-### 2.1 Backend (`devnexus-backend`)
+### 2.1 Backend (`platform-api`)
 
 | Component | Type | Status | Purpose |
 |-----------|------|--------|---------|
@@ -89,7 +89,7 @@
 | SmtpEmailProvider | Integration | 🟡 Partial | STARTTLS email, not configured |
 | Google Drive Service | Integration | ❌ Unused | Exists but not wired; migration to GitHub releases complete |
 
-### 2.2 Frontend (`devnexus-frontend`)
+### 2.2 Frontend (`platform-web`)
 
 | Component | Type | Status | Purpose |
 |-----------|------|--------|---------|

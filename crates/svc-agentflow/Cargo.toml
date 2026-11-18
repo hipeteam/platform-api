@@ -21,6 +21,7 @@ sqlx = { workspace = true, features = ["macros"] }
 
 [dev-dependencies]
 tokio = { workspace = true }
+tower = { workspace = true }
 
 [lib]
 name = "svc_agentflow"

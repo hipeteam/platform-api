@@ -1,6 +1,6 @@
 # Frontend Page & Component Inventory — DevNexus Frontend
 
-**Repository:** `C:\laragon\www\devnexus-frontend`
+**Repository:** `C:\laragon\www\platform-web`
 **Audit date:** 2026-11-13
 **Source:** Direct inspection of `src/routes/app-router.tsx`, `src/pages/`, `src/features/*/pages/`, `src/features/*/components/`
 **Status:** Complete inventory of all pages and major components

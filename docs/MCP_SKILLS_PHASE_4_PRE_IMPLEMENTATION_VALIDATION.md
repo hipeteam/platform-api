@@ -1,7 +1,7 @@
 # MCP Skills Phase 4 Pre-Implementation Validation
 
 **Validation Date:** 2026-11-12  
-**Repositories:** `devnexus-backend`, `devnexus-frontend`  
+**Repositories:** `platform-api`, `platform-web`  
 **Mode:** READ-ONLY TECHNICAL VALIDATION  
 **Status:** Complete — No modifications to application source code  
 **Source Documents:** Phase 1 Audit, Phase 2 Review, Phase 3 Roadmap, Stakeholder Review
@@ -660,12 +660,12 @@ class EmailProvider(Protocol):
 
 ## 11. Git Status Verification
 
-**`devnexus-backend` — Pre-existing modifications (Batch 1-4 optimizations):**
+**`platform-api` — Pre-existing modifications (Batch 1-4 optimizations):**
 - Deleted: `app/integrations/capital_flow/*`, `app/models/capital_flow_persistence.py`, `app/routes/capital_flow.py`, `app/schemas/capital_flow.py`, `app/services/capital_flow*.py`, `scripts/ingest_capital_flow.py`, `scripts/schedule_capital_flow.py`, `scripts/seed_capital_flow_database.py`, `tests/test_capital_flow*.py`
 - Modified: `.env.example`, `README.md`, `alembic/env.py`, `app/config/settings.py`, `app/main.py`, `app/models/__init__.py`, `app/observability.py`, `app/routes/battle_pets.py`, `app/services/anima_save_guard.py`, `docker-compose.yml`, `docs/audit/*`, `scripts/backup_legacy_versions.py`, `tests/conftest.py`, `tests/test_anima_accounts.py`, `tests/test_production_settings.py`, `tests/test_security_regression.py`
 - Added: `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py`, `docs/MCP_SKILLS_*.md`, `docs/dead-code-audit/`, `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py`
 
-**`devnexus-frontend` — Pre-existing modifications:**
+**`platform-web` — Pre-existing modifications:**
 - Modified: Anima Arena + Faction Survival components, services, hooks, types, tests
 - Added: Documentation files, new components (BeastThumbnail, CreaturePresentation), test files, JSON contracts
 

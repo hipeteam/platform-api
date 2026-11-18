@@ -1,6 +1,6 @@
 # Feature Traceability Matrix — DevNexus Application
 
-**Repository:** `C:\laragon\www\devnexus-backend` (backend), `C:\laragon\www\devnexus-frontend` (frontend)
+**Repository:** `C:\laragon\www\platform-api` (backend), `C:\laragon\www\platform-web` (frontend)
 **Audit date:** 2026-11-13
 **Purpose:** Map every feature through the complete execution path: Frontend Page → Component → Frontend Function → API Endpoint → Backend Function → Service → Repository → Database/External Service → Final UI Result
 

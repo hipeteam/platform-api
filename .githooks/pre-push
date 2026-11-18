@@ -1,0 +1,35 @@
+#!/bin/sh
+# Git pre-push hook: local Rust CI parity gate (mirrors .github/workflows/rust-ci.yml)
+
+echo "🦀 [Pre-push] Running Rust CI parity checks (fmt, clippy, test, wasm32 check)..."
+
+echo "1/4 cargo fmt --all -- --check"
+cargo fmt --all -- --check
+if [ $? -ne 0 ]; then
+  echo "❌ [Pre-push] cargo fmt check failed! Run 'cargo fmt --all' locally before pushing."
+  exit 1
+fi
+
+echo "2/4 cargo clippy --workspace --all-targets -- -D warnings"
+cargo clippy --workspace --all-targets -- -D warnings
+if [ $? -ne 0 ]; then
+  echo "❌ [Pre-push] cargo clippy failed! Fix all warnings locally before pushing."
+  exit 1
+fi
+
+echo "3/4 cargo test --workspace"
+cargo test --workspace
+if [ $? -ne 0 ]; then
+  echo "❌ [Pre-push] cargo test failed! Fix failing tests locally before pushing."
+  exit 1
+fi
+
+echo "4/4 cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown"
+cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown
+if [ $? -ne 0 ]; then
+  echo "❌ [Pre-push] wasm32 check for bm-sim failed! Fix locally before pushing."
+  exit 1
+fi
+
+echo "✅ [Pre-push] Rust CI parity verification succeeded. Proceeding with push."
+exit 0

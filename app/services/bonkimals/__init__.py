@@ -1,1 +1,0 @@
-﻿"""Bonkimals service package."""

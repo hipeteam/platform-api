@@ -1,6 +1,12 @@
 # syntax=docker/dockerfile:1
-# Pure Rust unified server (bin/devnexus-server) — Bonkimals / Happy Club.
-# Build: docker build -f Dockerfile.rust -t devnexus-server .
+# Pure Rust unified server (`bin/platform-api`) — Bonkimals + platform APIs.
+#
+# Build: docker build -f Dockerfile.rust -t platform-api .
+#
+# Two-stage build: compile with the full Rust toolchain, then ship only the
+# stripped binary on a distroless base (glibc + libgcc + ca-certificates). CI
+# enforces the compressed linux/amd64 image budget. sqlx uses rustls, so no
+# OpenSSL/native-tls is required at runtime.
 FROM rust:1-bookworm AS builder
 WORKDIR /app
 
@@ -9,18 +15,14 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY games ./games
 COPY bin ./bin
+# Required by `sqlx::migrate!("../../migrations")` at compile time.
+COPY migrations ./migrations
 
-RUN cargo build --release -p devnexus-server
+RUN cargo build --release -p platform-api
 
-FROM debian:bookworm-slim
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY --from=builder /app/target/release/devnexus-server /usr/local/bin/devnexus-server
-COPY migrations /app/migrations
-
+FROM gcr.io/distroless/cc-debian12
+WORKDIR /app
+COPY --from=builder /app/target/release/platform-api /app/platform-api
 ENV PORT=3000
 EXPOSE 3000
-
-CMD ["devnexus-server"]
+CMD ["/app/platform-api"]

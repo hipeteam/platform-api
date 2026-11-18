@@ -1,0 +1,17 @@
+[package]
+name = "platform-api"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+authors = { workspace = true }
+publish = false
+
+[[bin]]
+name = "platform-api"
+path = "src/main.rs"
+
+[dependencies]
+bm-realtime = { path = "../../games/bonkimals/bm-realtime" }
+core-common = { path = "../../crates/core-common" }
+tokio = { workspace = true }
+anyhow = "1.0"

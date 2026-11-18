@@ -4,7 +4,7 @@ Status: COMPLETE (Stages A-K complete)
 
 ## System Inventory
 
-### Backend (devnexus-backend)
+### Backend (platform-api)
 - Framework: FastAPI 0.128.0
 - Database: SQLAlchemy 2.0.46 + Alembic 1.18.4 + psycopg 3.3.3
 - Auth: PBKDF2 (120k iterations), session cookies, shared counter rate limiting
@@ -12,7 +12,7 @@ Status: COMPLETE (Stages A-K complete)
 - Test command: `python -m pytest -q tests`
 - Lint: ruff >= 0.17.0 | Type: mypy >= 1.13.0
 
-### Frontend (devnexus-frontend)
+### Frontend (platform-web)
 - Framework: Vite 8.3.5, React 18.3.1, TypeScript 5.8.2
 - UI: MUI 5.15.15, React Router 7.18.5, TanStack Query 5.56.2, Axios 1.21.0
 - 3D: Three.js 0.187.0 (+ @types/three), Phaser 3.90.0

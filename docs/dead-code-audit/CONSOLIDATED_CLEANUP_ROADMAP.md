@@ -3,7 +3,7 @@
 **Phase:** 3.4.2 – Canonical Cleanup Roadmap Reconstruction  
 **Date:** 2026-11-12  
 **Status:** Planning/documentation only. **No cleanup authorized.**  
-**Scope:** `C:\laragon\www\devnexus-backend\` and `C:\laragon\www\devnexus-frontend\` only.
+**Scope:** `C:\laragon\www\platform-api\` and `C:\laragon\www\platform-web\` only.
 
 ## 1. Executive summary
 
@@ -18,10 +18,10 @@
 | Item | Value |
 |---|---|
 | Workspace | `C:\laragon\www\` |
-| In-scope repositories | `devnexus-backend\`, `devnexus-frontend\` (independent git repositories) |
+| In-scope repositories | `platform-api\`, `platform-web\` (independent git repositories) |
 | Out of scope | All other sibling directories under `C:\laragon\www\` (independent projects; not inspected/modified/included) |
-| Backend identity | Path/root `C:\laragon\www\devnexus-backend`, branch `master`, HEAD `9244140`, remote `origin https://github.com/conghiep1997/devnexus-backend.git` (redacted) |
-| Frontend identity | Path/root `C:\laragon\www\devnexus-frontend`, branch `master`, HEAD `53b9032`, remote `origin https://github.com/conghiep1997/dev-frontend.git` (redacted; name differs from local dir) |
+| Backend identity | Path/root `C:\laragon\www\platform-api`, branch `master`, HEAD `9244140`, remote `origin https://github.com/conghiep1997/platform-api.git` (redacted) |
+| Frontend identity | Path/root `C:\laragon\www\platform-web`, branch `master`, HEAD `53b9032`, remote `origin https://github.com/conghiep1997/platform-web.git` (redacted; name differs from local dir) |
 
 ## 3. Evidence sources and confidence levels
 
@@ -87,26 +87,26 @@ Rechecked read-only in 3.4.2. **Do not stage/commit/reset/restore/delete/reforma
 
 | Candidate ID | Repository | Exact relative path | Resource type | Description | Current Git status | Current usage evidence | Internal refs | External dependency possibility | Historical audit reference | Evidence confidence | Classification | Required owner approval | Recommended next action |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| CAND-BE-001 | devnexus-backend | `apps/realtime/dist/` | Build artifact | Built output under retired Node/Fastify realtime app | Present on disk | Retirement documented; FastAPI hosts active realtime | `apps/realtime/README.md` | Possible external deployment/artifact use | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | EXTERNAL_DEPENDENCY_UNKNOWN | Ops/platform, backend owner | Discovery only; do not delete |
-| CAND-BE-002 | devnexus-backend | `apps/realtime/node_modules/` | Dependencies dir | Installed packages for retired Node app | Present on disk | Retirement documented | README | Local residue likely but unproven | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | REVIEW_BEFORE_REMOVE | Ops/backend owner | Discovery/hygiene review only |
-| CAND-BE-003 | devnexus-backend | `apps/realtime/` (runtime ownership) | Nested app | In-repo retired Node/Fastify runtime | README present | In-repo retirement note only | Docs/audit refs | High (external hosting unknown) | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | EXTERNAL_DEPENDENCY_UNKNOWN | Ops/platform, security, backend owner | Verify external deployments; keep |
-| CAND-BE-004 | devnexus-backend | `scripts/migrate_to_github.py` | Script | Historical migration helper (Google Drive field handling intentionally retained per historical claim) | Tracked | File exists; operator usage unknown | AGENTS guidance | Possible manual/runbook use | HISTORICAL_UNVERIFIED (Batch 1 context) | VERIFIED | REVIEW_BEFORE_REMOVE | Backend/data owner, ops | Confirm runbook usage |
-| CAND-BE-005 | devnexus-backend | `scripts/create_tables.py` | Script | Bootstrap/helper; Alembic is production path | Tracked | Exists | N/A known | Possible dev/ops use | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | Backend owner | Confirm usage |
-| CAND-BE-006 | devnexus-backend | `scripts/seed_versions.py` | Script | Seed/helper | Tracked | Exists | N/A | Possible env/bootstrap use | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | Backend owner | Confirm usage |
-| CAND-BE-007 | devnexus-backend | `scripts/backup_legacy_versions.py` | Script | Backup/helper | Tracked | Exists | N/A | Possible manual recovery use | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | Backend/data owner | Confirm usage |
-| CAND-BE-008 | devnexus-backend | `migrate.py` | Migration helper | Root migration aid | Tracked | Exists | N/A | Manual DB workflows unknown | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | DBA/backend owner | Confirm usage |
-| CAND-BE-009 | devnexus-backend | `migration_add_changelog_items.sql` | SQL aid | Manual/historical SQL | Tracked | Exists | N/A | Manual DB workflows unknown | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | DBA/backend owner | Confirm usage |
-| CAND-BE-010 | devnexus-backend | `.github/workflows/world-boss-scheduler.yml` (expected) | CI workflow (missing) | Previously reported scheduler workflow calling wake endpoint | Not present | Wake endpoint exists in FastAPI; README references `REALTIME_SERVICE_URL` | README/docs | External scheduler/workflow may exist elsewhere | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | EXTERNAL_DEPENDENCY_UNKNOWN | Ops/platform | Locate/confirm externally; do not assume deleted |
-| CAND-BE-011 | devnexus-backend | `docs/MCP_SKILLS_INTEGRATION_AUDIT.md` | Doc | Untracked audit/integration doc | ?? | No cleanup evidence | N/A | Unknown intent | N/A | VERIFIED | UNCERTAIN | Doc/backend owner | Establish provenance; keep |
-| CAND-BE-012 | devnexus-backend | `docs/MCP_SKILLS_INTEGRATION_REVIEW.md` | Doc | Untracked review doc | ?? | No cleanup evidence | N/A | Unknown | N/A | VERIFIED | UNCERTAIN | Doc owner | Establish provenance; keep |
-| CAND-BE-013 | devnexus-backend | `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py` | Source modules | Untracked modules; purpose unresolved | ?? | Not proven obsolete | Unknown | Unknown | N/A | VERIFIED | UNCERTAIN | Backend owner | Provenance/intent review |
-| CAND-BE-014 | devnexus-backend | `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py` | Tests | Untracked tests | ?? | Not proven obsolete | Unknown | Unknown | N/A | VERIFIED | UNCERTAIN | Backend owner | Classify intent; keep |
-| CAND-BE-015 | devnexus-backend | `.env.example`, `app/config/settings.py`, `app/main.py`, `app/observability.py`, `docs/audit/OPTIMIZATION_ROADMAP.md`, `docs/audit/TECHNICAL_AUDIT.md` | Working changes | Active unresolved modified files | M | Ongoing/parallel work possible | Internal | N/A | N/A | VERIFIED | UNCERTAIN (provenance) | Backend owner | Protect; no cleanup |
-| CAND-BE-016 | devnexus-backend | `docs/audit/PROJECT_OVERVIEW.md` | Doc | Historical mention of `CORS_ORIGIN_REGEX` | Tracked | Current settings/code do not define var | Doc text | N/A | 3.4.1 discrepancy | VERIFIED_AT_PHASE_3_4_1 | HISTORICAL | Docs/backend owner | Doc alignment candidate (approval required) |
-| CAND-BE-017 | devnexus-backend | Other operational scripts (quota/seed/check/enable/register/DB helpers not wired by compose) | Scripts | Usage/ownership unclear | Tracked | Existence verified | Partial/unknown | Possible manual/cron/operator | HISTORICAL_UNVERIFIED | INSUFFICIENT_EVIDENCE | UNCERTAIN | Backend/ops owner | Usage discovery first |
-| CAND-FE-001 | devnexus-frontend | `src/routes/app-router.tsx` DEV-gated Faction Survival prototype routes | UI routes | Dev-only prototypes behind `import.meta.env.DEV` | Tracked | Router gating evidence | Internal refs | Product/design workflow dependency | 3.4.1 | VERIFIED_AT_PHASE_3_4_1 | REVIEW_BEFORE_REMOVE | Product/design, frontend owner | Retain pending approval |
-| CAND-FE-002 | devnexus-frontend | `.env.example` (`VITE_LOVE_LAB_PASSWORD` commented) | Env doc | No runtime consumer found | Tracked | Example-only evidence | None found in src | Possible external/manual use | 3.4.1 | VERIFIED_AT_PHASE_3_4_1 | REVIEW_BEFORE_REMOVE | Frontend owner, security | Confirm external use |
-| CAND-FE-003 | devnexus-frontend | 27 modified + 24 untracked Anima/Faction files (docs/features/tests/assets/services/pages) | Working changes | Ongoing feature work | M/?? | Active domain paths | Internal | N/A | 3.4.1 baseline | VERIFIED | UNCERTAIN (provenance) | Frontend/product owners | Protect; no cleanup |
+| CAND-BE-001 | platform-api | `apps/realtime/dist/` | Build artifact | Built output under retired Node/Fastify realtime app | Present on disk | Retirement documented; FastAPI hosts active realtime | `apps/realtime/README.md` | Possible external deployment/artifact use | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | EXTERNAL_DEPENDENCY_UNKNOWN | Ops/platform, backend owner | Discovery only; do not delete |
+| CAND-BE-002 | platform-api | `apps/realtime/node_modules/` | Dependencies dir | Installed packages for retired Node app | Present on disk | Retirement documented | README | Local residue likely but unproven | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | REVIEW_BEFORE_REMOVE | Ops/backend owner | Discovery/hygiene review only |
+| CAND-BE-003 | platform-api | `apps/realtime/` (runtime ownership) | Nested app | In-repo retired Node/Fastify runtime | README present | In-repo retirement note only | Docs/audit refs | High (external hosting unknown) | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | EXTERNAL_DEPENDENCY_UNKNOWN | Ops/platform, security, backend owner | Verify external deployments; keep |
+| CAND-BE-004 | platform-api | `scripts/migrate_to_github.py` | Script | Historical migration helper (Google Drive field handling intentionally retained per historical claim) | Tracked | File exists; operator usage unknown | AGENTS guidance | Possible manual/runbook use | HISTORICAL_UNVERIFIED (Batch 1 context) | VERIFIED | REVIEW_BEFORE_REMOVE | Backend/data owner, ops | Confirm runbook usage |
+| CAND-BE-005 | platform-api | `scripts/create_tables.py` | Script | Bootstrap/helper; Alembic is production path | Tracked | Exists | N/A known | Possible dev/ops use | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | Backend owner | Confirm usage |
+| CAND-BE-006 | platform-api | `scripts/seed_versions.py` | Script | Seed/helper | Tracked | Exists | N/A | Possible env/bootstrap use | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | Backend owner | Confirm usage |
+| CAND-BE-007 | platform-api | `scripts/backup_legacy_versions.py` | Script | Backup/helper | Tracked | Exists | N/A | Possible manual recovery use | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | Backend/data owner | Confirm usage |
+| CAND-BE-008 | platform-api | `migrate.py` | Migration helper | Root migration aid | Tracked | Exists | N/A | Manual DB workflows unknown | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | DBA/backend owner | Confirm usage |
+| CAND-BE-009 | platform-api | `migration_add_changelog_items.sql` | SQL aid | Manual/historical SQL | Tracked | Exists | N/A | Manual DB workflows unknown | HISTORICAL_UNVERIFIED | VERIFIED | REVIEW_BEFORE_REMOVE | DBA/backend owner | Confirm usage |
+| CAND-BE-010 | platform-api | `.github/workflows/world-boss-scheduler.yml` (expected) | CI workflow (missing) | Previously reported scheduler workflow calling wake endpoint | Not present | Wake endpoint exists in FastAPI; README references `REALTIME_SERVICE_URL` | README/docs | External scheduler/workflow may exist elsewhere | HISTORICAL_UNVERIFIED | VERIFIED_AT_PHASE_3_4_1 | EXTERNAL_DEPENDENCY_UNKNOWN | Ops/platform | Locate/confirm externally; do not assume deleted |
+| CAND-BE-011 | platform-api | `docs/MCP_SKILLS_INTEGRATION_AUDIT.md` | Doc | Untracked audit/integration doc | ?? | No cleanup evidence | N/A | Unknown intent | N/A | VERIFIED | UNCERTAIN | Doc/backend owner | Establish provenance; keep |
+| CAND-BE-012 | platform-api | `docs/MCP_SKILLS_INTEGRATION_REVIEW.md` | Doc | Untracked review doc | ?? | No cleanup evidence | N/A | Unknown | N/A | VERIFIED | UNCERTAIN | Doc owner | Establish provenance; keep |
+| CAND-BE-013 | platform-api | `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py` | Source modules | Untracked modules; purpose unresolved | ?? | Not proven obsolete | Unknown | Unknown | N/A | VERIFIED | UNCERTAIN | Backend owner | Provenance/intent review |
+| CAND-BE-014 | platform-api | `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py` | Tests | Untracked tests | ?? | Not proven obsolete | Unknown | Unknown | N/A | VERIFIED | UNCERTAIN | Backend owner | Classify intent; keep |
+| CAND-BE-015 | platform-api | `.env.example`, `app/config/settings.py`, `app/main.py`, `app/observability.py`, `docs/audit/OPTIMIZATION_ROADMAP.md`, `docs/audit/TECHNICAL_AUDIT.md` | Working changes | Active unresolved modified files | M | Ongoing/parallel work possible | Internal | N/A | N/A | VERIFIED | UNCERTAIN (provenance) | Backend owner | Protect; no cleanup |
+| CAND-BE-016 | platform-api | `docs/audit/PROJECT_OVERVIEW.md` | Doc | Historical mention of `CORS_ORIGIN_REGEX` | Tracked | Current settings/code do not define var | Doc text | N/A | 3.4.1 discrepancy | VERIFIED_AT_PHASE_3_4_1 | HISTORICAL | Docs/backend owner | Doc alignment candidate (approval required) |
+| CAND-BE-017 | platform-api | Other operational scripts (quota/seed/check/enable/register/DB helpers not wired by compose) | Scripts | Usage/ownership unclear | Tracked | Existence verified | Partial/unknown | Possible manual/cron/operator | HISTORICAL_UNVERIFIED | INSUFFICIENT_EVIDENCE | UNCERTAIN | Backend/ops owner | Usage discovery first |
+| CAND-FE-001 | platform-web | `src/routes/app-router.tsx` DEV-gated Faction Survival prototype routes | UI routes | Dev-only prototypes behind `import.meta.env.DEV` | Tracked | Router gating evidence | Internal refs | Product/design workflow dependency | 3.4.1 | VERIFIED_AT_PHASE_3_4_1 | REVIEW_BEFORE_REMOVE | Product/design, frontend owner | Retain pending approval |
+| CAND-FE-002 | platform-web | `.env.example` (`VITE_LOVE_LAB_PASSWORD` commented) | Env doc | No runtime consumer found | Tracked | Example-only evidence | None found in src | Possible external/manual use | 3.4.1 | VERIFIED_AT_PHASE_3_4_1 | REVIEW_BEFORE_REMOVE | Frontend owner, security | Confirm external use |
+| CAND-FE-003 | platform-web | 27 modified + 24 untracked Anima/Faction files (docs/features/tests/assets/services/pages) | Working changes | Ongoing feature work | M/?? | Active domain paths | Internal | N/A | 3.4.1 baseline | VERIFIED | UNCERTAIN (provenance) | Frontend/product owners | Protect; no cleanup |
 
 
 ## 7. Environment variable action matrix
@@ -262,7 +262,7 @@ Rechecked read-only in 3.4.2. **Do not stage/commit/reset/restore/delete/reforma
 ### 16.3 MC-02 – Frontend Domain Removal (`COMPLETED`)
 - **Inventory:** no domain pages/routes/components/API clients/hooks/state/navigation/assets in `src/**` found by search. Domain reference existed in `docs/ui-implementation-baseline.md` describing prior Capital Flow Radar frontend deletion scope.
 - **Files deleted:** none (no domain source/assets found).
-- **Files modified:** `devnexus-frontend/docs/ui-implementation-baseline.md` (updated scope to reflect unified domain removal authorization/completion note).
+- **Files modified:** `platform-web/docs/ui-implementation-baseline.md` (updated scope to reflect unified domain removal authorization/completion note).
 - **Preserved:** all unrelated routes/features/components/services/assets, including protected active domains and pre-existing Faction Survival/Anima Arena work.
 
 ### 16.4 MC-03 – Dependency and Configuration Cleanup (`COMPLETED_WITH_WARNINGS`)

@@ -1,6 +1,6 @@
 # Phase 5: Database & Data Integrity Audit Report
 
-**Repository:** `C:\laragon\www\devnexus-backend`
+**Repository:** `C:\laragon\www\platform-api`
 **Audit date:** 2026-11-13
 **Phase:** 5 - Database & Data Integrity Audit
 **Method:** Static analysis of 10 model files (33+ tables), 38 Alembic migrations, seed scripts, and database configuration

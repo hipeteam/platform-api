@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-12  
 **Mode:** Narrow controlled remediation (AUTH-001 only). No unrelated refactor, no Valkey/auth-policy changes, no staging/commit/git restore/reset/clean/stash.  
-**Report path:** `devnexus-backend/docs/dead-code-audit/PHASE_3_6_AUTH001_REMEDIATION_REPORT.md`
+**Report path:** `platform-api/docs/dead-code-audit/PHASE_3_6_AUTH001_REMEDIATION_REPORT.md`
 
 ---
 
@@ -34,10 +34,10 @@
 
 ## 3. Pre-implementation Git baseline
 
-**Backend:** `C:\laragon\www\devnexus-backend` (git root `C:/laragon/www/devnexus-backend`)  
+**Backend:** `C:\laragon\www\platform-api` (git root `C:/laragon/www/platform-api`)  
 **Branch:** `master`  
 **HEAD:** `9244140b02537765d649bcd919ddbc0592838b7b` (`Add project configuration, dependencies, and comprehensive tests`)  
-**Remote:** `origin https://github.com/conghiep1997/devnexus-backend.git`
+**Remote:** `origin https://github.com/conghiep1997/platform-api.git`
 
 **`git status --short` (recorded before implementation):** extensive pre-existing worktree state preserved (not reproduced in full here for brevity) including modified tracked files: `.env.example`, `README.md`, `alembic/env.py`, `app/config/settings.py`, `app/main.py`, `app/models/__init__.py`, `app/observability.py`, `app/routes/ai_hub.py`, `app/routes/anima_accounts.py`, `app/routes/battle_pets.py`, `app/routes/love_lab.py`, `app/security.py`, `app/services/ai_hub/security.py`, `app/services/anima_save_guard.py`, `docker-compose.yml`, `docs/API_VERSIONING.md`, `docs/audit/*`, `requirements.txt`, `scripts/backup_legacy_versions.py`, `tests/conftest.py`, `tests/test_ai_hub_admin_auth.py`, `tests/test_anima_accounts.py`, `tests/test_performance_regression.py`, `tests/test_production_settings.py`, `tests/test_security_regression.py`, `tests/test_users_and_quotas_api.py`; tracked deletions for 3.4.3 Capital Flow cleanup; untracked `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py`, `app/utils/`, `app/valkey_client.py`, MCP docs, `docs/dead-code-audit/*`, `test_output.txt`, `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py`, `tests/test_valkey.py`.
 
@@ -140,7 +140,7 @@ def logout_session(request: Request, response: Response) -> None:
 | 4 | included in combined run: `python -m pytest -q tests/test_anima_accounts.py tests/test_faction_survival_ticket.py tests/test_versions_api.py tests/test_valkey.py tests/test_performance_regression.py tests/test_battle_pets_api.py tests/test_ai_hub_admin_auth.py tests/test_users_and_quotas_api.py` | **PASS** | 77 | 0 | 8 | Protected-domain and regression coverage; 8 skipped in `tests/test_valkey.py` (integration-marked), 15 warnings (unknown `integration` marks + pre-existing `datetime.utcnow` deprecations). |
 | 5 | included in Step 4 command | **PASS** | (included) | 0 | 8 | `tests/test_versions_api.py tests/test_valkey.py` covered; no Valkey implementation changes. |
 | 6 | included in Step 4 command | **PASS** | (included) | 0 | 0 | `tests/test_performance_regression.py tests/test_battle_pets_api.py` covered. |
-| 7 | `python -m py_compile "C:\laragon\www\devnexus-backend\app\routes\anima_accounts.py"` | **PASS** | n/a | n/a | n/a | Syntax/import check for changed source. |
+| 7 | `python -m py_compile "C:\laragon\www\platform-api\app\routes\anima_accounts.py"` | **PASS** | n/a | n/a | n/a | Syntax/import check for changed source. |
 
 **Not executed:** full backend suite (not required/likely low marginal value vs targeted suites in this scope), frontend tests/build/lint/E2E (frontend not modified), migration commands, external-service/production tests, formatting/lint auto-fixes.
 
@@ -214,9 +214,9 @@ Rechecked Phase 3.5.1 verifier/session async inventory focus points:
 ## 14. Explicit statement of files changed
 
 **Changed by Phase 3.6:**
-1. `C:\laragon\www\devnexus-backend\app\routes\anima_accounts.py` — minimal AUTH-001 fix (`logout_session` async + awaited revoke) applied on current working-tree state.
-2. `C:\laragon\www\devnexus-backend\tests\test_anima_logout_auth001.py` — new focused regression tests for AUTH-001.
-3. `C:\laragon\www\devnexus-backend\docs\dead-code-audit\PHASE_3_6_AUTH001_REMEDIATION_REPORT.md` — this report.
+1. `C:\laragon\www\platform-api\app\routes\anima_accounts.py` — minimal AUTH-001 fix (`logout_session` async + awaited revoke) applied on current working-tree state.
+2. `C:\laragon\www\platform-api\tests\test_anima_logout_auth001.py` — new focused regression tests for AUTH-001.
+3. `C:\laragon\www\platform-api\docs\dead-code-audit\PHASE_3_6_AUTH001_REMEDIATION_REPORT.md` — this report.
 
 **Not changed by Phase 3.6:** all other files, including all pre-existing modified/untracked backend and frontend worktree files, Valkey implementation/config, Faction Survival source, DB schema/migrations, dependencies, Docker/CI/infra, and frontend.
 

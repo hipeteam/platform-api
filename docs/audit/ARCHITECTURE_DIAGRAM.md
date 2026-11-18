@@ -1,6 +1,6 @@
 # Architecture Diagram — FastAPI Backend
 
-**Repository:** `C:\Projects\dev-tool-platform\dev-backend`
+**Repository:** `C:\Projects\dev-tool-platform\platform-api`
 **Audit date:** 2026-11-12
 **Status:** Diagrams derived from source code structure. All Mermaid diagrams.
 

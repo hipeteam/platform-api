@@ -274,6 +274,7 @@ dependencies = [
  "svc-versions",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tower-http 0.5.2",
  "tracing",
  "tracing-subscriber",
@@ -570,16 +571,6 @@ name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
-
-[[package]]
-name = "devnexus-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bm-realtime",
- "core-common",
- "tokio",
-]
 
 [[package]]
 name = "digest"
@@ -1611,6 +1602,7 @@ dependencies = [
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -1653,6 +1645,16 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "platform-api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bm-realtime",
+ "core-common",
+ "tokio",
+]
 
 [[package]]
 name = "potential_utf"
@@ -2516,6 +2518,7 @@ dependencies = [
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -2538,6 +2541,7 @@ dependencies = [
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -2555,6 +2559,7 @@ dependencies = [
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -2570,6 +2575,7 @@ dependencies = [
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
 ]
 

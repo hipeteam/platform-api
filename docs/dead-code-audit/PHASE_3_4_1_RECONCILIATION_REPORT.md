@@ -2,11 +2,11 @@
 
 **Date:** 2026-11-12  
 **Mode:** READ-ONLY verification (no cleanup/refactor/env/dependency/infra/app-code changes).  
-**Scope:** `devnexus-backend` and `devnexus-frontend` only.
+**Scope:** `platform-api` and `platform-web` only.
 
 ## 1. Workspace structure verification
 
-**Confirmed target directories present:** `C:\laragon\www\devnexus-backend\`, `C:\laragon\www\devnexus-frontend\` (both `d-----`).
+**Confirmed target directories present:** `C:\laragon\www\platform-api\`, `C:\laragon\www\platform-web\` (both `d-----`).
 
 **Additional entries observed in `C:\laragon\www\` (reported, not assumed project repos for this audit):** directories `agent-local`, `Backlog2Redmine`, `cdk-assets`, `cdk-assets - Copy`, `couix-api`, `couix-api - Copy`, `couix-cms-front`, `couix-cms-front - Copy`, `couix-documents`, `couix-extension`, `couix-extension - Copy`, `couix-playwright`, `do3-product`, `do3-product-dev`, `mcp-server`, `selenium-grid`, `t2c`; file `Config_VPN_2025_T11.ovpn`.
 
@@ -14,21 +14,21 @@
 
 ## 2. Repository identity and Git baseline
 
-| Field | devnexus-backend | devnexus-frontend |
+| Field | platform-api | platform-web |
 |---|---|---|
-| Actual absolute path | `C:\laragon\www\devnexus-backend` | `C:\laragon\www\devnexus-frontend` |
-| Git root (`rev-parse --show-toplevel`) | `C:/laragon/www/devnexus-backend` | `C:/laragon/www/devnexus-frontend` |
+| Actual absolute path | `C:\laragon\www\platform-api` | `C:\laragon\www\platform-web` |
+| Git root (`rev-parse --show-toplevel`) | `C:/laragon/www/platform-api` | `C:/laragon/www/platform-web` |
 | Current branch | `master` | `master` |
 | HEAD commit | `9244140b02537765d649bcd919ddbc0592838b7b` (`Add project configuration, dependencies, and comprehensive tests`) | `53b903242ef934490c34e25dcbee9888823fbdee` (`refactor: streamline Love Lab API authentication and session management`) |
-| Remotes (redacted) | `origin https://github.com/conghiep1997/devnexus-backend.git` (fetch/push) | `origin https://github.com/conghiep1997/dev-frontend.git` (fetch/push) — **remote repo name differs from local directory name** |
+| Remotes (redacted) | `origin https://github.com/conghiep1997/platform-api.git` (fetch/push) | `origin https://github.com/conghiep1997/platform-web.git` (fetch/push) — **remote repo name differs from local directory name** |
 | Working tree status (snapshot) | Modified: `.env.example`, `app/config/settings.py`, `app/main.py`, `app/observability.py`, `app/routes/battle_pets.py`, `app/services/anima_save_guard.py`, `tests/test_anima_accounts.py`. Untracked: `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py`, `docs/MCP_SKILLS_INTEGRATION_AUDIT.md`, `docs/dead-code-audit/`, `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py`. | 27 modified files (docs + Anima Arena/Faction Survival components/services/pages) and 24 untracked files (phase docs, Anima Arena presentation/catalog/test assets, Faction Survival game feel/nameplates/tests) — see git status evidence in this session. |
-| Matches historical audit context? | **NOT_VERIFIABLE.** Phase 1–3.3.1 source docs not found; prior audits may have used different naming/workspace. Remote/local naming is `devnexus-backend`. | **NOT_VERIFIABLE.** Remote name is `dev-frontend` while local dir is `devnexus-frontend`; prior evidence may have referenced different paths/repos. |
+| Matches historical audit context? | **NOT_VERIFIABLE.** Phase 1–3.3.1 source docs not found; prior audits may have used different naming/workspace. Remote/local naming is `platform-api`. | **NOT_VERIFIABLE.** Remote name is `platform-web` while local dir is `platform-web`; prior evidence may have referenced different paths/repos. |
 
 **Observed worktrees (from earlier Phase 3.4 session, not modified):** detached worktree pools under `C:\Users\HiepNC\.local\share\kilo\worktree-pool\...` for backend/frontend at same HEADs.
 
 ## 3. Scheduler workflow reconciliation
 
-**Verification scope:** `devnexus-backend/.github/workflows/` contains `ci.yml` only. `devnexus-frontend/.github/workflows/` contains `ci.yml` only.
+**Verification scope:** `platform-api/.github/workflows/` contains `ci.yml` only. `platform-web/.github/workflows/` contains `ci.yml` only.
 
 **Searches performed (both repos):** `world-boss-scheduler`, `event-wake`, `/api/scheduler/event-wake`, `REALTIME_SERVICE_URL`, `SCHEDULER_SECRET` (file-content search). Results:
 - `world-boss-scheduler.yml`: **not found** in either repo.
@@ -45,7 +45,7 @@
 
 ## 4. Historical audit documentation reconciliation
 
-**Expected directory:** `devnexus-backend/docs/dead-code-audit/` **exists** (contains untracked files). `devnexus-frontend/docs/dead-code-audit/` **not found**.
+**Expected directory:** `platform-api/docs/dead-code-audit/` **exists** (contains untracked files). `platform-web/docs/dead-code-audit/` **not found**.
 
 **Documents found:**
 | Document | Backend path | Frontend path | Tracked | Git history | Notes |
@@ -58,7 +58,7 @@
 
 **Not found (backend and frontend, recursive filename search):** `PROJECT_INVENTORY.md`, `OBSOLETE_SERVICES.md`, `ROOT_RESOURCE_INVENTORY.md`, `ENVIRONMENT_VARIABLE_AUDIT.md`, `ROOT_DEPENDENCY_MAP.md`.
 
-**Search scope:** recursive file enumeration under `C:\laragon\www\devnexus-backend` and `C:\laragon\www\devnexus-frontend` for expected filenames; direct inspection of `docs/dead-code-audit/`; `git ls-files`/`git log -- docs/dead-code-audit` in both repos (no tracked/history entries found for dead-code-audit docs).
+**Search scope:** recursive file enumeration under `C:\laragon\www\platform-api` and `C:\laragon\www\platform-web` for expected filenames; direct inspection of `docs/dead-code-audit/`; `git ls-files`/`git log -- docs/dead-code-audit` in both repos (no tracked/history entries found for dead-code-audit docs).
 
 **Conclusion:** expected Phase 1–3.3.1 deliverables were not located/persisted in current repos. **No claim of deletion without proof**; possible never persisted, moved outside repos, or produced in different workspace.
 
@@ -149,7 +149,7 @@
 
 All listed domains remain **protected/preserved** by policy: Capital Flow Radar, Backlog2Redmine (consumer verification required before endpoint removal), AI Hub/AI Gateway, Love Lab, Pet World, Battle Pets, Anima Arena and authentication, Faction Survival gameplay, Slither Arena, version APIs and GitHub release flow, FastAPI realtime/WebSocket, and World Boss scheduler/wake mechanisms (endpoint exists in FastAPI; workflow artifact unresolved).
 
-**Special rules applied:** GoPet Online treated as historical name for active game functionality (**not retired**). Money Capital **unresolved** and not equated with Capital Flow Radar. `devnexus-backend/apps/realtime/**` not removable without production deployment/ownership verification. DEV-gated Faction Survival prototypes require product/design approval. Operational scripts/migration helpers require owner/runbook verification. No external dependency classified unused based only on repo search.
+**Special rules applied:** GoPet Online treated as historical name for active game functionality (**not retired**). Money Capital **unresolved** and not equated with Capital Flow Radar. `platform-api/apps/realtime/**` not removable without production deployment/ownership verification. DEV-gated Faction Survival prototypes require product/design approval. Operational scripts/migration helpers require owner/runbook verification. No external dependency classified unused based only on repo search.
 
 ## 10. Classification reconciliation
 
@@ -170,7 +170,7 @@ All listed domains remain **protected/preserved** by policy: Capital Flow Radar,
 2. Backend working tree differs materially from Phase 3.4 reported baseline (additional modified/untracked files, including `.env.example`, `app/main.py`, `app/config/settings.py`, `app/observability.py`, new app modules/tests/docs). Provenance **PROVENANCE_UNKNOWN** for several items.
 3. `world-boss-scheduler.yml` previously identified but absent in both repos and git history searched; `REALTIME_SERVICE_URL` referenced in README only — scheduler artifact status **NOT_VERIFIABLE**.
 4. Phase 1–3.3.1 audit documents not found; pointer docs exist but canonical prior inventories/audits unavailable.
-5. Frontend remote (`dev-frontend.git`) vs local directory (`devnexus-frontend`) naming mismatch; historical context match uncertain.
+5. Frontend remote (`platform-web.git`) vs local directory (`platform-web`) naming mismatch; historical context match uncertain.
 6. `docs/audit/PROJECT_OVERVIEW.md` still mentions `CORS_ORIGIN_REGEX` while current settings/code do not define it (historical/stale doc signal).
 
 ## 12. External approval requirements
@@ -187,6 +187,6 @@ All listed domains remain **protected/preserved** by policy: Capital Flow Radar,
 
 ## 14. Explicit list of files modified by this phase
 
-- **Created:** `C:\laragon\www\devnexus-backend\docs\dead-code-audit\PHASE_3_4_1_RECONCILIATION_REPORT.md`
+- **Created:** `C:\laragon\www\platform-api\docs\dead-code-audit\PHASE_3_4_1_RECONCILIATION_REPORT.md`
 
 **No other files created, modified, deleted, renamed, staged, or reformatted by this phase.** `CONSOLIDATED_CLEANUP_ROADMAP.md` was not updated because it was not found; discrepancy recorded above.

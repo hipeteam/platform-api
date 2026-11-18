@@ -1,6 +1,6 @@
 # Feature Inventory — FastAPI Backend
 
-**Repository:** `C:\Projects\dev-tool-platform\dev-backend`
+**Repository:** `C:\Projects\dev-tool-platform\platform-api`
 **Audit date:** 2026-11-12
 **Status:** Facts derived from source code; UNKNOWNS marked explicitly.
 **Legend:** `Status` = Implemented / Partial / Planned / Not Implemented. `Entry point` = route prefix or function. `Evidence` = file:line reference.

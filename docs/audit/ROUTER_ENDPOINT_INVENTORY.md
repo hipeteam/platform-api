@@ -1,6 +1,6 @@
 # Router Endpoint Inventory — DevNexus Backend
 
-**Repository:** `C:\laragon\www\devnexus-backend`
+**Repository:** `C:\laragon\www\platform-api`
 **Audit date:** 2026-11-13
 **Source:** Direct inspection of `app/routes/*.py` files
 **Status:** Complete inventory of all registered endpoints

@@ -1,4 +1,4 @@
-﻿-- Bonkimals / Bonkimals core tables (mirrors Alembic 202611140001_add_bonkimals_core).
+-- Bonkimals / Bonkimals core tables (mirrors Alembic 202611140001_add_bonkimals_core).
 -- Idempotent: safe to run against a database already migrated by Alembic.
 CREATE TABLE IF NOT EXISTS bonkimals_ticket_nonces (
     nonce VARCHAR(128) PRIMARY KEY,

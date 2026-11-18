@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-12 (UTC)  
 **Mode:** Read-only source investigation, architecture analysis, design comparison, risk analysis, documentation. **No implementation, no runtime/config/test/migration/infra changes, no dependency installation, no destructive tests, no Git mutations.**  
-**Scope:** Backend primary (`C:\laragon\www\devnexus-backend`), frontend inspected for readiness-consumer evidence only (`C:\laragon\www\devnexus-frontend`).  
+**Scope:** Backend primary (`C:\laragon\www\platform-api`), frontend inspected for readiness-consumer evidence only (`C:\laragon\www\platform-web`).  
 **Overall status:** `ARCHITECTURE_NOT_READY`
 
 ---
@@ -18,7 +18,7 @@ Phase 3.7 addresses Valkey readiness, authentication degradation, distributed co
 - **No fallback data model is proven semantically equivalent.** Per-event timestamp records can model the rate-limit sliding window but require careful transaction design; aggregate bucket rows can model the failed-login rolling window but cannot reproduce per-event sliding-window semantics or exact oldest-event Retry-After. **Conclusion: `NO_PROVEN_SEMANTICALLY_EQUIVALENT_FALLBACK`.** (`CONFIRMED` analysis; `UNVERIFIED` by prototype)
 - **Distributed fencing/authority is not proven.** Two distinct coordination approaches are compared; neither can be demonstrated safe with currently available primitives without implementation and fault-injection proof. A fencing token checked only in application memory is insufficient. **Conclusion: `FENCING_NOT_PROVEN`.** (`UNVERIFIED`)
 - **Outage policy is mixed and endpoint-specific today.** Middleware rate limiting fails open on Valkey eval/client errors when configured; failed-login check fails closed (503); record may fall back to local memory; reset logs warnings. Anima throttling is a separate per-process local mechanism. No unified, approved total-outage policy exists. (`CONFIRMED`)
-- **Readiness contract is global/aggregate, not capability-differentiated.** `/api/ready` returns 503 in production when Valkey status != `ok` (including unconfigured). `/api/health` is liveness-only. No frontend consumers of `/api/ready` or `/api/health` were found in `C:\laragon\www\devnexus-frontend\src`. (`CONFIRMED` backend; `CONFIRMED` frontend search negative)
+- **Readiness contract is global/aggregate, not capability-differentiated.** `/api/ready` returns 503 in production when Valkey status != `ok` (including unconfigured). `/api/health` is liveness-only. No frontend consumers of `/api/ready` or `/api/health` were found in `C:\laragon\www\platform-web\src`. (`CONFIRMED` backend; `CONFIRMED` frontend search negative)
 
 This review does not authorize implementation. Critical guarantees (semantic equivalence, split-brain prevention, multi-instance consistency, safe outage policy) remain unproven and require explicit approvals and isolated validation.
 
@@ -30,8 +30,8 @@ This review does not authorize implementation. Critical guarantees (semantic equ
 
 | Repo | Path | Branch | HEAD | Git status (recorded before investigation) |
 |---|---|---|---|---|
-| Backend | `C:\laragon\www\devnexus-backend` | `master` | `9244140b02537765d649bcd919ddbc0592838b7b` | 76 entries: 38 modified, 28 deleted, 10 untracked paths including `?? docs/dead-code-audit/`, `?? app/valkey_client.py`, `?? tests/test_valkey.py`, `?? app/utils/` (UNRESOLVED provenance) |
-| Frontend | `C:\laragon\www\devnexus-frontend` | `master` | `53b903242ef934490c34e25dcbee9888823fbdee` | 56 entries: 28 modified, 28 untracked (UNRESOLVED provenance) |
+| Backend | `C:\laragon\www\platform-api` | `master` | `9244140b02537765d649bcd919ddbc0592838b7b` | 76 entries: 38 modified, 28 deleted, 10 untracked paths including `?? docs/dead-code-audit/`, `?? app/valkey_client.py`, `?? tests/test_valkey.py`, `?? app/utils/` (UNRESOLVED provenance) |
+| Frontend | `C:\laragon\www\platform-web` | `master` | `53b903242ef934490c34e25dcbee9888823fbdee` | 56 entries: 28 modified, 28 untracked (UNRESOLVED provenance) |
 | Workspace parent | `C:\laragon\www\` | N/A | N/A | Not a Git repository |
 
 ### 2.2 Safety boundaries observed
@@ -384,7 +384,7 @@ D1 is approved (differentiated readiness). Current implementation and proposed c
 
 ### 8.3 Consumers
 
-- Frontend search (`C:\laragon\www\devnexus-frontend\src`) for `/api/ready`, `/api/health`, `readiness`: **no matches**. (`CONFIRMED`)
+- Frontend search (`C:\laragon\www\platform-web\src`) for `/api/ready`, `/api/health`, `readiness`: **no matches**. (`CONFIRMED`)
 - Deployment/orchestrator probe consumers: **UNVERIFIED** (not inspected outside repos).
 
 ---

@@ -109,10 +109,17 @@ pub struct DbPool {
 }
 
 impl DbPool {
+    /// Supabase Free caps a pooler endpoint at a handful of connections, and
+    /// Render Free cannot afford a large pool either: clamp every request
+    /// into 5..=8 connections.
+    pub(crate) fn effective_max_connections(requested: u32) -> u32 {
+        requested.clamp(5, 8)
+    }
+
     pub async fn new(database_url: &str, max_connections: u32) -> DbResult<Self> {
         let connect_opts: PgConnectOptions = database_url.parse()?;
         let pool = PgPoolOptions::new()
-            .max_connections(max_connections.clamp(5, 8))
+            .max_connections(Self::effective_max_connections(max_connections))
             .acquire_timeout(Duration::from_secs(10))
             .connect_with(connect_opts.statement_cache_capacity(0))
             .await?;
@@ -130,6 +137,11 @@ impl DbPool {
 
     pub fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    pub async fn health_check(&self) -> DbResult<()> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
     }
 
     /// Apply the Rust `migrations/` set (idempotent, `IF NOT EXISTS`).
@@ -378,5 +390,45 @@ impl DbPool {
             result_summary: r.get("result_summary"),
             created_at: r.get("created_at"),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Migration plan §1.2 (Supabase Free): the pool must never exceed the
+    /// pooler limit nor drop below a usable minimum.
+    #[test]
+    fn pool_size_is_clamped_to_the_supabase_free_window() {
+        assert_eq!(DbPool::effective_max_connections(0), 5);
+        assert_eq!(DbPool::effective_max_connections(1), 5);
+        assert_eq!(DbPool::effective_max_connections(5), 5);
+        assert_eq!(DbPool::effective_max_connections(6), 6);
+        assert_eq!(DbPool::effective_max_connections(8), 8);
+        assert_eq!(DbPool::effective_max_connections(50), 8);
+    }
+
+    /// The lazy constructor is what `bin/platform-api` uses against the
+    /// IPv4 Supabase pooler: fixed size, short acquire timeout, and no
+    /// eager connection (the pooler may be asleep).
+    ///
+    /// Runs inside a Tokio runtime because `sqlx` lazy pools spawn their
+    /// maintenance task on the current runtime at construction time.
+    #[tokio::test]
+    async fn lazy_pool_uses_pooler_safe_defaults_without_connecting() {
+        let db = DbPool::from_url(
+            "postgres://user:password@db.example.supabase.com:6543/postgres?sslmode=require",
+        )
+        .expect("pooler URL parses");
+
+        let options = db.pool().options();
+        assert_eq!(options.get_max_connections(), 5);
+        assert_eq!(options.get_acquire_timeout(), Duration::from_secs(10));
+        assert_eq!(
+            db.pool().size(),
+            0,
+            "a lazy pool must not open connections before the first request"
+        );
     }
 }

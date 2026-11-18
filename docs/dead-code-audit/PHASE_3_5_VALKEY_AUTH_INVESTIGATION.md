@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-12  
 **Mode:** Forensic investigation (READ-ONLY). No fixes implemented.  
-**Report:** `devnexus-backend/docs/dead-code-audit/PHASE_3_5_VALKEY_AUTH_INVESTIGATION.md`
+**Report:** `platform-api/docs/dead-code-audit/PHASE_3_5_VALKEY_AUTH_INVESTIGATION.md`
 
 ---
 
@@ -18,30 +18,30 @@
 
 ## 2. Scope and safety statement
 
-- **Scope:** Primary `C:\laragon\www\devnexus-backend`; frontend `C:\laragon\www\devnexus-frontend` inspected only for git baseline/context (independent repos). No sibling projects inspected. Workspace parent not treated as git.
+- **Scope:** Primary `C:\laragon\www\platform-api`; frontend `C:\laragon\www\platform-web` inspected only for git baseline/context (independent repos). No sibling projects inspected. Workspace parent not treated as git.
 - **Safety:** Read-only investigation. No production source/tests/config/env/Valkey/auth/session/ticket/middleware/DB/schema/data modified. No migrations run. No files deleted/restored/formatted/lint-fixed. No `git reset/checkout/restore/clean/stash`. No staging/commits. No secrets/tokens/cookies/credentials exposed. No production/external service connections initiated. No data-mutating commands executed.
 - **Tests executed:** local, non-production pytest invocations against current working tree/fixtures (SQLite/in-memory as configured); no production DB/Valkey targeted. Groups run independently.
 - **Files changed by this investigation:** **only** this report file (created).
 
 ## 3. Git baseline
 
-### Backend (`devnexus-backend`)
+### Backend (`platform-api`)
 | Item | Value |
 |---|---|
-| Git root | `C:/laragon/www/devnexus-backend` |
+| Git root | `C:/laragon/www/platform-api` |
 | Branch | `master` |
 | HEAD | `9244140b02537765d649bcd919ddbc0592838b7b` (`Add project configuration, dependencies, and comprehensive tests`) |
-| Remotes | `origin https://github.com/conghiep1997/devnexus-backend.git` (fetch/push) |
+| Remotes | `origin https://github.com/conghiep1997/platform-api.git` (fetch/push) |
 | `git status --short` | 76 entries observed |
 
 **Modified (tracked, key):** `.env.example`, `README.md`, `alembic/env.py`, `app/config/settings.py`, `app/main.py`, `app/models/__init__.py`, `app/observability.py`, `app/routes/ai_hub.py`, `app/routes/anima_accounts.py`, `app/routes/battle_pets.py`, `app/routes/love_lab.py`, `app/security.py`, `app/services/ai_hub/security.py`, `app/services/anima_save_guard.py`, `docker-compose.yml`, `docs/API_VERSIONING.md`, `docs/audit/OPTIMIZATION_ROADMAP.md`, `docs/audit/TECHNICAL_AUDIT.md`, `requirements.txt`, `scripts/backup_legacy_versions.py`, `tests/conftest.py`, `tests/test_ai_hub_admin_auth.py`, `tests/test_anima_accounts.py`, `tests/test_performance_regression.py`, `tests/test_production_settings.py`, `tests/test_security_regression.py`, `tests/test_users_and_quotas_api.py`.  
 **Deleted (tracked):** Capital Flow domain modules/scripts/support/tests and related files (3.4.3 scope).  
 **Untracked:** `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py`, `app/valkey_client.py`, MCP/docs files, `docs/dead-code-audit/*`, `test_output.txt`, `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py`, `tests/test_valkey.py`.
 
-### Frontend (`devnexus-frontend`)
+### Frontend (`platform-web`)
 | Item | Value |
 |---|---|
-| Git root | `C:/laragon/www/devnexus-frontend` |
+| Git root | `C:/laragon/www/platform-web` |
 | Branch | `master` |
 | HEAD | `53b9032` (`refactor: streamline Love Lab API authentication and session management`) |
 | Status | 56 changed/untracked entries (ongoing Faction Survival/Anima Arena work + baseline doc note); preserved, not modified. |
@@ -252,7 +252,7 @@
 
 ## 19. Explicit statement of files changed by this investigation
 
-- **Changed:** `devnexus-backend/docs/dead-code-audit/PHASE_3_5_VALKEY_AUTH_INVESTIGATION.md` (created).
+- **Changed:** `platform-api/docs/dead-code-audit/PHASE_3_5_VALKEY_AUTH_INVESTIGATION.md` (created).
 - **Not changed:** no production source, tests, env/secret config, Valkey/auth/session/ticket/middleware implementation, DB schema/data, migrations, dependency manifests, Docker/CI/deployment infra, or frontend files. No files deleted/restored/formatted. No git staging/commits/reset/restore/clean/stash. All pre-existing modified and untracked files preserved.
 
 ---

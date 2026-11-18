@@ -1,7 +1,7 @@
 # MCP, AI Agent & Open-Source Skills Implementation Roadmap
 
 **Roadmap Date:** 2026-11-12  
-**Repositories:** `devnexus-backend`, `devnexus-frontend`  
+**Repositories:** `platform-api`, `platform-web`  
 **Phase:** 3 — Implementation Readiness & Dependency Planning (READ-ONLY)  
 **Source Documents:** `docs/MCP_SKILLS_INTEGRATION_AUDIT.md`, `docs/MCP_SKILLS_INTEGRATION_REVIEW.md`
 
@@ -24,7 +24,7 @@ This document transforms the Phase 1 Audit (69 candidates) and Phase 2 Review in
 | Phase 1 Audit | `docs/MCP_SKILLS_INTEGRATION_AUDIT.md` | 69 candidates discovered, 16 P0/P1 recommended |
 | Phase 2 Review | `docs/MCP_SKILLS_IMPLEMENTATION_ROADMAP.md` | Independent validation, Graphify deep eval, 17 P0/P1 |
 | Backend AGENTS.md | `AGENTS.md` | Backend architecture, skill routing, completion criteria |
-| Frontend AGENTS.md | `../devnexus-frontend/AGENTS.md` | Frontend architecture, skill routing, stack guardrails |
+| Frontend AGENTS.md | `../platform-web/AGENTS.md` | Frontend architecture, skill routing, stack guardrails |
 | Backend Settings | `app/config/settings.py` | 123 lines, all env-configurable settings |
 | Docker Compose | `docker-compose.yml` | PostgreSQL, backend, scheduler services |
 | CI Pipeline | `.github/workflows/ci.yml` | pytest + Alembic upgrade/downgrade verification |
@@ -317,13 +317,13 @@ All 69 candidates resolved. No unresolved candidates remain.
 
 ### 6.8 Graphify Pilot Acceptance Criteria
 
-**Pilot Scope:** `devnexus-backend/app/services/ai_hub/` (AI Hub module — orchestration, providers, security, routing)
+**Pilot Scope:** `platform-api/app/services/ai_hub/` (AI Hub module — orchestration, providers, security, routing)
 
 | Test | Procedure | Pass Criteria |
 |------|-----------|---------------|
-| **Initial Graph Generation** | `cd devnexus-backend && graphify extract . --code-only` | Completes < 60s; `graphify-out/graph.json` > 100 nodes; `GRAPH_REPORT.md` generated |
+| **Initial Graph Generation** | `cd platform-api && graphify extract . --code-only` | Completes < 60s; `graphify-out/graph.json` > 100 nodes; `GRAPH_REPORT.md` generated |
 | **Cross-File Relationships** | `graphify query "how does AdminSessionVerifier use Redis?"` | Returns path connecting `AdminSessionVerifier` → `Redis` via rate limiting/session cache |
-| **Cross-Repo Relationships** | `cd devnexus-frontend && graphify extract . --code-only` then `graphify query "how does frontend call AI Hub?"` | Finds `src/services/api.ts` → `/api/ai-hub/` routes |
+| **Cross-Repo Relationships** | `cd platform-web && graphify extract . --code-only` then `graphify query "how does frontend call AI Hub?"` | Finds `src/services/api.ts` → `/api/ai-hub/` routes |
 | **Incremental Update** | Modify `app/services/ai_hub/orchestration.py`, run `graphify update .` | Completes < 10s; only changed files re-extracted; graph.json updated |
 | **Change Impact Analysis** | `graphify path "ProviderAdapter" "execute_request"` | Shows call chain: `ProviderAdapter.complete` → `execute_request` → `orchestration.py` |
 | **Accuracy Verification** | Manual inspection of 10 random nodes/edges vs source code | ≥ 90% EXTRACTED edges correct; INFERRED edges plausible |
@@ -590,8 +590,8 @@ graph TB
 
 | Item | Dependencies | Files Affected | Acceptance Criteria |
 |------|--------------|----------------|---------------------|
-| Graphify Pilot (backend) | Python 3.10+, uv | `devnexus-backend/.agents/skills/graphify/` (committed) | Pilot criteria §6.8 pass; `graphify-out/` generated |
-| Graphify Pilot (frontend) | Node.js, uv | `devnexus-frontend/.agents/skills/graphify/` (committed) | Cross-repo queries work |
+| Graphify Pilot (backend) | Python 3.10+, uv | `platform-api/.agents/skills/graphify/` (committed) | Pilot criteria §6.8 pass; `graphify-out/` generated |
+| Graphify Pilot (frontend) | Node.js, uv | `platform-web/.agents/skills/graphify/` (committed) | Cross-repo queries work |
 | Install GitHub MCP | Node.js 18+, GITHUB_TOKEN | Dev env config (not committed) | `npx @github/github-mcp-server` creates release |
 | Install PostgreSQL MCP | Python 3.10+, read-only DB user | Dev env config | `mcp-server-postgres` executes `EXPLAIN ANALYZE` |
 | Install Filesystem MCP | Node.js 18+ | Dev env config | `--allowed-dirs` restricts to workspace |
@@ -757,7 +757,7 @@ Phase 3E (Week 9-10): Verification   → Integration, security, performance, rol
 - **Installation:** `uv tool install graphifyy` → `graphify install --platform agents --project` (both repos)
 - **Why not MCP:** Redundant; Antigravity reads `.agents/skills/` natively; CLI commands (`/graphify query/path/explain`) sufficient
 - **Why not Cloud:** 2 repos don't need cross-repo/SaaS; local gives 90% value free
-- **Pilot:** Run on `devnexus-backend/app/services/ai_hub/` first; criteria in §6.8
+- **Pilot:** Run on `platform-api/app/services/ai_hub/` first; criteria in §6.8
 
 ### 13.3 Mandatory Infrastructure Prerequisites
 
@@ -847,7 +847,7 @@ Phase 3E (Week 9-10): Verification   → Integration, security, performance, rol
 | Graphify Antigravity support | `graphify/install.py` | Lines 467-473: `"antigravity"` platform config |
 | Graphify agents platform | `graphify/install.py` | Lines 507-514: `"agents"` platform config |
 | Existing backend skills | `.agents/skills/` | `fastapi-backend`, `sqlalchemy-orm`, `security-auth`, `code-review`, `token-optimization` |
-| Existing frontend skills | `../devnexus-frontend/.agents/skills/` | 10 skills including `impeccable`, `pixel-art-gamedev`, `api-client` |
+| Existing frontend skills | `../platform-web/.agents/skills/` | 10 skills including `impeccable`, `pixel-art-gamedev`, `api-client` |
 | CI pipeline | `.github/workflows/ci.yml` | `pytest -q tests` + Alembic upgrade/downgrade |
 | Requirements | `requirements.txt` | 11 dependencies (no redis, structlog, tenacity, etc.) |
 | Test count | `tests/` | 70 test files, 229 tests passing |
@@ -858,23 +858,23 @@ Phase 3E (Week 9-10): Verification   → Integration, security, performance, rol
 
 ```bash
 # Pre-roadmap status (both repositories)
-$ cd C:\laragon\www\devnexus-backend && git status --short
+$ cd C:\laragon\www\platform-api && git status --short
 # No changes to application source code, configuration, or dependencies
 
-$ cd C:\laragon\www\devnexus-frontend && git status --short
+$ cd C:\laragon\www\platform-web && git status --short
 # No changes to application source code, configuration, or dependencies
 
 # Post-roadmap status
-$ cd C:\laragon\www\devnexus-backend && git status --short
+$ cd C:\laragon\www\platform-api && git status --short
 ?? docs/MCP_SKILLS_IMPLEMENTATION_ROADMAP.md
 
-$ cd C:\laragon\www\devnexus-frontend && git status --short
+$ cd C:\laragon\www\platform-web && git status --short
 # No changes
 ```
 
-**Verification:** Only the new roadmap document `docs/MCP_SKILLS_IMPLEMENTATION_ROADMAP.md` created in `devnexus-backend`. No modifications to:
+**Verification:** Only the new roadmap document `docs/MCP_SKILLS_IMPLEMENTATION_ROADMAP.md` created in `platform-api`. No modifications to:
 - `app/`, `tests/`, `scripts/`, `alembic/`, `requirements*.txt`, `pyproject.toml`, `docker-compose.yml`
-- `../devnexus-frontend/src/`, `package.json`, `vite.config.ts`, `tsconfig.json`
+- `../platform-web/src/`, `package.json`, `vite.config.ts`, `tsconfig.json`
 - Existing audit documents (`MCP_SKILLS_INTEGRATION_AUDIT.md`, `MCP_SKILLS_INTEGRATION_REVIEW.md`)
 
 ---
@@ -883,7 +883,7 @@ $ cd C:\laragon\www\devnexus-frontend && git status --short
 
 | Metric | Value |
 |--------|-------|
-| **Roadmap Document Path** | `C:\laragon\www\devnexus-backend\docs\MCP_SKILLS_IMPLEMENTATION_ROADMAP.md` |
+| **Roadmap Document Path** | `C:\laragon\www\platform-api\docs\MCP_SKILLS_IMPLEMENTATION_ROADMAP.md` |
 | **Candidates Reviewed** | 69 (all resolved) |
 | **P0 (Critical)** | 3 (Redis, Keycloak, Redis-py) |
 | **P1 (High Value)** | 14 (7 runtime SDKs + 5 MCP servers + Graphify + Resend) |

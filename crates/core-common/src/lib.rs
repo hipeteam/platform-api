@@ -1,7 +1,7 @@
 //! Shared platform utilities for the Pure Rust backend.
 //!
 //! Provides environment-driven configuration, tracing initialization, and a
-//! typed JSON error envelope reused across the unified `devnexus-server` binary
+//! typed JSON error envelope reused across the unified `platform-api` binary
 //! and its game/platform routers.
 
 use serde::{Deserialize, Serialize};

@@ -1,1 +1,0 @@
-﻿"""Bonkimals Party Cup package."""

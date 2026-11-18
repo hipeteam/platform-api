@@ -2,7 +2,7 @@
 
 > **Status**: Core Gameplay Loop WBS defined. Phases 1-2, 4, Tier 1 complete. Frontend v2 integration + Core Gameplay implementation pending.
 > **Date**: 2026-11-16
-> **Scope**: Frontend (devnexus-frontend) + Backend (devnexus-backend)
+> **Scope**: Frontend (platform-web) + Backend (platform-api)
 
 ---
 
@@ -314,7 +314,7 @@ HC.<EPIC>.<FEATURE>.<TASK>
 ## 6. Appendix: File Map for New Code
 
 ```
-devnexus-frontend/src/features/bonkimals/
+platform-web/src/features/bonkimals/
 ├── three/
 │   ├── shaders/
 │   │   ├── chunks/
@@ -376,7 +376,7 @@ devnexus-frontend/src/features/bonkimals/
     ├── BonkimalsLobbyPage.tsx (existing)
     └── BonkimalsRoomPage.tsx (existing)
 
-devnexus-backend/app/
+platform-api/app/
 ├── routes/
 │   ├── bonkimals.py (existing v1)
 │   └── bonkimals_v2.py (new)

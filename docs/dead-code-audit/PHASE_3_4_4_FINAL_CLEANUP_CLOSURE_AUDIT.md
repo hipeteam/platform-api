@@ -2,12 +2,12 @@
 
 **Date:** 2026-11-12  
 **Mode:** Read-only audit (no application cleanup). Narrow documentation correction to canonical roadmap: **not required** (roadmap already records `F001_RESOLVED` in §16.7 and is consistent with verified evidence).  
-**Report path:** `devnexus-backend/docs/dead-code-audit/PHASE_3_4_4_FINAL_CLEANUP_CLOSURE_AUDIT.md`
+**Report path:** `platform-api/docs/dead-code-audit/PHASE_3_4_4_FINAL_CLEANUP_CLOSURE_AUDIT.md`
 
 ## 1. Executive summary
 
 - **Application-level removal of the unified Money Capital / Capital Flow Radar domain is evidenced complete in active runtime/config/wiring within both repositories.** No `capital_flow*`/`CAPITAL_FLOW*`/Money Capital runtime references remain in backend `app/`, `alembic/env.py`, active `tests/`, active `scripts/`, `docker-compose.yml`, `README.md`, `docs/API_VERSIONING.md`, `.env.example`, or frontend `src/`, `package.json`, `vite.config.ts`, `index.html`. Router registration, active model initialization, settings, compose scheduler/raw-artifact wiring, and domain tests/scripts/modules show no active domain consumers.
-- **Frontend contains no active implementation of the removed domain.** Only an intentional historical scope note remains in `devnexus-frontend/docs/ui-implementation-baseline.md:8`.
+- **Frontend contains no active implementation of the removed domain.** Only an intentional historical scope note remains in `platform-web/docs/ui-implementation-baseline.md:8`.
 - **F-001 recovered and re-verified (narrow):** `tests/test_performance_regression.py` provides deterministic contract/sanity coverage for `GET /api/health`, `GET /api/ready` (200/503, `status`, `service`, `checks.database`), `GET /api/versions` (list), and `GET /api/battle-pets/starters` (5 starters incl. `ember_wolf`,`moss_golem`, required fields) with no `capital_flow_read_source`, no removed Capital Flow fixtures/services, and no external credentials/network calls. Strict micro-benchmark thresholds were not reintroduced. Narrow run: `tests/test_performance_regression.py tests/test_battle_pets_api.py tests/test_versions_api.py` → **13 passed** (pre-existing SQLAlchemy utcnow deprecation warnings).
 - **Protected domains show no identified cleanup regression in inspected/targeted evidence:** Battle Pets, Version APIs, FastAPI realtime/WebSocket and World Boss wake endpoint (`POST /api/scheduler/event-wake`) remain registered/evidenced; prior 3.4.3.1 targeted passes for realtime ops/scheduler and Faction Survival runtime/inventory subset remain on record. Full protected-domain validation is incomplete.
 - **Historical/Alembic references remain intentionally:** `docs/audit/*`, `docs/MCP_SKILLS_*`, `docs/dead-code-audit/*`, and `.pytest_cache` nodeids contain historical/audit references; Alembic versions contain **no** `capital_flow` references (history preserved, not rewritten). No destructive DB/schema/data retirement executed.
@@ -20,7 +20,7 @@
 
 | Item | Status |
 |---|---|
-| Workspace / repos | Inspected only `C:\laragon\www\devnexus-backend` and `C:\laragon\www\devnexus-frontend` (independent git repos). No sibling projects inspected. Workspace parent not assumed to be git. |
+| Workspace / repos | Inspected only `C:\laragon\www\platform-api` and `C:\laragon\www\platform-web` (independent git repos). No sibling projects inspected. Workspace parent not assumed to be git. |
 | Domain decision | Money Capital and Capital Flow Radar are the same unified domain; both authorized for application-level removal. No remaining application functionality treated as ACTIVE. |
 | Historical/Alembic | Historical documentation and already-applied Alembic migration history preserved (not deleted/rewritten). |
 | Database | Production database data/schema **not** destructively removed; no migrations run; no DB connection/modification performed. |
@@ -31,21 +31,21 @@
 
 ## 3. Git baseline for both repositories
 
-### 3.1 devnexus-backend
-- **Git root:** `C:/laragon/www/devnexus-backend`
+### 3.1 platform-api
+- **Git root:** `C:/laragon/www/platform-api`
 - **Branch:** `master`
 - **HEAD:** `9244140b02537765d649bcd919ddbc0592838b7b` (`Add project configuration, dependencies, and comprehensive tests`)
-- **Remote:** `origin https://github.com/conghiep1997/devnexus-backend.git`
+- **Remote:** `origin https://github.com/conghiep1997/platform-api.git`
 - **`git status --short` (observed):**
   - **Modified (tracked):** `.env.example`, `README.md`, `alembic/env.py`, `app/config/settings.py`, `app/main.py`, `app/models/__init__.py`, `app/observability.py`, `app/routes/ai_hub.py`, `app/routes/anima_accounts.py`, `app/routes/battle_pets.py`, `app/routes/love_lab.py`, `app/security.py`, `app/services/ai_hub/security.py`, `app/services/anima_save_guard.py`, `docker-compose.yml`, `docs/API_VERSIONING.md`, `docs/audit/OPTIMIZATION_ROADMAP.md`, `docs/audit/TECHNICAL_AUDIT.md`, `requirements.txt`, `scripts/backup_legacy_versions.py`, `tests/conftest.py`, `tests/test_ai_hub_admin_auth.py`, `tests/test_anima_accounts.py`, `tests/test_performance_regression.py`, `tests/test_production_settings.py`, `tests/test_security_regression.py`, `tests/test_users_and_quotas_api.py`
   - **Deleted (tracked):** `app/integrations/capital_flow/{__init__,base,catalog,connectors,http,storage}.py`, `app/models/capital_flow_persistence.py`, `app/routes/capital_flow.py`, `app/schemas/capital_flow.py`, `app/services/capital_flow{,_calculation,_mappings,_methods,_persistence,_read,_research,_scheduler}.py`, `scripts/{ingest_capital_flow,register_battle_router,run_database_e2e,schedule_capital_flow,seed_capital_flow_database}.py`, `tests/support/seed_capital_flow.py`, `tests/test_capital_flow_{catalog,database_read,mappings,methods,persistence,persistence_service,research,research_persistence,scheduler,security}.py`, `tests/test_ingestion_connectors.py`, `tests/test_live_sources.py`
   - **Untracked:** `app/{deprecation,feature_flags,metrics,valkey_client}.py`, `docs/MCP_SKILLS_IMPLEMENTATION_ROADMAP.md`, `docs/MCP_SKILLS_INTEGRATION_AUDIT.md`, `docs/MCP_SKILLS_INTEGRATION_REVIEW.md`, `docs/MCP_SKILLS_PHASE_4_PRE_IMPLEMENTATION_VALIDATION.md`, `docs/dead-code-audit/`, `test_output.txt`, `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py`, `tests/test_valkey.py`
 
-### 3.2 devnexus-frontend
-- **Git root:** `C:/laragon/www/devnexus-frontend`
+### 3.2 platform-web
+- **Git root:** `C:/laragon/www/platform-web`
 - **Branch:** `master`
 - **HEAD:** `53b903242ef934490c34e25dcbee9888823fbdee` (`refactor: streamline Love Lab API authentication and session management`)
-- **Remote:** `origin https://github.com/conghiep1997/dev-frontend.git`
+- **Remote:** `origin https://github.com/conghiep1997/platform-web.git`
 - **`git status --short` (observed):** 28 modified + 28 untracked entries (56 total), primarily ongoing Faction Survival/Anima Arena docs, components, services, types, tests, pages, and related assets/matrix docs; `docs/ui-implementation-baseline.md` modified.
 
 ### 3.3 Provenance assessment (cleanup phases vs pre-existing/untracked)
@@ -239,7 +239,7 @@ Searched both repositories for: `Money Capital`, `MoneyCapital`, `money-capital`
 
 | Repository | Path | Change |
 |---|---|---|
-| devnexus-backend | `docs/dead-code-audit/PHASE_3_4_4_FINAL_CLEANUP_CLOSURE_AUDIT.md` | **Created** (this report). |
+| platform-api | `docs/dead-code-audit/PHASE_3_4_4_FINAL_CLEANUP_CLOSURE_AUDIT.md` | **Created** (this report). |
 
 No application source, tests, configs, env files, dependency manifests, Docker/CI/deployment infra, migrations, or database objects modified. No files deleted/restored. No staging/commits. All pre-existing user/worktree changes preserved.
 

@@ -1,3 +1,4 @@
+pub mod cors;
 pub mod rate_limit;
 pub mod server;
 
@@ -232,7 +233,7 @@ impl RoomManager {
             name: host_name,
             plushie_type,
             is_host: true,
-            is_ready: false,
+            is_ready: true,
             is_guest,
             connected: true,
             joined_at: Utc::now(),
@@ -376,7 +377,7 @@ impl RoomManager {
             return Err(RoomError::GameAlreadyStarted);
         }
 
-        let all_ready = room.players.values().all(|p| p.is_ready);
+        let all_ready = room.players.values().all(|p| p.is_host || p.is_ready);
         if !all_ready && room.players.len() > 1 {
             return Err(RoomError::InvalidStateTransition);
         }

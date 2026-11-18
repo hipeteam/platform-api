@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-12  
 **Mode:** Investigation, design, and fix planning (READ-ONLY). **No fixes implemented.**  
-**Report:** `devnexus-backend/docs/dead-code-audit/PHASE_3_5_1_AUTH_FIX_PLAN.md`
+**Report:** `platform-api/docs/dead-code-audit/PHASE_3_5_1_AUTH_FIX_PLAN.md`
 
 ---
 
@@ -35,23 +35,23 @@
 
 ## 3. Current Git baseline
 
-### Backend (`C:\laragon\www\devnexus-backend`)
+### Backend (`C:\laragon\www\platform-api`)
 | Item | Value |
 |---|---|
-| Git root | `C:/laragon/www/devnexus-backend` |
+| Git root | `C:/laragon/www/platform-api` |
 | Branch | `master` |
 | HEAD | `9244140b02537765d649bcd919ddbc0592838b7b` (`Add project configuration, dependencies, and comprehensive tests`) |
-| Remotes | `origin https://github.com/conghiep1997/devnexus-backend.git` (fetch/push) |
+| Remotes | `origin https://github.com/conghiep1997/platform-api.git` (fetch/push) |
 | `git status --short` | 76+ entries observed (modified, deleted, untracked); preserved unchanged in this phase. |
 
 **Key modified (tracked):** `.env.example`, `README.md`, `alembic/env.py`, `app/config/settings.py`, `app/main.py`, `app/models/__init__.py`, `app/observability.py`, `app/routes/ai_hub.py`, `app/routes/anima_accounts.py`, `app/routes/battle_pets.py`, `app/routes/love_lab.py`, `app/security.py`, `app/services/ai_hub/security.py`, `app/services/anima_save_guard.py`, `docker-compose.yml`, `docs/API_VERSIONING.md`, `docs/audit/OPTIMIZATION_ROADMAP.md`, `docs/audit/TECHNICAL_AUDIT.md`, `requirements.txt`, `scripts/backup_legacy_versions.py`, `tests/conftest.py`, `tests/test_ai_hub_admin_auth.py`, `tests/test_anima_accounts.py`, `tests/test_performance_regression.py`, `tests/test_production_settings.py`, `tests/test_security_regression.py`, `tests/test_users_and_quotas_api.py`.  
 **Deleted (tracked):** Capital Flow domain files (3.4.3 scope).  
 **Untracked (notable):** `app/deprecation.py`, `app/feature_flags.py`, `app/metrics.py`, `app/utils/`, `app/valkey_client.py`, MCP docs, `docs/dead-code-audit/*`, `test_output.txt`, `tests/test_batch5_observability_reliability.py`, `tests/test_pvp_4v4_battle.py`, `tests/test_valkey.py`.
 
-### Frontend (`C:\laragon\www\devnexus-frontend`)
+### Frontend (`C:\laragon\www\platform-web`)
 | Item | Value |
 |---|---|
-| Git root | `C:/laragon/www/devnexus-frontend` |
+| Git root | `C:/laragon/www/platform-web` |
 | Branch | `master` |
 | HEAD | `53b9032` (`refactor: streamline Love Lab API authentication and session management`) |
 | Status | 56 changed/untracked entries (ongoing Faction Survival/Anima Arena work + docs); preserved. |
@@ -111,8 +111,8 @@ def logout_session(request: Request, response: Response) -> None:
 
 ### 4.3 Frontend logout contract (inspected)
 
-- `devnexus-frontend/src/lib/auth-context.tsx`: `logout` does `await api.post('/auth/logout')` then `clearSession()` in `finally` (local/cloud session cleared even if API fails).
-- `devnexus-frontend/src/services/api.ts`: `/auth/logout` treated as auth endpoint (special refresh handling context).
+- `platform-web/src/lib/auth-context.tsx`: `logout` does `await api.post('/auth/logout')` then `clearSession()` in `finally` (local/cloud session cleared even if API fails).
+- `platform-web/src/services/api.ts`: `/auth/logout` treated as auth endpoint (special refresh handling context).
 - AI Hub frontend uses `/ai-hub/auth/logout` (`src/features/ai-hub/api.ts`).
 - Love Lab has lock endpoint `/love-lab/lock` (separate contract) and session checks.
 
@@ -496,5 +496,5 @@ Because `revoke(..., request=request)` verifies before revoking and may raise 40
 - **Valkey follow-up scope:** VAL-002 readiness/lifecycle compatibility matrix; AUTH-003 failed-login/rate-limit degradation and multi-instance policy matrix (design only, no code/config changes).
 - **Provenance limitations:** `UNRESOLVED_PROVENANCE`/mixed changes in auth, Valkey, runtime, and test files; blame unavailable; cannot attribute AUTH-001 to cleanup phases.
 - **Approval requirements:** implement authorization, logout error/idempotency policy decision, minimal file-scope approval, test-change approval for implementation phase, no Valkey/policy/contract redesign without security-product approval.
-- **Exact report path:** `devnexus-backend/docs/dead-code-audit/PHASE_3_5_1_AUTH_FIX_PLAN.md`
+- **Exact report path:** `platform-api/docs/dead-code-audit/PHASE_3_5_1_AUTH_FIX_PLAN.md`
 - **Files changed other than the planning report:** **None.**

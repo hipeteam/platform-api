@@ -19,6 +19,9 @@ chrono = { workspace = true, features = ["serde"] }
 uuid = { workspace = true, features = ["v4", "serde"] }
 sqlx = { workspace = true, features = ["macros"] }
 
+[dev-dependencies]
+tower = { workspace = true }
+
 [lib]
 name = "svc_love_lab"
 path = "src/lib.rs"

@@ -6,8 +6,8 @@ This document constitutes the implementation-ready planning output for Phase 3.7
 
 ### Repository status recorded before planning
 
-- Backend repo: `C:/laragon/www/devnexus-backend` on branch `master` at `HEAD 9244140b02537765d649bcd919ddbc0592838b7b`
-- Frontend repo: `C:/laragon/www/devnexus-frontend` on branch `master` at `HEAD 53b903242ef934490c34e25dcbee9888823fbdee`
+- Backend repo: `C:/laragon/www/platform-api` on branch `master` at `HEAD 9244140b02537765d649bcd919ddbc0592838b7b`
+- Frontend repo: `C:/laragon/www/platform-web` on branch `master` at `HEAD 53b903242ef934490c34e25dcbee9888823fbdee`
 - Backend working tree: existing modified/untracked files preserved; provenance recorded as `UNRESOLVED` for overlapping changes.
 - Frontend working tree: existing modified/untracked files preserved; no material Valkey/auth degradation logic identified in frontend code paths inspected.
 

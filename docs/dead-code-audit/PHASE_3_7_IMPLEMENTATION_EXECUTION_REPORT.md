@@ -2,7 +2,7 @@
 
 **Updated:** 2026-11-12 (UTC)  
 **Mode:** Incremental `AUDIT → DECIDE → IMPLEMENT → TEST → VERIFY → DOCUMENT → NEXT BATCH`.  
-**Repos:** Backend `C:\laragon\www\devnexus-backend` (`master@9244140b02537765d649bcd919ddbc0592838b7b`), Frontend `C:\laragon\www\devnexus-frontend` (`master@53b903242ef934490c34e25dcbee9888823fbdee`).  
+**Repos:** Backend `C:\laragon\www\platform-api` (`master@9244140b02537765d649bcd919ddbc0592838b7b`), Frontend `C:\laragon\www\platform-web` (`master@53b903242ef934490c34e25dcbee9888823fbdee`).  
 **Baseline:** Pre-existing modified/deleted/untracked work preserved (provenance UNRESOLVED). No staging/commits/resets/restore/clean/stash/force-push. No production DB operations. No secrets exposed.
 
 ## Authorization & Constraints

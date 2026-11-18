@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-12 (UTC)  
 **Mode:** Read-only forensic audit + remediation planning. **No implementation, no policy/config/test/code changes, no infra/Valkey data mutation.**  
-**Scope:** Backend primary (`C:\laragon\www\devnexus-backend`). Frontend (`C:\laragon\www\devnexus-frontend`) inspected for material impact: **none identified** (no Valkey/auth-degradation logic in frontend; backend-only investigation sufficient).
+**Scope:** Backend primary (`C:\laragon\www\platform-api`). Frontend (`C:\laragon\www\platform-web`) inspected for material impact: **none identified** (no Valkey/auth-degradation logic in frontend; backend-only investigation sufficient).
 
 ---
 
@@ -23,7 +23,7 @@
 ### Backend
 | Item | Value |
 |---|---|
-| Root | `C:/laragon/www/devnexus-backend` |
+| Root | `C:/laragon/www/platform-api` |
 | Branch | `master` |
 | HEAD | `9244140b02537765d649bcd919ddbc0592838b7b` |
 | Status summary | Extensive pre-existing modified/deleted/untracked files (76 entries) including Valkey/auth/runtime/config/test changes and audit artifacts. Preserved unchanged. |
@@ -33,7 +33,7 @@
 ### Frontend
 | Item | Value |
 |---|---|
-| Root | `C:/laragon/www/devnexus-frontend` |
+| Root | `C:/laragon/www/platform-web` |
 | Branch | `master` |
 | HEAD | `53b903242ef934490c34e25dcbee9888823fbdee` |
 | Status summary | 56 pre-existing modified/untracked entries (Faction Survival/Anima Arena/docs). Preserved unchanged. No Valkey material dependency identified. |

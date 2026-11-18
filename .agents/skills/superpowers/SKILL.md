@@ -15,7 +15,7 @@ Ngay cả khi người dùng **không** gõ tên skill trong prompt, khi bắt �
 2. **writing-plans** — Lập kế hoạch triển khai chi tiết, chia thành các bước nhỏ (file bị ảnh hưởng, schema/API contract, kiểm thử, lệnh xác minh). Với tính năng lớn, lưu tại `docs/superpowers/plans/YYYY-MM-DD-<tên-tính-năng>.md`.
 3. **test-driven-development / systematic-debugging** — Viết kiểm thử trước (`RED`), chạy xem fail, viết code tối thiểu để pass (`GREEN`), sau đó refactor (`REFACTOR`). Khi sửa bug, tái lập lỗi bằng kiểm thử trước khi sửa (`build-error-resolver`).
 4. **subagent-driven-development** — Khi thực hiện kế hoạch lớn, chia task cho subagent hoặc thực thi từng bước độc lập và kiểm tra chéo.
-5. **requesting-code-review & verification-loop** — Chạy đủ 6 bước `verification-loop` (`python -m pytest -q -p no:cacheprovider tests` + `git diff` security audit) trước khi báo cáo hoàn thành.
+5. **requesting-code-review & verification-loop** — Chạy đủ 6 bước `verification-loop` (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown`, + `git diff` security audit) trước khi commit/push hoặc báo cáo hoàn thành.
 6. **finishing-a-development-branch & continuous-learning** — Ghi nhận bài học (`continuous-learning`) nếu phát hiện lỗi phức tạp, trình bày kết quả kiểm thử và các lựa chọn merge/PR.
 
 ## Khi sử dụng
@@ -25,10 +25,10 @@ Ngay cả khi người dùng **không** gõ tên skill trong prompt, khi bắt �
 ## Không sử dụng (Bỏ qua bước lập file Plan dài) khi
 - Sửa lỗi chính tả (typo) 1 dòng, câu hỏi chỉ đọc hiểu code, hoặc spike thử nghiệm nhanh do người dùng yêu cầu rõ.
 
-## Kết nối với dự án này (`dev-backend`)
-- Kiểm thử: `python -m pytest -q -p no:cacheprovider tests`, migration bằng Alembic (`python -m alembic upgrade head`).
-- Schema và hợp đồng API ở `app/schemas/`, logic nghiệp vụ ở `app/services/`, route mỏng ở `app/routes/`.
-- Không gọi `Base.metadata.create_all()` khi khởi động production; dùng Alembic cho thay đổi schema.
+## Kết nối với dự án này (`platform-api`)
+- Kiểm thử & CI parity: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown`.
+- Migration: SQLx migrations trong `migrations/`.
+- Pure Rust Cargo Workspace: `bin/platform-api/`, `crates/*` (`core-common`, `core-db`, `core-auth`, `svc-ai-hub`, `svc-agentflow`, `svc-love-lab`, `svc-versions`), và `games/*` (`bonkimals`, `anima-arena`, `slither-arena`, `pet-world`). Hợp đồng WebSocket/snapshot xuất qua `ts-rs` sang `../platform-web/`.
 
 ## Danh sách kỹ năng con trong thư mục `superpowers/`
 

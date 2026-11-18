@@ -1,6 +1,6 @@
 # Project Overview — FastAPI Backend Audit
 
-**Repository:** `C:\Projects\dev-tool-platform\dev-backend`
+**Repository:** `C:\Projects\dev-tool-platform\platform-api`
 **Audit date:** 2026-11-12
 **Auditor:** Kilo (automated technical audit)
 **Scope:** Entire FastAPI backend application, all routers, services, models, schemas, migrations, integrations, tests, and deployment configuration.
@@ -25,7 +25,7 @@
 ## 2. Repository Layout (actual, discovered)
 
 ```
-dev-backend/
+platform-api/
 ├── main.py                      # Root entry point (uvicorn.run(app))
 ├── app/main.py                  # FastAPI app factory (create_app)
 ├── run.py                       # Alternate entry point (path shim)
@@ -163,4 +163,4 @@ Rejects production startup if:
 
 ## 9. Evidence State
 
-All findings above are derived from direct reads of source files in `dev-backend/`. Configuration values from `.env` are referenced but not reproduced (credential redaction). Migration contents were read. Test files were partially sampled for coverage assessment. No external APIs were called. No secrets were exposed in this document.
+All findings above are derived from direct reads of source files in `platform-api/`. Configuration values from `.env` are referenced but not reproduced (credential redaction). Migration contents were read. Test files were partially sampled for coverage assessment. No external APIs were called. No secrets were exposed in this document.

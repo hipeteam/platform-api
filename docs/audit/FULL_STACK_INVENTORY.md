@@ -1,6 +1,6 @@
 # Full Stack Inventory — DevNexus Application
 
-**Repository:** `C:\laragon\www\devnexus-backend` (backend), `C:\laragon\www\devnexus-frontend` (frontend)
+**Repository:** `C:\laragon\www\platform-api` (backend), `C:\laragon\www\platform-web` (frontend)
 **Audit date:** 2026-11-13
 **Status:** Facts derived from source code; UNKNOWNS marked explicitly.
 

@@ -1,6 +1,6 @@
 # Optimization Roadmap — FastAPI Backend
 
-**Repository:** `C:\Projects\dev-tool-platform\dev-backend`
+**Repository:** `C:\Projects\dev-tool-platform\platform-api`
 **Audit date:** 2026-11-12
 **Status:** Batch 1-4 implemented. Batch 5 implemented in targeted scope; full-suite verification incomplete in-session (see Batch 5 section).
 **Legend:** Priority = Critical / High / Medium / Low. Effort = S (small, <1 day) / M (medium, 1-3 days) / L (large, 3+ days). Status = Not Started / In Progress / Completed / Blocked.
