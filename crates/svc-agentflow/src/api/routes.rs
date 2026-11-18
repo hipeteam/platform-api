@@ -469,7 +469,14 @@ async fn create_runtime(
         return fail(StatusCode::UNPROCESSABLE_ENTITY, "Runtime name is required");
     }
     match repo::create_runtime(&state.pool, &body).await {
-        Ok(row) => (StatusCode::CREATED, Json(row)).into_response(),
+        Ok((row, raw_token)) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({
+                "runtime": row,
+                "pairing_token": raw_token,
+            })),
+        )
+            .into_response(),
         Err(e) => db_error(e),
     }
 }

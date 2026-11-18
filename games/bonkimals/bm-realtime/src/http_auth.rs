@@ -166,6 +166,7 @@ pub fn map_room_error(err: RoomError, conflict_msg: &str) -> Response {
         RoomError::PlayerNotInRoom(_) => json_err(StatusCode::FORBIDDEN, "Not a room member"),
         RoomError::GameAlreadyStarted => json_err(StatusCode::CONFLICT, "Match already active"),
         RoomError::InvalidStateTransition => json_err(StatusCode::CONFLICT, conflict_msg),
+        RoomError::ShuttingDown => json_err(StatusCode::SERVICE_UNAVAILABLE, "Server restarting"),
         other => json_err(StatusCode::BAD_REQUEST, &other.to_string()),
     }
 }

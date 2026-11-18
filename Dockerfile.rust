@@ -1,28 +1,46 @@
-# syntax=docker/dockerfile:1
-# Pure Rust unified server (`bin/platform-api`) — Bonkimals + platform APIs.
+﻿# syntax=docker/dockerfile:1
+# Pure Rust unified server (`bin/platform-api`) — multi-stage cargo-chef build.
 #
 # Build: docker build -f Dockerfile.rust -t platform-api .
 #
-# Two-stage build: compile with the full Rust toolchain, then ship only the
-# stripped binary on a distroless base (glibc + libgcc + ca-certificates). CI
-# enforces the compressed linux/amd64 image budget. sqlx uses rustls, so no
-# OpenSSL/native-tls is required at runtime.
-FROM rust:1-bookworm AS builder
+# Stages:
+#   planner  -> computes dependency recipe (Cargo.toml/Cargo.lock + manifests)
+#   cacher   -> builds dependency layer from recipe only (cache-friendly)
+#   builder  -> compiles workspace binary reusing cached deps
+#   runtime  -> distroless/cc-debian12 (glibc, libgcc, ca-certs); no shell
+#
+# sqlx uses rustls, so no OpenSSL/native-tls runtime dependency is required.
+# CI enforces compressed linux/amd64 image budget (< 40 MB).
+
+FROM lukemathwalker/cargo-chef:latest-rust-1-bookworm AS chef
 WORKDIR /app
 
-# Cache dependencies: copy manifests first.
+FROM chef AS planner
 COPY Cargo.toml Cargo.lock ./
+COPY .cargo ./.cargo
 COPY crates ./crates
 COPY games ./games
 COPY bin ./bin
 # Required by `sqlx::migrate!("../../migrations")` at compile time.
 COPY migrations ./migrations
+RUN cargo chef prepare --recipe-path recipe.json
 
-RUN cargo build --release -p platform-api
+FROM chef AS builder
+COPY --from=planner /app/recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json -p platform-api
+COPY Cargo.toml Cargo.lock ./
+COPY .cargo ./.cargo
+COPY crates ./crates
+COPY games ./games
+COPY bin ./bin
+COPY migrations ./migrations
+RUN cargo build --release -p platform-api \
+    && strip /app/target/release/platform-api
 
-FROM gcr.io/distroless/cc-debian12
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
 WORKDIR /app
 COPY --from=builder /app/target/release/platform-api /app/platform-api
+USER nonroot:nonroot
 ENV PORT=3000
 EXPOSE 3000
-CMD ["/app/platform-api"]
+ENTRYPOINT ["/app/platform-api"]

@@ -18,7 +18,8 @@ pub mod server {
 
 pub use core_auth::LoginRateLimiter;
 pub use http_routes::{
-    build_bm_router, build_bm_state, build_router, spawn_background_tasks, AppState,
+    build_bm_router, build_bm_state, build_router, graceful_shutdown, spawn_background_tasks,
+    AppState,
 };
 pub use match_actor::{
     build_sorted_match_player_records, sim_event_to_server_message, sort_players_for_match_result,

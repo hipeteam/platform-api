@@ -285,7 +285,10 @@ pub async fn delete_provider(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Erro
 // Runtimes
 // ---------------------------------------------------------------------------
 
-pub async fn create_runtime(pool: &PgPool, input: &RuntimeInput) -> Result<Runtime, sqlx::Error> {
+pub async fn create_runtime(
+    pool: &PgPool,
+    input: &RuntimeInput,
+) -> Result<(Runtime, String), sqlx::Error> {
     let raw_token = input
         .pairing_token
         .as_deref()
@@ -305,12 +308,13 @@ pub async fn create_runtime(pool: &PgPool, input: &RuntimeInput) -> Result<Runti
          VALUES ($1,$2,$3,CASE WHEN $3 = 'connected' THEN NOW() ELSE NULL END,NOW(),NOW()) \
          RETURNING {RUNTIME_COLS}"
     );
-    sqlx::query_as::<_, Runtime>(&sql)
+    let runtime = sqlx::query_as::<_, Runtime>(&sql)
         .bind(input.name.trim())
         .bind(token_hash)
         .bind(status)
         .fetch_one(pool)
-        .await
+        .await?;
+    Ok((runtime, raw_token))
 }
 
 pub async fn list_runtimes(pool: &PgPool) -> Result<Vec<Runtime>, sqlx::Error> {
@@ -338,7 +342,7 @@ pub async fn ensure_default_runtime(pool: &PgPool) -> Result<Runtime, sqlx::Erro
     if let Some(rt) = get_latest_runtime(pool).await? {
         return Ok(rt);
     }
-    create_runtime(
+    let (runtime, _raw_token) = create_runtime(
         pool,
         &RuntimeInput {
             name: "local-windows".to_string(),
@@ -346,7 +350,8 @@ pub async fn ensure_default_runtime(pool: &PgPool) -> Result<Runtime, sqlx::Erro
             pairing_token: None,
         },
     )
-    .await
+    .await?;
+    Ok(runtime)
 }
 
 pub async fn update_runtime(
@@ -443,7 +448,7 @@ pub async fn pair_or_create_runtime(
         }
     }
 
-    create_runtime(
+    let (runtime, _raw_token) = create_runtime(
         pool,
         &RuntimeInput {
             name: trimmed.to_string(),
@@ -451,7 +456,8 @@ pub async fn pair_or_create_runtime(
             pairing_token: pairing_token.map(ToString::to_string),
         },
     )
-    .await
+    .await?;
+    Ok(runtime)
 }
 
 // ---------------------------------------------------------------------------

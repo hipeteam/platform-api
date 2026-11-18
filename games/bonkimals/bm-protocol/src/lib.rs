@@ -464,6 +464,7 @@ pub enum ServerMessageType {
     ItemDropped,
     GhostHaunt,
     EmoteTriggered,
+    ServerRestarting,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

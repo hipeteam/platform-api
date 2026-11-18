@@ -1,5 +1,3 @@
-﻿//! Unified production binary entrypoint for the Pure Rust `platform-api`.
-
 use core_common::{init_tracing, EnvConfig};
 use platform_api::app::{build_app, build_platform_state, spawn_startup_tasks};
 use std::net::SocketAddr;
@@ -26,8 +24,8 @@ async fn shutdown_signal() {
     let terminate = std::future::pending::<()>();
 
     tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
+        _ = ctrl_c => {}
+        _ = terminate => {}
     }
     info!("Shutdown signal received; draining connections");
 }
@@ -45,18 +43,26 @@ async fn main() -> anyhow::Result<()> {
     info!("CORS allowlist: {}", cfg.cors_origins.join(", "));
     let port = cfg.server_port;
 
-    let state = build_platform_state(cfg)?;
+    let state = Arc::new(build_platform_state(cfg)?);
     spawn_startup_tasks(&state);
 
-    let app = build_app(Arc::new(state));
+    let bm_state = state.bm_state.clone();
+    let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     info!("platform-api listening on {}", listener.local_addr()?);
+
+    let shutdown = async move {
+        shutdown_signal().await;
+        info!("Graceful shutdown: stopping new Bonkimals rooms and draining (10s)");
+        bm_realtime::graceful_shutdown(bm_state, std::time::Duration::from_secs(10)).await;
+        info!("Graceful shutdown: Bonkimals drain phase completed");
+    };
 
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(shutdown)
     .await?;
 
     Ok(())

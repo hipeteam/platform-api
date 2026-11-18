@@ -329,6 +329,8 @@ pub enum RoomError {
     GameAlreadyStarted,
     #[error("Invalid state transition")]
     InvalidStateTransition,
+    #[error("Server restarting")]
+    ShuttingDown,
 }
 
 pub type RoomResult<T> = std::result::Result<T, RoomError>;

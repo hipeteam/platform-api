@@ -443,3 +443,36 @@ pub fn spawn_background_tasks(state: Arc<AppState>) {
         }
     });
 }
+
+/// Begin graceful shutdown for Bonkimals realtime: stop accepting new rooms,
+/// notify connected clients, and wait for rooms to drain up to `timeout`.
+pub async fn graceful_shutdown(state: Arc<AppState>, timeout: std::time::Duration) {
+    state.room_manager.begin_shutdown();
+    let drain_seconds = timeout.as_secs().max(1);
+    state
+        .room_manager
+        .broadcast_server_restarting(drain_seconds);
+    tracing::info!(
+        drain_seconds,
+        active_rooms = state.room_manager.active_room_count(),
+        "Bonkimals graceful shutdown started"
+    );
+
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if state.room_manager.is_drained() {
+            tracing::info!("Bonkimals rooms drained before shutdown deadline");
+            return;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let remaining = state.room_manager.active_room_count();
+            tracing::warn!(
+                remaining,
+                "Bonkimals shutdown drain timeout reached; closing remaining rooms"
+            );
+            state.room_manager.close_all_rooms();
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}

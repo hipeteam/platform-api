@@ -4,6 +4,7 @@ use chrono::Utc;
 use dashmap::DashMap;
 use parking_lot::RwLock;
 use rand::Rng;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -20,6 +21,7 @@ pub struct RoomManager {
     pub player_rooms: DashMap<Uuid, String>,
     config: RoomManagerConfig,
     stale_room_ttl: Duration,
+    accepting_new_rooms: Arc<AtomicBool>,
 }
 
 impl RoomManager {
@@ -30,7 +32,16 @@ impl RoomManager {
             player_rooms: DashMap::new(),
             config,
             stale_room_ttl,
+            accepting_new_rooms: Arc::new(AtomicBool::new(true)),
         }
+    }
+
+    pub fn is_accepting_new_rooms(&self) -> bool {
+        self.accepting_new_rooms.load(Ordering::SeqCst)
+    }
+
+    pub fn begin_shutdown(&self) {
+        self.accepting_new_rooms.store(false, Ordering::SeqCst);
     }
 
     pub fn config(&self) -> &RoomManagerConfig {
@@ -68,6 +79,9 @@ impl RoomManager {
         config: Option<RoomConfig>,
         is_guest: bool,
     ) -> RoomResult<(String, Uuid)> {
+        if !self.is_accepting_new_rooms() {
+            return Err(RoomError::ShuttingDown);
+        }
         if self.player_rooms.contains_key(&host_id) {
             return Err(RoomError::AlreadyInRoom);
         }
@@ -91,6 +105,9 @@ impl RoomManager {
         password: Option<String>,
         is_guest: bool,
     ) -> RoomResult<()> {
+        if !self.is_accepting_new_rooms() {
+            return Err(RoomError::ShuttingDown);
+        }
         if self.player_rooms.contains_key(&player_id) {
             return Err(RoomError::AlreadyInRoom);
         }
@@ -367,6 +384,49 @@ impl RoomManager {
     pub fn broadcast_server_message(&self, room_code: &str, msg: &ServerMessage) {
         if let Ok(json) = serde_json::to_string(msg) {
             self.broadcast_to_room(room_code, json);
+        }
+    }
+
+    pub fn broadcast_to_all_rooms(&self, msg: &ServerMessage) {
+        if let Ok(json) = serde_json::to_string(msg) {
+            for entry in &self.rooms {
+                let _ = entry
+                    .value()
+                    .read()
+                    .broadcast_tx
+                    .send(RoomBroadcast::Text(json.clone()));
+            }
+        }
+    }
+
+    pub fn active_room_count(&self) -> usize {
+        self.rooms.len()
+    }
+
+    pub fn is_drained(&self) -> bool {
+        self.rooms.is_empty()
+    }
+
+    pub fn broadcast_server_restarting(&self, drain_seconds: u64) {
+        let msg = ServerMessage {
+            message_type: ServerMessageType::ServerRestarting,
+            payload: serde_json::json!({
+                "message": "Server is restarting",
+                "drain_seconds": drain_seconds,
+            }),
+        };
+        self.broadcast_to_all_rooms(&msg);
+    }
+
+    pub fn close_all_rooms(&self) {
+        let codes: Vec<String> = self.rooms.iter().map(|e| e.key().clone()).collect();
+        for code in codes {
+            if let Some((_, entry)) = self.rooms.remove(&code) {
+                let room = entry.read();
+                for pid in room.players.keys() {
+                    self.player_rooms.remove(pid);
+                }
+            }
         }
     }
 
