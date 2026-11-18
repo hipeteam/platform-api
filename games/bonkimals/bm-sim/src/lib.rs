@@ -1550,7 +1550,7 @@ impl BMWorld {
                             body_mut.set_linvel(Vector3::new(0.0, 0.0, 0.0), true);
                         }
                         if let Some(player_mut) = self.players.get_mut(&player_id) {
-                            if player_mut.mash_accumulator > 5.0 {
+                            if player_mut.mash_accumulator > 4.5 {
                                 player_mut.ledge_grab_state = LedgeGrabState::Fall;
                             } else if player_mut.stun_timer > 0.0 {
                                 player_mut.ledge_grab_state = LedgeGrabState::Climb;

@@ -97,7 +97,7 @@ impl RigBuilder {
             PLAYER_CAPSULE_RADIUS * 0.8,
         )
         .friction(0.5)
-        .restitution(0.3)
+        .restitution(0.38)
         .density(1.0)
         .active_events(ActiveEvents::CONTACT_FORCE_EVENTS)
         .build();
@@ -113,7 +113,7 @@ impl RigBuilder {
         let head_handle = rigid_body_set.insert(head_body);
         let head_collider = ColliderBuilder::ball(0.35)
             .friction(0.5)
-            .restitution(0.3)
+            .restitution(0.38)
             .density(0.8)
             .build();
         collider_set.insert_with_parent(head_collider, head_handle, rigid_body_set);
@@ -278,7 +278,7 @@ impl RigBuilder {
 
             let linvel = torso.linvel();
             if linvel.y < -0.5 && is_grounded {
-                let bounce = Vector3::new(0.0, -linvel.y * 0.3, 0.0);
+                let bounce = Vector3::new(0.0, -linvel.y * 0.38, 0.0);
                 torso.apply_impulse(bounce, true);
             }
         }
