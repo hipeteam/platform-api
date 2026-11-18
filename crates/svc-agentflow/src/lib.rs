@@ -6,7 +6,7 @@
 
 pub mod api;
 
-pub use api::{router, AgentFlowState};
+pub use api::{router, AgentFlowState, RunEvent};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,8 @@ pub trait DagNode: Send + Sync {
     /// Node ids that must complete successfully before this node runs.
     fn depends_on(&self) -> Vec<String>;
     async fn execute(&self, ctx: &ExecutionContext) -> Result<Value, NodeError>;
+    /// Lifecycle hook invoked when a node is skipped due to a failed or skipped dependency.
+    async fn on_skipped(&self, _reason: &str) {}
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -140,10 +142,11 @@ impl DagExecutor {
                 *indegree.entry(node.id().to_string()).or_insert(0) += 1;
             }
         }
-        let mut queue: VecDeque<String> = indegree
+        let mut queue: VecDeque<String> = self
+            .nodes
             .iter()
-            .filter(|(_, deg)| **deg == 0)
-            .map(|(id, _)| id.clone())
+            .map(|n| n.id().to_string())
+            .filter(|id| indegree.get(id).copied().unwrap_or(0) == 0)
             .collect();
         let mut order = Vec::with_capacity(self.nodes.len());
         while let Some(id) = queue.pop_front() {
@@ -194,13 +197,15 @@ impl DagExecutor {
             });
 
             if dep_failed {
+                let reason = format!("dependency failed: {}", deps.join(", "));
+                node.on_skipped(&reason).await;
                 results.insert(
                     id.clone(),
                     NodeResult {
                         node_id: id.clone(),
                         state: NodeState::Skipped,
                         output: None,
-                        error: Some(format!("dependency failed: {}", deps.join(", "))),
+                        error: Some(reason),
                     },
                 );
                 failed = true;

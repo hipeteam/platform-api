@@ -229,14 +229,18 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         db_configured,
     );
     let love_lab = guard_db_router(
-        svc_love_lab::router(svc_love_lab::LoveLabState::new(
-            shared_db,
-            state.auth_service.clone(),
-        )),
+        svc_love_lab::router(
+            svc_love_lab::LoveLabState::new(shared_db, state.auth_service.clone())
+                .with_secure_cookies(state.cfg.is_production())
+                .with_trusted_proxies(state.cfg.trusted_proxies.clone()),
+        ),
         db_configured,
     );
     let versions = guard_db_router(
-        svc_versions::router(svc_versions::VersionsState::new(pool.clone())),
+        svc_versions::router(svc_versions::VersionsState::with_auth(
+            pool.clone(),
+            state.auth_service.clone(),
+        )),
         db_configured,
     );
     let anima = guard_db_router(

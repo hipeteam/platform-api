@@ -1,13 +1,16 @@
 //! OpenAI-compatible gateway router (`/v1/models`, `/v1/chat/completions`).
 
 use crate::breaker::CircuitBreaker;
-use crate::provider::{ChatRequest, ModelInfo, ProviderStream};
+use crate::gateway_stream::{
+    compute_estimated_cost, estimate_prompt_tokens, record_usage_and_activity,
+    tracked_sse_response, GatewayAuditParams, PgPoolMetricsSink, StreamMetadata, StreamMetricsSink,
+};
+use crate::provider::{ChatRequest, ModelInfo};
 use crate::quota::QuotaTracker;
 use crate::registry;
-use crate::repo::{self, Provider, UsageInput};
+use crate::repo::{self, Provider};
 use crate::routing::{RoutingMode, RoutingState};
 use axum::{
-    body::Body,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
@@ -15,13 +18,13 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
-use futures::StreamExt;
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 const REQUIRED_SCOPE: &str = "gateway:invoke";
 
@@ -104,6 +107,16 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     } else {
         None
     }
+}
+
+fn extract_request_id(headers: &HeaderMap) -> String {
+    headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 120)
+        .map(str::to_string)
+        .unwrap_or_else(|| Uuid::new_v4().to_string())
 }
 
 fn hash_key(raw: &str) -> String {
@@ -205,59 +218,6 @@ async fn list_models(State(state): State<AiHubState>, headers: HeaderMap) -> Res
     .into_response()
 }
 
-async fn record_usage(state: &AiHubState, input: UsageInput) {
-    if let Err(err) = repo::record_usage(&state.pool, &input).await {
-        tracing::warn!("ai_hub: failed to record usage: {err}");
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn usage_input(
-    workspace_id: i32,
-    provider_id: i32,
-    account_id: i32,
-    model: &str,
-    status: &str,
-    input_tokens: Option<i32>,
-    output_tokens: Option<i32>,
-) -> UsageInput {
-    UsageInput {
-        workspace_id,
-        provider_id: Some(provider_id),
-        account_id: Some(account_id),
-        model: model.to_string(),
-        source: "GATEWAY".to_string(),
-        input_tokens,
-        output_tokens,
-        estimated_cost: None,
-        status: status.to_string(),
-        request_id: None,
-    }
-}
-
-fn sse_response(stream: ProviderStream) -> Response {
-    let mapped = stream
-        .map(|item| {
-            let text = match item {
-                Ok(chunk) => format!(
-                    "data: {}\n\n",
-                    serde_json::to_string(&chunk).unwrap_or_default()
-                ),
-                Err(_) => String::new(),
-            };
-            Ok::<String, std::io::Error>(text)
-        })
-        .chain(futures::stream::once(async {
-            Ok::<String, std::io::Error>("data: [DONE]\n\n".to_string())
-        }));
-    let body = Body::from_stream(mapped);
-    Response::builder()
-        .header("content-type", "text/event-stream")
-        .header("cache-control", "no-cache")
-        .body(body)
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-}
-
 async fn chat_completions(
     State(state): State<AiHubState>,
     headers: HeaderMap,
@@ -267,9 +227,8 @@ async fn chat_completions(
         Ok(workspace_id) => workspace_id,
         Err((status, message)) => return error_response(status, message),
     };
+    let request_id = extract_request_id(&headers);
 
-    // Quota check is DB-backed: count usage events for this workspace within the
-    // rolling window (survives restarts and is shared across instances).
     let since = Utc::now() - chrono::Duration::from_std(state.quota_window).unwrap_or_default();
     let used = repo::usage_count_since(&state.pool, workspace_id, since)
         .await
@@ -328,42 +287,46 @@ async fn chat_completions(
                 continue;
             }
         };
+        let pricing = repo::get_model_pricing(&state.pool, provider.id, &request.model).await;
 
         if request.stream {
             match client.stream(&request).await {
                 Ok(stream) => {
-                    state.breakers.record_success(provider.id);
-                    record_usage(
-                        &state,
-                        usage_input(
-                            workspace_id,
-                            provider.id,
-                            account_id,
-                            &request.model,
-                            "COMPLETED",
-                            None,
-                            None,
-                        ),
-                    )
-                    .await;
-                    return sse_response(stream);
+                    let sink: Arc<dyn StreamMetricsSink> = Arc::new(PgPoolMetricsSink {
+                        pool: state.pool.clone(),
+                    });
+                    let meta = StreamMetadata {
+                        workspace_id,
+                        provider_id: provider.id,
+                        account_id,
+                        model: request.model.clone(),
+                        request_id,
+                        prompt_tokens_fallback: estimate_prompt_tokens(&request.messages),
+                        pricing,
+                    };
+                    return tracked_sse_response(stream, state.breakers.clone(), sink, meta);
                 }
                 Err(err) => {
                     state.breakers.record_failure(provider.id);
-                    record_usage(
-                        &state,
-                        usage_input(
+                    let msg = err.to_string();
+                    record_usage_and_activity(
+                        &state.pool,
+                        GatewayAuditParams {
                             workspace_id,
-                            provider.id,
+                            provider_id: provider.id,
                             account_id,
-                            &request.model,
-                            "FAILED",
-                            None,
-                            None,
-                        ),
+                            model: &request.model,
+                            request_id: &request_id,
+                            status: "FAILED",
+                            input_tokens: None,
+                            output_tokens: None,
+                            estimated_cost: None,
+                            stream: true,
+                            error_detail: Some(&msg),
+                        },
                     )
                     .await;
-                    last_error = err.to_string();
+                    last_error = msg;
                     if !err.is_retryable() || !allow_fallback {
                         return error_response(StatusCode::BAD_GATEWAY, last_error);
                     }
@@ -373,24 +336,49 @@ async fn chat_completions(
             match client.complete(&request).await {
                 Ok(response) => {
                     state.breakers.record_success(provider.id);
-                    record_usage(
-                        &state,
-                        usage_input(
+                    let in_tok = response.usage.prompt_tokens as i32;
+                    let out_tok = response.usage.completion_tokens as i32;
+                    let cost = compute_estimated_cost(in_tok, out_tok, pricing);
+                    record_usage_and_activity(
+                        &state.pool,
+                        GatewayAuditParams {
                             workspace_id,
-                            provider.id,
+                            provider_id: provider.id,
                             account_id,
-                            &request.model,
-                            "COMPLETED",
-                            Some(response.usage.prompt_tokens as i32),
-                            Some(response.usage.completion_tokens as i32),
-                        ),
+                            model: &request.model,
+                            request_id: &request_id,
+                            status: "COMPLETED",
+                            input_tokens: Some(in_tok),
+                            output_tokens: Some(out_tok),
+                            estimated_cost: cost,
+                            stream: false,
+                            error_detail: None,
+                        },
                     )
                     .await;
                     return Json(response).into_response();
                 }
                 Err(err) => {
                     state.breakers.record_failure(provider.id);
-                    last_error = err.to_string();
+                    let msg = err.to_string();
+                    record_usage_and_activity(
+                        &state.pool,
+                        GatewayAuditParams {
+                            workspace_id,
+                            provider_id: provider.id,
+                            account_id,
+                            model: &request.model,
+                            request_id: &request_id,
+                            status: "FAILED",
+                            input_tokens: None,
+                            output_tokens: None,
+                            estimated_cost: None,
+                            stream: false,
+                            error_detail: Some(&msg),
+                        },
+                    )
+                    .await;
+                    last_error = msg;
                     if !err.is_retryable() || !allow_fallback {
                         return error_response(StatusCode::BAD_GATEWAY, last_error);
                     }

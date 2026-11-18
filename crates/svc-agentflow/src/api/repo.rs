@@ -1,8 +1,14 @@
 //! sqlx repository functions for the AgentFlow tables.
 
 use super::model::*;
+use core_auth::hash_token_sha256;
+use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
+
+const RUNTIME_COLS: &str = "id, name, status, last_heartbeat, created_at, updated_at";
+const RUNTIME_CMD_COLS: &str =
+    "id, runtime_id, step_id, command_type, payload_json, status::text AS status, result_json, error, created_at, started_at, completed_at";
 
 // ---------------------------------------------------------------------------
 // Agents
@@ -74,6 +80,47 @@ pub async fn update_agent(
     .await
 }
 
+pub async fn patch_agent(
+    pool: &PgPool,
+    id: Uuid,
+    patch: &AgentPatch,
+) -> Result<Option<Agent>, sqlx::Error> {
+    let Some(existing) = get_agent(pool, id).await? else {
+        return Ok(None);
+    };
+    let merged = AgentInput {
+        name: patch.name.clone().unwrap_or(existing.name),
+        description: patch.description.clone().unwrap_or(existing.description),
+        role: patch.role.clone().unwrap_or(existing.role),
+        engine: patch.engine.clone().unwrap_or(existing.engine),
+        provider_id: patch.provider_id.unwrap_or(existing.provider_id),
+        model: patch.model.clone().unwrap_or(existing.model),
+        system_instructions: patch
+            .system_instructions
+            .clone()
+            .unwrap_or(existing.system_instructions),
+        capabilities: patch
+            .capabilities
+            .clone()
+            .unwrap_or(existing.capabilities_json),
+        permissions: patch
+            .permissions
+            .clone()
+            .unwrap_or(existing.permissions_json),
+        workspace_permissions: patch
+            .workspace_permissions
+            .clone()
+            .unwrap_or(existing.workspace_permissions_json),
+        timeout_seconds: patch.timeout_seconds.unwrap_or(existing.timeout_seconds),
+        retry_policy: patch
+            .retry_policy
+            .clone()
+            .unwrap_or(existing.retry_policy_json),
+        enabled: patch.enabled.unwrap_or(existing.enabled),
+    };
+    update_agent(pool, id, &merged).await
+}
+
 pub async fn delete_agent(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
     let r = sqlx::query("DELETE FROM agentflow_agents WHERE id = $1")
         .bind(id)
@@ -129,6 +176,22 @@ pub async fn update_workflow(
     .bind(&input.definition)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn patch_workflow(
+    pool: &PgPool,
+    id: Uuid,
+    patch: &WorkflowPatch,
+) -> Result<Option<Workflow>, sqlx::Error> {
+    let Some(existing) = get_workflow(pool, id).await? else {
+        return Ok(None);
+    };
+    let merged = WorkflowInput {
+        name: patch.name.clone().unwrap_or(existing.name),
+        mode: patch.mode.clone().unwrap_or(existing.mode),
+        definition: patch.definition.clone().unwrap_or(existing.definition_json),
+    };
+    update_workflow(pool, id, &merged).await
 }
 
 pub async fn delete_workflow(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
@@ -190,12 +253,205 @@ pub async fn update_provider(
     .await
 }
 
+pub async fn patch_provider(
+    pool: &PgPool,
+    id: Uuid,
+    patch: &AfProviderPatch,
+) -> Result<Option<AfProvider>, sqlx::Error> {
+    let Some(existing) = get_provider(pool, id).await? else {
+        return Ok(None);
+    };
+    let merged = AfProviderInput {
+        name: patch.name.clone().unwrap_or(existing.name),
+        type_: patch.type_.clone().unwrap_or(existing.type_),
+        config_schema: patch
+            .config_schema
+            .clone()
+            .unwrap_or(existing.config_schema_json),
+        enabled: patch.enabled.unwrap_or(existing.enabled),
+    };
+    update_provider(pool, id, &merged).await
+}
+
 pub async fn delete_provider(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
     let r = sqlx::query("DELETE FROM agentflow_providers WHERE id = $1")
         .bind(id)
         .execute(pool)
         .await?;
     Ok(r.rows_affected() > 0)
+}
+
+// ---------------------------------------------------------------------------
+// Runtimes
+// ---------------------------------------------------------------------------
+
+pub async fn create_runtime(pool: &PgPool, input: &RuntimeInput) -> Result<Runtime, sqlx::Error> {
+    let raw_token = input
+        .pairing_token
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let token_hash = hash_token_sha256(&raw_token);
+    let status = input
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("disconnected");
+    let sql = format!(
+        "INSERT INTO agentflow_runtimes \
+         (name, pairing_token_hash, status, last_heartbeat, created_at, updated_at) \
+         VALUES ($1,$2,$3,CASE WHEN $3 = 'connected' THEN NOW() ELSE NULL END,NOW(),NOW()) \
+         RETURNING {RUNTIME_COLS}"
+    );
+    sqlx::query_as::<_, Runtime>(&sql)
+        .bind(input.name.trim())
+        .bind(token_hash)
+        .bind(status)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn list_runtimes(pool: &PgPool) -> Result<Vec<Runtime>, sqlx::Error> {
+    let sql = format!("SELECT {RUNTIME_COLS} FROM agentflow_runtimes ORDER BY updated_at DESC");
+    sqlx::query_as::<_, Runtime>(&sql).fetch_all(pool).await
+}
+
+pub async fn get_runtime(pool: &PgPool, id: Uuid) -> Result<Option<Runtime>, sqlx::Error> {
+    let sql = format!("SELECT {RUNTIME_COLS} FROM agentflow_runtimes WHERE id = $1");
+    sqlx::query_as::<_, Runtime>(&sql)
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn get_latest_runtime(pool: &PgPool) -> Result<Option<Runtime>, sqlx::Error> {
+    let sql =
+        format!("SELECT {RUNTIME_COLS} FROM agentflow_runtimes ORDER BY updated_at DESC LIMIT 1");
+    sqlx::query_as::<_, Runtime>(&sql)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn ensure_default_runtime(pool: &PgPool) -> Result<Runtime, sqlx::Error> {
+    if let Some(rt) = get_latest_runtime(pool).await? {
+        return Ok(rt);
+    }
+    create_runtime(
+        pool,
+        &RuntimeInput {
+            name: "local-windows".to_string(),
+            status: Some("disconnected".to_string()),
+            pairing_token: None,
+        },
+    )
+    .await
+}
+
+pub async fn update_runtime(
+    pool: &PgPool,
+    id: Uuid,
+    patch: &RuntimePatch,
+) -> Result<Option<Runtime>, sqlx::Error> {
+    let Some(existing) = get_runtime(pool, id).await? else {
+        return Ok(None);
+    };
+    let name = patch.name.clone().unwrap_or(existing.name);
+    let status = patch.status.clone().unwrap_or(existing.status);
+    let last_heartbeat = patch.last_heartbeat.or(existing.last_heartbeat);
+    let sql = format!(
+        "UPDATE agentflow_runtimes SET name=$2, status=$3, last_heartbeat=$4, updated_at=NOW() \
+         WHERE id=$1 RETURNING {RUNTIME_COLS}"
+    );
+    sqlx::query_as::<_, Runtime>(&sql)
+        .bind(id)
+        .bind(name)
+        .bind(status)
+        .bind(last_heartbeat)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn delete_runtime(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    let r = sqlx::query("DELETE FROM agentflow_runtimes WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(r.rows_affected() > 0)
+}
+
+pub async fn heartbeat_runtime(
+    pool: &PgPool,
+    id: Uuid,
+    status: Option<&str>,
+) -> Result<Option<Runtime>, sqlx::Error> {
+    let next_status = status.unwrap_or("connected");
+    let sql = format!(
+        "UPDATE agentflow_runtimes SET status=$2, last_heartbeat=NOW(), updated_at=NOW() \
+         WHERE id=$1 RETURNING {RUNTIME_COLS}"
+    );
+    sqlx::query_as::<_, Runtime>(&sql)
+        .bind(id)
+        .bind(next_status)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn pair_runtime_by_id(
+    pool: &PgPool,
+    id: Uuid,
+    pairing_token: Option<&str>,
+) -> Result<Option<Runtime>, sqlx::Error> {
+    let raw_token = pairing_token
+        .filter(|s| !s.trim().is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let token_hash = hash_token_sha256(&raw_token);
+    let sql = format!(
+        "UPDATE agentflow_runtimes \
+         SET pairing_token_hash=$2, status='connected', last_heartbeat=NOW(), updated_at=NOW() \
+         WHERE id=$1 RETURNING {RUNTIME_COLS}"
+    );
+    sqlx::query_as::<_, Runtime>(&sql)
+        .bind(id)
+        .bind(token_hash)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn pair_or_create_runtime(
+    pool: &PgPool,
+    name: &str,
+    pairing_token: Option<&str>,
+) -> Result<Runtime, sqlx::Error> {
+    let trimmed = if name.trim().is_empty() {
+        "local-windows"
+    } else {
+        name.trim()
+    };
+    let existing = sqlx::query_as::<_, Runtime>(&format!(
+        "SELECT {RUNTIME_COLS} FROM agentflow_runtimes WHERE name = $1 ORDER BY updated_at DESC LIMIT 1"
+    ))
+    .bind(trimmed)
+    .fetch_optional(pool)
+    .await?;
+
+    if let Some(rt) = existing {
+        if let Some(updated) = pair_runtime_by_id(pool, rt.id, pairing_token).await? {
+            return Ok(updated);
+        }
+    }
+
+    create_runtime(
+        pool,
+        &RuntimeInput {
+            name: trimmed.to_string(),
+            status: Some("connected".to_string()),
+            pairing_token: pairing_token.map(ToString::to_string),
+        },
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -206,12 +462,16 @@ pub async fn create_workspace(
     pool: &PgPool,
     input: &WorkspaceInput,
 ) -> Result<Workspace, sqlx::Error> {
+    let runtime_id = match input.runtime_id {
+        Some(id) => id,
+        None => ensure_default_runtime(pool).await?.id,
+    };
     sqlx::query_as::<_, Workspace>(
         "INSERT INTO agentflow_workspaces \
          (runtime_id, name, path, git_remote, default_branch, is_active, created_at, updated_at) \
          VALUES ($1,$2,$3,$4,$5,$6,NOW(),NOW()) RETURNING *",
     )
-    .bind(input.runtime_id)
+    .bind(runtime_id)
     .bind(&input.name)
     .bind(&input.path)
     .bind(&input.git_remote)
@@ -239,13 +499,17 @@ pub async fn update_workspace(
     id: Uuid,
     input: &WorkspaceInput,
 ) -> Result<Option<Workspace>, sqlx::Error> {
+    let Some(existing) = get_workspace(pool, id).await? else {
+        return Ok(None);
+    };
+    let runtime_id = input.runtime_id.unwrap_or(existing.runtime_id);
     sqlx::query_as::<_, Workspace>(
         "UPDATE agentflow_workspaces SET \
          runtime_id=$2, name=$3, path=$4, git_remote=$5, default_branch=$6, is_active=$7, updated_at=NOW() \
          WHERE id=$1 RETURNING *",
     )
     .bind(id)
-    .bind(input.runtime_id)
+    .bind(runtime_id)
     .bind(&input.name)
     .bind(&input.path)
     .bind(&input.git_remote)
@@ -253,6 +517,28 @@ pub async fn update_workspace(
     .bind(input.is_active)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn patch_workspace(
+    pool: &PgPool,
+    id: Uuid,
+    patch: &WorkspacePatch,
+) -> Result<Option<Workspace>, sqlx::Error> {
+    let Some(existing) = get_workspace(pool, id).await? else {
+        return Ok(None);
+    };
+    let merged = WorkspaceInput {
+        runtime_id: Some(patch.runtime_id.unwrap_or(existing.runtime_id)),
+        name: patch.name.clone().unwrap_or(existing.name),
+        path: patch.path.clone().unwrap_or(existing.path),
+        git_remote: patch.git_remote.clone().unwrap_or(existing.git_remote),
+        default_branch: patch
+            .default_branch
+            .clone()
+            .unwrap_or(existing.default_branch),
+        is_active: patch.is_active.unwrap_or(existing.is_active),
+    };
+    update_workspace(pool, id, &merged).await
 }
 
 pub async fn delete_workspace(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
@@ -313,6 +599,27 @@ pub async fn update_mcp(
     .bind(&input.allowed_tools)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn patch_mcp(
+    pool: &PgPool,
+    id: Uuid,
+    patch: &McpServerPatch,
+) -> Result<Option<McpServer>, sqlx::Error> {
+    let Some(existing) = get_mcp(pool, id).await? else {
+        return Ok(None);
+    };
+    let merged = McpServerInput {
+        name: patch.name.clone().unwrap_or(existing.name),
+        transport: patch.transport.clone().unwrap_or(existing.transport),
+        config: patch.config.clone().unwrap_or(existing.config_json),
+        enabled: patch.enabled.unwrap_or(existing.enabled),
+        allowed_tools: patch
+            .allowed_tools
+            .clone()
+            .unwrap_or(existing.allowed_tools_json),
+    };
+    update_mcp(pool, id, &merged).await
 }
 
 pub async fn delete_mcp(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
@@ -379,6 +686,29 @@ pub async fn update_skill(
     .await
 }
 
+pub async fn patch_skill(
+    pool: &PgPool,
+    id: Uuid,
+    patch: &SkillPatch,
+) -> Result<Option<Skill>, sqlx::Error> {
+    let Some(existing) = get_skill(pool, id).await? else {
+        return Ok(None);
+    };
+    let merged = SkillInput {
+        name: patch.name.clone().unwrap_or(existing.name),
+        description: patch.description.clone().unwrap_or(existing.description),
+        version: patch.version.clone().unwrap_or(existing.version),
+        config: patch.config.clone().unwrap_or(existing.config_json),
+        permissions: patch
+            .permissions
+            .clone()
+            .unwrap_or(existing.permissions_json),
+        enabled: patch.enabled.unwrap_or(existing.enabled),
+        source_path: patch.source_path.clone().unwrap_or(existing.source_path),
+    };
+    update_skill(pool, id, &merged).await
+}
+
 pub async fn delete_skill(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
     let r = sqlx::query("DELETE FROM agentflow_skills WHERE id = $1")
         .bind(id)
@@ -388,7 +718,341 @@ pub async fn delete_skill(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> 
 }
 
 // ---------------------------------------------------------------------------
-// Runs
+// Approvals
+// ---------------------------------------------------------------------------
+
+pub async fn create_approval(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+    action: &str,
+    risk_level: &str,
+) -> Result<Approval, sqlx::Error> {
+    sqlx::query_as::<_, Approval>(
+        "INSERT INTO agentflow_approvals \
+         (run_id, step_id, action, risk_level, status, requested_at) \
+         VALUES ($1,$2,$3,$4,'pending',NOW()) RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .bind(action)
+    .bind(risk_level)
+    .fetch_one(pool)
+    .await
+}
+
+pub async fn list_approvals(
+    pool: &PgPool,
+    run_id: Option<Uuid>,
+    pending_only: bool,
+    status: Option<&str>,
+) -> Result<Vec<Approval>, sqlx::Error> {
+    let effective_status = if pending_only {
+        Some("pending")
+    } else {
+        status
+    };
+    sqlx::query_as::<_, Approval>(
+        "SELECT * FROM agentflow_approvals \
+         WHERE ($1::uuid IS NULL OR run_id = $1) \
+           AND ($2::text IS NULL OR status = $2) \
+         ORDER BY requested_at DESC",
+    )
+    .bind(run_id)
+    .bind(effective_status)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn get_approval(pool: &PgPool, id: Uuid) -> Result<Option<Approval>, sqlx::Error> {
+    sqlx::query_as::<_, Approval>("SELECT * FROM agentflow_approvals WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn resolve_approval(
+    pool: &PgPool,
+    id: Uuid,
+    status: &str,
+    resolved_by: Option<Uuid>,
+    resolution_note: Option<&str>,
+) -> Result<Option<Approval>, sqlx::Error> {
+    sqlx::query_as::<_, Approval>(
+        "UPDATE agentflow_approvals \
+         SET status = $2, resolved_at = NOW(), resolved_by = $3, resolution_note = $4 \
+         WHERE id = $1 AND status = 'pending' RETURNING *",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(resolved_by)
+    .bind(resolution_note)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn resolve_approval_for_step(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+    status: &str,
+    resolved_by: Option<Uuid>,
+    resolution_note: Option<&str>,
+) -> Result<Option<Approval>, sqlx::Error> {
+    sqlx::query_as::<_, Approval>(
+        "UPDATE agentflow_approvals \
+         SET status = $3, resolved_at = NOW(), resolved_by = $4, resolution_note = $5 \
+         WHERE run_id = $1 AND step_id = $2 AND status = 'pending' RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .bind(status)
+    .bind(resolved_by)
+    .bind(resolution_note)
+    .fetch_optional(pool)
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct SettingRow {
+    key: String,
+    value_json: Value,
+}
+
+fn unwrap_setting_value(v: &Value) -> &Value {
+    v.get("value").unwrap_or(v)
+}
+
+fn as_bool(v: &Value) -> Option<bool> {
+    unwrap_setting_value(v).as_bool()
+}
+
+fn as_i32(v: &Value) -> Option<i32> {
+    unwrap_setting_value(v)
+        .as_i64()
+        .and_then(|n| i32::try_from(n).ok())
+}
+
+pub async fn get_settings(pool: &PgPool) -> Result<AgentFlowSettings, sqlx::Error> {
+    let rows = sqlx::query_as::<_, SettingRow>("SELECT key, value_json FROM agentflow_settings")
+        .fetch_all(pool)
+        .await?;
+    let mut settings = AgentFlowSettings::default();
+    for row in rows {
+        match row.key.as_str() {
+            "runtime_pairing_enabled" => {
+                if let Some(v) = as_bool(&row.value_json) {
+                    settings.runtime_pairing_enabled = v;
+                }
+            }
+            "execution_timeout_default" => {
+                if let Some(v) = as_i32(&row.value_json) {
+                    settings.execution_timeout_default = v;
+                }
+            }
+            "output_limit_mb_default" => {
+                if let Some(v) = as_i32(&row.value_json) {
+                    settings.output_limit_mb_default = v;
+                }
+            }
+            "max_steps_per_workflow" => {
+                if let Some(v) = as_i32(&row.value_json) {
+                    settings.max_steps_per_workflow = v;
+                }
+            }
+            "max_retries_default" => {
+                if let Some(v) = as_i32(&row.value_json) {
+                    settings.max_retries_default = v;
+                }
+            }
+            "artifact_retention_days" => {
+                if let Some(v) = as_i32(&row.value_json) {
+                    settings.artifact_retention_days = v;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(settings)
+}
+
+async fn upsert_setting_key(pool: &PgPool, key: &str, value: Value) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO agentflow_settings (key, value_json, updated_at) \
+         VALUES ($1, $2, NOW()) \
+         ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()",
+    )
+    .bind(key)
+    .bind(value)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn upsert_settings(
+    pool: &PgPool,
+    patch: &AgentFlowSettingsPatch,
+) -> Result<AgentFlowSettings, sqlx::Error> {
+    let mut current = get_settings(pool).await?;
+    if let Some(v) = patch.runtime_pairing_enabled {
+        current.runtime_pairing_enabled = v;
+    }
+    if let Some(v) = patch.execution_timeout_default {
+        current.execution_timeout_default = v;
+    }
+    if let Some(v) = patch.output_limit_mb_default {
+        current.output_limit_mb_default = v;
+    }
+    if let Some(v) = patch.max_steps_per_workflow {
+        current.max_steps_per_workflow = v;
+    }
+    if let Some(v) = patch.max_retries_default {
+        current.max_retries_default = v;
+    }
+    if let Some(v) = patch.artifact_retention_days {
+        current.artifact_retention_days = v;
+    }
+
+    let pairs: [(&str, Value); 6] = [
+        (
+            "runtime_pairing_enabled",
+            Value::Bool(current.runtime_pairing_enabled),
+        ),
+        (
+            "execution_timeout_default",
+            Value::from(current.execution_timeout_default),
+        ),
+        (
+            "output_limit_mb_default",
+            Value::from(current.output_limit_mb_default),
+        ),
+        (
+            "max_steps_per_workflow",
+            Value::from(current.max_steps_per_workflow),
+        ),
+        (
+            "max_retries_default",
+            Value::from(current.max_retries_default),
+        ),
+        (
+            "artifact_retention_days",
+            Value::from(current.artifact_retention_days),
+        ),
+    ];
+    for (k, v) in pairs {
+        upsert_setting_key(pool, k, v).await?;
+    }
+    Ok(current)
+}
+
+// ---------------------------------------------------------------------------
+// Runtime commands
+// ---------------------------------------------------------------------------
+
+pub fn normalize_runtime_command_status(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "PENDING" => Some("PENDING"),
+        "PROCESSING" => Some("PROCESSING"),
+        "COMPLETED" => Some("COMPLETED"),
+        "FAILED" => Some("FAILED"),
+        "CANCELLED" => Some("CANCELLED"),
+        _ => None,
+    }
+}
+
+pub async fn create_runtime_command(
+    pool: &PgPool,
+    input: &RuntimeCommandInput,
+    normalized_status: &str,
+) -> Result<RuntimeCommand, sqlx::Error> {
+    let sql = format!(
+        "INSERT INTO agentflow_runtime_commands \
+         (runtime_id, step_id, command_type, payload_json, status, created_at) \
+         VALUES ($1,$2,$3,$4,$5::text::runtimecommandstatus,NOW()) \
+         RETURNING {RUNTIME_CMD_COLS}"
+    );
+    sqlx::query_as::<_, RuntimeCommand>(&sql)
+        .bind(input.runtime_id)
+        .bind(input.step_id)
+        .bind(&input.command_type)
+        .bind(&input.payload_json)
+        .bind(normalized_status)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn list_runtime_commands(
+    pool: &PgPool,
+    runtime_id: Option<Uuid>,
+    step_id: Option<Uuid>,
+    status: Option<&str>,
+) -> Result<Vec<RuntimeCommand>, sqlx::Error> {
+    let sql = format!(
+        "SELECT {RUNTIME_CMD_COLS} FROM agentflow_runtime_commands \
+         WHERE ($1::uuid IS NULL OR runtime_id = $1) \
+           AND ($2::uuid IS NULL OR step_id = $2) \
+           AND ($3::text IS NULL OR status = $3::text::runtimecommandstatus) \
+         ORDER BY created_at DESC"
+    );
+    sqlx::query_as::<_, RuntimeCommand>(&sql)
+        .bind(runtime_id)
+        .bind(step_id)
+        .bind(status)
+        .fetch_all(pool)
+        .await
+}
+
+pub async fn get_runtime_command(
+    pool: &PgPool,
+    id: Uuid,
+) -> Result<Option<RuntimeCommand>, sqlx::Error> {
+    let sql = format!("SELECT {RUNTIME_CMD_COLS} FROM agentflow_runtime_commands WHERE id = $1");
+    sqlx::query_as::<_, RuntimeCommand>(&sql)
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn update_runtime_command(
+    pool: &PgPool,
+    id: Uuid,
+    normalized_status: Option<&str>,
+    result_json: Option<&Value>,
+    error: Option<&str>,
+) -> Result<Option<RuntimeCommand>, sqlx::Error> {
+    let sql = format!(
+        "UPDATE agentflow_runtime_commands SET \
+         status = CASE WHEN $2::text IS NOT NULL THEN $2::text::runtimecommandstatus ELSE status END, \
+         result_json = COALESCE($3, result_json), \
+         error = COALESCE($4, error), \
+         started_at = CASE WHEN $2::text = 'PROCESSING' AND started_at IS NULL THEN NOW() ELSE started_at END, \
+         completed_at = CASE WHEN $2::text IN ('COMPLETED','FAILED','CANCELLED') AND completed_at IS NULL THEN NOW() ELSE completed_at END \
+         WHERE id = $1 \
+         RETURNING {RUNTIME_CMD_COLS}"
+    );
+    sqlx::query_as::<_, RuntimeCommand>(&sql)
+        .bind(id)
+        .bind(normalized_status)
+        .bind(result_json)
+        .bind(error)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn delete_runtime_command(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    let r = sqlx::query("DELETE FROM agentflow_runtime_commands WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(r.rows_affected() > 0)
+}
+
+// ---------------------------------------------------------------------------
+// Runs & run steps
 // ---------------------------------------------------------------------------
 
 pub async fn create_run(pool: &PgPool, input: &RunInput) -> Result<Run, sqlx::Error> {
@@ -439,7 +1103,7 @@ pub async fn list_run_steps(pool: &PgPool, run_id: Uuid) -> Result<Vec<RunStep>,
     .await
 }
 
-/// Transition a run to a new status (used by start/cancel/retry).
+/// Transition a run to a new status (used by start/cancel/retry/executor).
 pub async fn set_run_status(
     pool: &PgPool,
     id: Uuid,
@@ -447,11 +1111,224 @@ pub async fn set_run_status(
 ) -> Result<Option<Run>, sqlx::Error> {
     sqlx::query_as::<_, Run>(
         "UPDATE agentflow_runs SET status = $2, \
-         completed_at = CASE WHEN $2 IN ('succeeded','failed','cancelled') THEN NOW() ELSE completed_at END, \
+         completed_at = CASE WHEN $2 IN ('succeeded','completed','failed','cancelled') THEN NOW() ELSE completed_at END, \
          updated_at = NOW() WHERE id = $1 RETURNING *",
     )
     .bind(id)
     .bind(status)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn reopen_run_for_retry(pool: &PgPool, id: Uuid) -> Result<Option<Run>, sqlx::Error> {
+    sqlx::query_as::<_, Run>(
+        "UPDATE agentflow_runs SET status = 'running', current_step_id = NULL, \
+         output_artifact_ref = NULL, completed_at = NULL, updated_at = NOW() \
+         WHERE id = $1 RETURNING *",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn set_run_current_step(
+    pool: &PgPool,
+    id: Uuid,
+    step_id: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE agentflow_runs SET current_step_id = $2, updated_at = NOW() WHERE id = $1")
+        .bind(id)
+        .bind(step_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn set_run_output(
+    pool: &PgPool,
+    id: Uuid,
+    output_artifact_ref: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE agentflow_runs SET output_artifact_ref = $2, updated_at = NOW() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(output_artifact_ref)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn ensure_run_steps(
+    pool: &PgPool,
+    run_id: Uuid,
+    steps: &[(String, Option<Uuid>)],
+) -> Result<Vec<RunStep>, sqlx::Error> {
+    let existing = list_run_steps(pool, run_id).await?;
+    for (step_id, agent_id) in steps {
+        if !existing.iter().any(|s| s.step_id == *step_id) {
+            sqlx::query(
+                "INSERT INTO agentflow_run_steps (run_id, step_id, agent_id, status, retry_count) \
+                 VALUES ($1, $2, $3, 'pending', 0)",
+            )
+            .bind(run_id)
+            .bind(step_id)
+            .bind(agent_id)
+            .execute(pool)
+            .await?;
+        }
+    }
+    list_run_steps(pool, run_id).await
+}
+
+pub async fn reset_run_steps_for_retry(
+    pool: &PgPool,
+    run_id: Uuid,
+    steps: &[(String, Option<Uuid>)],
+) -> Result<Vec<RunStep>, sqlx::Error> {
+    ensure_run_steps(pool, run_id, steps).await?;
+    sqlx::query(
+        "UPDATE agentflow_run_steps SET status = 'pending', error_summary = NULL, \
+         output_artifact_ref = NULL, started_at = NULL, completed_at = NULL, \
+         retry_count = retry_count + 1 \
+         WHERE run_id = $1",
+    )
+    .bind(run_id)
+    .execute(pool)
+    .await?;
+    list_run_steps(pool, run_id).await
+}
+
+pub async fn mark_step_running(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+    input_artifact_ref: Option<&str>,
+) -> Result<Option<RunStep>, sqlx::Error> {
+    sqlx::query_as::<_, RunStep>(
+        "UPDATE agentflow_run_steps \
+         SET status = 'running', started_at = COALESCE(started_at, NOW()), \
+             input_artifact_ref = COALESCE($3, input_artifact_ref), error_summary = NULL \
+         WHERE run_id = $1 AND step_id = $2 RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .bind(input_artifact_ref)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn mark_step_waiting_approval(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+) -> Result<Option<RunStep>, sqlx::Error> {
+    sqlx::query_as::<_, RunStep>(
+        "UPDATE agentflow_run_steps SET status = 'waiting_approval' \
+         WHERE run_id = $1 AND step_id = $2 RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn mark_step_succeeded(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+    output_artifact_ref: Option<&str>,
+) -> Result<Option<RunStep>, sqlx::Error> {
+    sqlx::query_as::<_, RunStep>(
+        "UPDATE agentflow_run_steps \
+         SET status = 'succeeded', output_artifact_ref = $3, completed_at = NOW(), error_summary = NULL \
+         WHERE run_id = $1 AND step_id = $2 RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .bind(output_artifact_ref)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn mark_step_failed(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+    error_summary: &str,
+) -> Result<Option<RunStep>, sqlx::Error> {
+    sqlx::query_as::<_, RunStep>(
+        "UPDATE agentflow_run_steps \
+         SET status = 'failed', error_summary = $3, completed_at = NOW() \
+         WHERE run_id = $1 AND step_id = $2 RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .bind(error_summary)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn mark_step_skipped(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+    reason: &str,
+) -> Result<Option<RunStep>, sqlx::Error> {
+    sqlx::query_as::<_, RunStep>(
+        "UPDATE agentflow_run_steps \
+         SET status = 'skipped', error_summary = $3, completed_at = NOW() \
+         WHERE run_id = $1 AND step_id = $2 RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .bind(reason)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn mark_step_cancelled(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+) -> Result<Option<RunStep>, sqlx::Error> {
+    sqlx::query_as::<_, RunStep>(
+        "UPDATE agentflow_run_steps \
+         SET status = 'cancelled', completed_at = NOW() \
+         WHERE run_id = $1 AND step_id = $2 RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn increment_step_retry(
+    pool: &PgPool,
+    run_id: Uuid,
+    step_id: &str,
+    error_summary: &str,
+) -> Result<Option<RunStep>, sqlx::Error> {
+    sqlx::query_as::<_, RunStep>(
+        "UPDATE agentflow_run_steps \
+         SET retry_count = retry_count + 1, error_summary = $3 \
+         WHERE run_id = $1 AND step_id = $2 RETURNING *",
+    )
+    .bind(run_id)
+    .bind(step_id)
+    .bind(error_summary)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn cancel_active_run_steps(pool: &PgPool, run_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE agentflow_run_steps \
+         SET status = 'cancelled', completed_at = NOW() \
+         WHERE run_id = $1 AND status IN ('pending', 'running', 'waiting_approval')",
+    )
+    .bind(run_id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }

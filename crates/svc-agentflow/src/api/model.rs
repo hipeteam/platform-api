@@ -6,7 +6,7 @@
 //! renames, matching the Python `AgentFlow*` response models.
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -28,6 +28,24 @@ fn default_timeout() -> i32 {
 
 fn default_workflow_mode() -> String {
     "dag".to_string()
+}
+
+fn default_runtime_name() -> String {
+    "local-windows".to_string()
+}
+
+fn default_command_type() -> String {
+    "execute_step".to_string()
+}
+
+/// Deserialize a field that distinguishes between omitted (`None`), JSON `null`
+/// (`Some(None)`), and a value (`Some(Some(T))`) for PATCH semantics.
+fn deserialize_nullable<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 // ---------------------------------------------------------------------------
@@ -81,6 +99,27 @@ pub struct AgentInput {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AgentPatch {
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub description: Option<Option<String>>,
+    pub role: Option<String>,
+    pub engine: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub provider_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub system_instructions: Option<Option<String>>,
+    pub capabilities: Option<Value>,
+    pub permissions: Option<Value>,
+    pub workspace_permissions: Option<Value>,
+    pub timeout_seconds: Option<i32>,
+    pub retry_policy: Option<Value>,
+    pub enabled: Option<bool>,
+}
+
 // ---------------------------------------------------------------------------
 // Workflows
 // ---------------------------------------------------------------------------
@@ -102,6 +141,13 @@ pub struct WorkflowInput {
     #[serde(default = "default_workflow_mode")]
     pub mode: String,
     pub definition: Value,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WorkflowPatch {
+    pub name: Option<String>,
+    pub mode: Option<String>,
+    pub definition: Option<Value>,
 }
 
 // ---------------------------------------------------------------------------
@@ -133,6 +179,15 @@ pub struct AfProviderInput {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AfProviderPatch {
+    pub name: Option<String>,
+    #[serde(rename = "type", alias = "type_")]
+    pub type_: Option<String>,
+    pub config_schema: Option<Value>,
+    pub enabled: Option<bool>,
+}
+
 // ---------------------------------------------------------------------------
 // Workspaces
 // ---------------------------------------------------------------------------
@@ -152,13 +207,25 @@ pub struct Workspace {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct WorkspaceInput {
-    pub runtime_id: Uuid,
+    pub runtime_id: Option<Uuid>,
     pub name: String,
     pub path: String,
     pub git_remote: Option<String>,
     pub default_branch: Option<String>,
     #[serde(default = "default_true")]
     pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WorkspacePatch {
+    pub runtime_id: Option<Uuid>,
+    pub name: Option<String>,
+    pub path: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub git_remote: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub default_branch: Option<Option<String>>,
+    pub is_active: Option<bool>,
 }
 
 // ---------------------------------------------------------------------------
@@ -189,6 +256,15 @@ pub struct McpServerInput {
     pub enabled: bool,
     #[serde(default = "empty_array")]
     pub allowed_tools: Value,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct McpServerPatch {
+    pub name: Option<String>,
+    pub transport: Option<String>,
+    pub config: Option<Value>,
+    pub enabled: Option<bool>,
+    pub allowed_tools: Option<Value>,
 }
 
 // ---------------------------------------------------------------------------
@@ -225,8 +301,192 @@ pub struct SkillInput {
     pub source_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SkillPatch {
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub description: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub version: Option<Option<String>>,
+    pub config: Option<Value>,
+    pub permissions: Option<Value>,
+    pub enabled: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub source_path: Option<Option<String>>,
+}
+
 // ---------------------------------------------------------------------------
-// Runs
+// Runtimes
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Runtime {
+    pub id: Uuid,
+    pub name: String,
+    pub status: String,
+    pub last_heartbeat: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RuntimeInput {
+    #[serde(default = "default_runtime_name")]
+    pub name: String,
+    pub status: Option<String>,
+    pub pairing_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RuntimePatch {
+    pub name: Option<String>,
+    pub status: Option<String>,
+    pub last_heartbeat: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RuntimePairInput {
+    #[serde(default = "default_runtime_name")]
+    pub name: String,
+    pub pairing_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RuntimeHeartbeatInput {
+    pub runtime_id: Option<Uuid>,
+    pub status: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Approvals
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Approval {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub step_id: String,
+    pub action: String,
+    pub risk_level: String,
+    pub status: String,
+    pub requested_at: DateTime<Utc>,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolved_by: Option<Uuid>,
+    pub resolution_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ApprovalNoteInput {
+    #[serde(alias = "note")]
+    pub resolution_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApprovalResolveInput {
+    pub status: String,
+    #[serde(alias = "note")]
+    pub resolution_note: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AgentFlowSettings {
+    #[serde(default = "default_true")]
+    pub runtime_pairing_enabled: bool,
+    #[serde(default = "default_timeout")]
+    pub execution_timeout_default: i32,
+    #[serde(default = "default_output_limit_mb")]
+    pub output_limit_mb_default: i32,
+    #[serde(default = "default_max_steps")]
+    pub max_steps_per_workflow: i32,
+    #[serde(default = "default_max_retries")]
+    pub max_retries_default: i32,
+    #[serde(default = "default_retention_days")]
+    pub artifact_retention_days: i32,
+}
+
+fn default_output_limit_mb() -> i32 {
+    10
+}
+
+fn default_max_steps() -> i32 {
+    50
+}
+
+fn default_max_retries() -> i32 {
+    3
+}
+
+fn default_retention_days() -> i32 {
+    30
+}
+
+impl Default for AgentFlowSettings {
+    fn default() -> Self {
+        Self {
+            runtime_pairing_enabled: true,
+            execution_timeout_default: 300,
+            output_limit_mb_default: 10,
+            max_steps_per_workflow: 50,
+            max_retries_default: 3,
+            artifact_retention_days: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AgentFlowSettingsPatch {
+    pub runtime_pairing_enabled: Option<bool>,
+    pub execution_timeout_default: Option<i32>,
+    pub output_limit_mb_default: Option<i32>,
+    pub max_steps_per_workflow: Option<i32>,
+    pub max_retries_default: Option<i32>,
+    pub artifact_retention_days: Option<i32>,
+}
+
+// ---------------------------------------------------------------------------
+// Runtime commands
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct RuntimeCommand {
+    pub id: Uuid,
+    pub runtime_id: Uuid,
+    pub step_id: Uuid,
+    pub command_type: String,
+    pub payload_json: Value,
+    pub status: String,
+    pub result_json: Option<Value>,
+    pub error: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RuntimeCommandInput {
+    pub runtime_id: Uuid,
+    pub step_id: Uuid,
+    #[serde(default = "default_command_type")]
+    pub command_type: String,
+    #[serde(default = "empty_object", alias = "payload")]
+    pub payload_json: Value,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RuntimeCommandUpdate {
+    pub status: Option<String>,
+    #[serde(alias = "result")]
+    pub result_json: Option<Value>,
+    pub error: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Runs & Realtime Events
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
@@ -265,4 +525,46 @@ pub struct RunStep {
     pub started_at: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
     pub retry_count: i32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RunWithDetails {
+    #[serde(flatten)]
+    pub run: Run,
+    pub steps: Vec<RunStep>,
+    pub approvals: Vec<Approval>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<Workflow>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunResumeInput {
+    pub step_id: String,
+    pub approved: bool,
+    #[serde(alias = "note")]
+    pub resolution_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunEvent {
+    #[serde(rename = "type")]
+    pub event_type: String,
+    pub run_id: String,
+    pub timestamp: DateTime<Utc>,
+    pub data: Value,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RunEventsTicketRequest {
+    #[serde(default)]
+    pub run_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RunEventsTicketResponse {
+    pub ticket: String,
+    pub expires_in: i64,
+    pub expires_at: DateTime<Utc>,
+    pub ws_url: String,
+    pub sse_url: String,
 }

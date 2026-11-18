@@ -7,6 +7,8 @@ authors = { workspace = true }
 publish = false
 
 [dependencies]
+core-auth = { path = "../core-auth" }
+async-trait = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

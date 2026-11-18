@@ -11,10 +11,13 @@
 //! schema which is dropped on completion, so the target database's `public`
 //! schema and data are never touched.
 
+use std::sync::Arc;
+
 use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+use core_auth::AuthService;
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use svc_versions::{router, VersionsState};
@@ -34,13 +37,21 @@ fn schema_name() -> String {
     format!("test_versions_{nanos}")
 }
 
-async fn send(app: axum::Router, method: &str, uri: &str, body: &str) -> (StatusCode, Value) {
-    let req = Request::builder()
+async fn send(
+    app: axum::Router,
+    method: &str,
+    uri: &str,
+    auth: Option<&str>,
+    body: &str,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder()
         .method(method)
         .uri(uri)
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
+        .header("content-type", "application/json");
+    if let Some(a) = auth {
+        builder = builder.header("authorization", a);
+    }
+    let req = builder.body(Body::from(body.to_string())).unwrap();
     let resp = app.oneshot(req).await.expect("router responds");
     let status = resp.status();
     let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
@@ -84,13 +95,22 @@ async fn versions_crud_roundtrip() {
         .await
         .expect("migrations apply in temp schema");
 
-    let app = router(VersionsState::new(pool.clone()));
+    let auth = Arc::new(AuthService::new(
+        b"test-jwt-secret-min-32-bytes!!",
+        b"test-ticket-secret-32-bytes!!",
+    ));
+    let (token, _) = auth
+        .issue_session_token("admin-1", None, Some("Admin"), &["admin".into()], &[])
+        .unwrap();
+    let bearer = format!("Bearer {token}");
+    let app = router(VersionsState::with_auth(pool.clone(), auth));
 
     // Create a version.
     let (status, created) = send(
         app.clone(),
         "POST",
         "/api/versions",
+        Some(&bearer),
         r#"{"product_slug":"b2r","name":"Backlog2Redmine","version_number":"1.2.3","is_latest":true,"changelog":[{"type":"Feature","text":"first"}]}"#,
     )
     .await;
@@ -98,7 +118,7 @@ async fn versions_crud_roundtrip() {
     let id = created["id"].as_i64().expect("created id");
 
     // List returns the created version.
-    let (status, list) = send(app.clone(), "GET", "/api/versions?product=b2r", "").await;
+    let (status, list) = send(app.clone(), "GET", "/api/versions?product=b2r", None, "").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         list.as_array().map(|a| a.len()).unwrap_or(0),
@@ -107,7 +127,14 @@ async fn versions_crud_roundtrip() {
     );
 
     // Latest resolves to 1.2.3.
-    let (status, latest) = send(app.clone(), "GET", "/api/versions/latest?product=b2r", "").await;
+    let (status, latest) = send(
+        app.clone(),
+        "GET",
+        "/api/versions/latest?product=b2r",
+        None,
+        "",
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "latest: {latest}");
     assert_eq!(latest["version_number"], "1.2.3");
 
@@ -116,6 +143,7 @@ async fn versions_crud_roundtrip() {
         app.clone(),
         "POST",
         "/api/versions/compare",
+        None,
         r#"{"product_slug":"b2r","current_version":"1.2.3"}"#,
     )
     .await;
@@ -123,7 +151,7 @@ async fn versions_crud_roundtrip() {
     assert_eq!(cmp["is_up_to_date"], true);
 
     // Fetch by id + download info.
-    let (status, got) = send(app.clone(), "GET", &format!("/api/versions/{id}"), "").await;
+    let (status, got) = send(app.clone(), "GET", &format!("/api/versions/{id}"), None, "").await;
     assert_eq!(status, StatusCode::OK, "get: {got}");
     assert_eq!(got["version_number"], "1.2.3");
 
@@ -131,6 +159,7 @@ async fn versions_crud_roundtrip() {
         app.clone(),
         "GET",
         &format!("/api/versions/{id}/download"),
+        None,
         "",
     )
     .await;
@@ -142,8 +171,32 @@ async fn versions_crud_roundtrip() {
         "download_url: {dl}"
     );
 
+    // Update via PUT.
+    let (status, updated) = send(
+        app.clone(),
+        "PUT",
+        &format!("/api/versions/{id}"),
+        Some(&bearer),
+        r#"{"description":"Updated release","changelog":[{"type":"Fix","text":"patched"}]}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "put: {updated}");
+    assert_eq!(updated["description"], "Updated release");
+    assert_eq!(updated["changelog"][0]["text"], "patched");
+
+    // Delete via DELETE.
+    let (status, _) = send(
+        app.clone(),
+        "DELETE",
+        &format!("/api/versions/{id}"),
+        Some(&bearer),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
     // Unknown id is 404.
-    let (status, _) = send(app, "GET", "/api/versions/999999", "").await;
+    let (status, _) = send(app, "GET", "/api/versions/999999", None, "").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Cleanup.

@@ -1,5 +1,6 @@
 //! Provider registry: builds live [`LlmProvider`] instances from DB config.
 
+use crate::credentials;
 use crate::openai::OpenAiCompatibleProvider;
 use crate::provider::LlmProvider;
 use crate::repo::{self, Provider};
@@ -9,13 +10,10 @@ use std::sync::Arc;
 
 pub type ProviderRegistry = HashMap<String, Arc<dyn LlmProvider>>;
 
-/// Resolve a stored credential reference into a usable secret.
-///
-/// Only `env://VAR_NAME` references are supported (no inline secrets), reading
-/// the value from the process environment.
+/// Resolve a stored credential reference (`env://VAR`, `secret://NAME`, or
+/// `secret://enc:v1:...`) into a usable secret.
 pub fn resolve_secret(secret_ref: &str) -> Option<String> {
-    let var = secret_ref.strip_prefix("env://")?;
-    std::env::var(var).ok().filter(|v| !v.is_empty())
+    credentials::resolve_secret(secret_ref)
 }
 
 /// Build an OpenAI-compatible provider instance for `provider` using `account_id`.
@@ -25,7 +23,7 @@ pub async fn build_provider(
     account_id: i32,
 ) -> Option<Arc<dyn LlmProvider>> {
     let credential = repo::get_credential(pool, account_id).await.ok()??;
-    let api_key = resolve_secret(&credential.secret_ref)?;
+    let api_key = credentials::resolve_secret_with_pool(pool, &credential.secret_ref).await?;
     let base_url = provider
         .base_url()
         .unwrap_or_else(|| "https://api.openai.com/v1".to_string());

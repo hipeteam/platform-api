@@ -90,6 +90,7 @@ fn request(stream: bool) -> ChatRequest {
         max_tokens: None,
         temperature: None,
         stream,
+        stream_options: None,
     }
 }
 

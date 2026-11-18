@@ -10,6 +10,8 @@ publish = false
 core-auth = { path = "../core-auth" }
 axum = { workspace = true }
 tokio = { workspace = true }
+futures = { workspace = true }
+reqwest = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
