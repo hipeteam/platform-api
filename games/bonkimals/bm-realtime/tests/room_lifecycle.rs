@@ -133,6 +133,15 @@ fn sample_player_snapshot(id: Uuid, name: &str, score: u32, round_wins: u32) -> 
         look_yaw: 0.0,
         last_processed_input_seq: 0,
         muscle_strength: 1.0,
+        dizzy: 0.0,
+        ko_remaining: 0.0,
+        grab_left_active: false,
+        grab_right_active: false,
+        held_item: None,
+        team_id: None,
+        color: None,
+        accessory: "none".to_string(),
+        is_bot: false,
     }
 }
 

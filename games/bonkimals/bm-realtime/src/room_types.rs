@@ -23,6 +23,10 @@ pub struct PlayerInfo {
     pub plushie_type: String,
     pub is_host: bool,
     pub is_ready: bool,
+    pub team_id: Option<u8>,
+    pub color: Option<String>,
+    pub accessory: String,
+    pub is_bot: bool,
     pub is_guest: bool,
     pub connected: bool,
     pub joined_at: DateTime<Utc>,
@@ -47,6 +51,10 @@ impl PlayerInfo {
             plushie_type,
             is_host,
             is_ready,
+            team_id: None,
+            color: None,
+            accessory: "none".to_string(),
+            is_bot: false,
             is_guest,
             connected: true,
             joined_at: Utc::now(),
@@ -102,9 +110,14 @@ impl Room {
                 serde_json::json!({
                     "player_id": p.id.to_string(),
                     "display_name": p.name,
+                    "plushie_type": p.plushie_type,
                     "is_host": p.is_host,
                     "ready": p.is_ready,
                     "connected": p.connected,
+                    "team_id": p.team_id,
+                    "color": p.color,
+                    "accessory": p.accessory,
+                    "is_bot": p.is_bot,
                 })
             })
             .collect();
@@ -113,6 +126,10 @@ impl Room {
             "room_id": self.room_id.to_string(),
             "host_player_id": self.host_id.map(|h| h.to_string()),
             "status": self.state,
+            "config": self.config,
+            "team_mode": self.config.team_mode,
+            "bot_count": self.config.bot_count,
+            "bot_difficulty": self.config.bot_difficulty,
             "player_count": self.players.len(),
             "max_players": self.config.max_players,
             "players": players,
@@ -189,6 +206,10 @@ impl Room {
                     "plushie_type": p.plushie_type,
                     "is_host": p.is_host,
                     "is_ready": p.is_ready,
+                    "team_id": p.team_id,
+                    "color": p.color,
+                    "accessory": p.accessory,
+                    "is_bot": p.is_bot,
                     "is_guest": p.is_guest,
                     "connected": p.connected,
                 })
@@ -197,6 +218,7 @@ impl Room {
         serde_json::json!({
             "room_code": self.code,
             "state": self.state,
+            "config": self.config,
             "players": players,
             "host_id": self.host_id,
         })

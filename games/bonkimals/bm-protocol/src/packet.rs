@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    BMGameMode, BMMapId, BMPhase, BMPlayerState, ClientInput, GhostSnapshot, GroundItemSnapshot,
-    HazardSnapshot, PlayerSnapshot, PodiumEntry, ProtocolError, Result, RoomSnapshot,
+    BMGameMode, BMMapId, BMPhase, BMPlayerState, ClientInput, GhostSnapshot, GiantCandySnapshot,
+    GroundItemSnapshot, HazardSnapshot, KnockoutZoneSnapshot, PartyCupStanding, PlayerSnapshot,
+    PodiumEntry, ProtocolError, Result, RoomSnapshot,
 };
 
 pub const BINARY_PACKET_MAGIC: [u8; 2] = *b"BM";
@@ -141,6 +142,15 @@ pub struct CompactPlayerSnapshot {
     pub look_yaw: f32,
     pub last_processed_input_seq: u32,
     pub muscle_strength: f32,
+    pub dizzy: f32,
+    pub ko_remaining: f32,
+    pub grab_left_active: bool,
+    pub grab_right_active: bool,
+    pub held_item: Option<String>,
+    pub team_id: Option<u8>,
+    pub color: Option<String>,
+    pub accessory: String,
+    pub is_bot: bool,
 }
 
 impl CompactPlayerSnapshot {
@@ -164,6 +174,15 @@ impl CompactPlayerSnapshot {
             look_yaw: p.look_yaw,
             last_processed_input_seq: p.last_processed_input_seq,
             muscle_strength: p.muscle_strength,
+            dizzy: p.dizzy,
+            ko_remaining: p.ko_remaining,
+            grab_left_active: p.grab_left_active,
+            grab_right_active: p.grab_right_active,
+            held_item: p.held_item.clone(),
+            team_id: p.team_id,
+            color: p.color.clone(),
+            accessory: p.accessory.clone(),
+            is_bot: p.is_bot,
         }
     }
 
@@ -187,6 +206,15 @@ impl CompactPlayerSnapshot {
             look_yaw: self.look_yaw,
             last_processed_input_seq: self.last_processed_input_seq,
             muscle_strength: self.muscle_strength,
+            dizzy: self.dizzy,
+            ko_remaining: self.ko_remaining,
+            grab_left_active: self.grab_left_active,
+            grab_right_active: self.grab_right_active,
+            held_item: self.held_item,
+            team_id: self.team_id,
+            color: self.color,
+            accessory: self.accessory,
+            is_bot: self.is_bot,
         }
     }
 }
@@ -246,6 +274,17 @@ pub struct CompactRoomSnapshot {
     pub ghosts: Vec<GhostSnapshot>,
     pub podium: Vec<PodiumEntry>,
     pub winner_id: Option<Uuid>,
+    pub team_mode: bool,
+    pub bot_count: u8,
+    pub bot_difficulty: String,
+    pub safe_color: Option<String>,
+    pub safe_icon: Option<String>,
+    pub tile_grid: Option<Vec<Vec<String>>>,
+    pub giant_candy: Option<GiantCandySnapshot>,
+    pub team_scores: [u32; 2],
+    pub knockout_zone: Option<KnockoutZoneSnapshot>,
+    pub active_chaos_card: Option<String>,
+    pub party_cup_standings: Vec<PartyCupStanding>,
 }
 
 impl CompactRoomSnapshot {
@@ -274,6 +313,17 @@ impl CompactRoomSnapshot {
             ghosts: snap.ghosts.clone(),
             podium: snap.podium.clone(),
             winner_id: snap.winner_id,
+            team_mode: snap.team_mode,
+            bot_count: snap.bot_count,
+            bot_difficulty: snap.bot_difficulty.clone(),
+            safe_color: snap.safe_color.clone(),
+            safe_icon: snap.safe_icon.clone(),
+            tile_grid: snap.tile_grid.clone(),
+            giant_candy: snap.giant_candy.clone(),
+            team_scores: snap.team_scores,
+            knockout_zone: snap.knockout_zone.clone(),
+            active_chaos_card: snap.active_chaos_card.clone(),
+            party_cup_standings: snap.party_cup_standings.clone(),
         }
     }
 
@@ -302,11 +352,23 @@ impl CompactRoomSnapshot {
             ghosts: self.ghosts,
             podium: self.podium,
             winner_id: self.winner_id,
+            team_mode: self.team_mode,
+            bot_count: self.bot_count,
+            bot_difficulty: self.bot_difficulty,
+            safe_color: self.safe_color,
+            safe_icon: self.safe_icon,
+            tile_grid: self.tile_grid,
+            giant_candy: self.giant_candy,
+            team_scores: self.team_scores,
+            knockout_zone: self.knockout_zone,
+            active_chaos_card: self.active_chaos_card,
+            party_cup_standings: self.party_cup_standings,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 pub enum BinaryPacketPayload {
     Snapshot(CompactRoomSnapshot),
     Input(ClientInput),

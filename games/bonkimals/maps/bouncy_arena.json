@@ -3,7 +3,8 @@
   "name": "Bouncy Arena",
   "arena": { "half_extents": [6.0, 0.5, 4.0], "floor_y": 0.0, "friction": 0.2, "restitution": 0.8 },
   "hazards": [
-    { "type": "moving_lid", "position": [0.0, 3.0, 0.0], "params": { "move_range": 4.0, "move_speed": 1.2 } }
+    { "type": "moving_lid", "position": [0.0, 3.0, 0.0], "params": { "move_range": 4.0, "move_speed": 1.2 } },
+    { "type": "conveyor_belt", "position": [0.0, 0.02, 2.2], "params": { "direction": [-1.0, 0.0, 0.0], "speed": 3.5, "half_extents": [2.2, 0.12, 0.9] } }
   ],
   "spawn_points": [
     [-4.5, 1.0, -2.5],

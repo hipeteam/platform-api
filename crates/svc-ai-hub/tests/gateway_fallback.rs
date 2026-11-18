@@ -83,14 +83,12 @@ async fn spawn(behavior: Behavior) -> String {
 fn request(stream: bool) -> ChatRequest {
     ChatRequest {
         model: "mock-model".to_string(),
-        messages: vec![ChatMessage {
-            role: "user".to_string(),
-            content: "ping".to_string(),
-        }],
+        messages: vec![ChatMessage::text("user", "ping")],
         max_tokens: None,
         temperature: None,
         stream,
         stream_options: None,
+        ..Default::default()
     }
 }
 
@@ -153,4 +151,64 @@ fn provider_error_taxonomy_marks_auth_non_retryable() {
     // Guard against regressions in the retry/failover decision.
     let auth = ProviderError::Authentication("bad key".to_string());
     assert!(!auth.is_retryable());
+}
+
+#[tokio::test]
+async fn tools_and_multimodal_payloads_pass_through_losslessly() {
+    let app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["tools"][0]["function"]["name"], "get_weather");
+                assert!(body["messages"][0]["content"].is_array());
+                assert!(body["messages"][1]["content"].is_null());
+                assert_eq!(body["messages"][1]["tool_calls"][0]["id"], "call_prev");
+                Json(json!({
+                    "id": "cmpl-tools",
+                    "model": "mock-model",
+                    "choices": [{
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": null,
+                            "tool_calls": [{
+                                "id": "call_1",
+                                "type": "function",
+                                "function": { "name": "get_weather", "arguments": "{\"city\":\"Hanoi\"}" }
+                            }]
+                        },
+                        "finish_reason": "tool_calls"
+                    }],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+                }))
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let req: ChatRequest = serde_json::from_value(json!({
+        "model": "mock-model",
+        "messages": [
+            { "role": "user", "content": [{ "type": "text", "text": "Weather?" }] },
+            { "role": "assistant", "content": null, "tool_calls": [{ "id": "call_prev", "type": "function" }] }
+        ],
+        "tools": [{
+            "type": "function",
+            "function": { "name": "get_weather", "parameters": { "type": "object" } }
+        }]
+    }))
+    .expect("request deserializes");
+
+    let provider =
+        OpenAiCompatibleProvider::new("mock-tools", format!("http://{addr}/v1"), "sk-test");
+    let resp = provider.complete(&req).await.unwrap();
+    assert_eq!(resp.choices[0].finish_reason.as_deref(), Some("tool_calls"));
+    assert!(resp.choices[0].message.content.is_null());
+    assert_eq!(
+        resp.choices[0].message.extra["tool_calls"][0]["function"]["name"],
+        "get_weather"
+    );
 }

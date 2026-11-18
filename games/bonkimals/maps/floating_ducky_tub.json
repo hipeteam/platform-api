@@ -15,6 +15,17 @@
         "tilt_angle": 0.26,
         "tilt_period": 3.0
       }
+    },
+    {
+      "type": "wave_surge",
+      "position": [0.0, -1.2, 0.0],
+      "params": {
+        "min_y": -1.5,
+        "max_y": 0.25,
+        "period": 7.0,
+        "push_force": 11.0,
+        "direction": [1.0, 0.0, 0.0]
+      }
     }
   ],
   "spawn_points": [

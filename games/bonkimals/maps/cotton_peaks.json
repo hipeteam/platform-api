@@ -3,7 +3,8 @@
   "name": "Cotton Peaks",
   "arena": { "half_extents": [5.5, 0.5, 4.0], "floor_y": 2.0, "friction": 0.55, "restitution": 0.2 },
   "hazards": [
-    { "type": "tilt_platform", "position": [0.0, 2.0, 0.0], "params": { "tilt_angle": 0.22, "tilt_period": 3.5 } }
+    { "type": "tilt_platform", "position": [0.0, 2.0, 0.0], "params": { "tilt_angle": 0.22, "tilt_period": 3.5 } },
+    { "type": "wind_fan", "position": [-5.2, 2.8, 0.0], "params": { "direction": [1.0, 0.0, 0.0], "force": 12.0, "range": 7.0, "radius": 2.2 } }
   ],
   "spawn_points": [
     [-4.0, 3.0, -2.5],

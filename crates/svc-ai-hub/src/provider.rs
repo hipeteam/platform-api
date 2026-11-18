@@ -4,12 +4,47 @@ use crate::error::ProviderError;
 use async_trait::async_trait;
 use futures::Stream;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::pin::Pin;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
-    pub content: String,
+    #[serde(default)]
+    pub content: Value,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl ChatMessage {
+    pub fn text(role: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: role.into(),
+            content: Value::String(content.into()),
+            extra: Map::new(),
+        }
+    }
+
+    pub fn content_as_str(&self) -> Option<&str> {
+        self.content.as_str()
+    }
+
+    pub fn content_char_len(&self) -> usize {
+        match &self.content {
+            Value::Null => 0,
+            Value::String(s) => s.len(),
+            Value::Array(parts) => parts
+                .iter()
+                .map(|part| {
+                    part.get("text")
+                        .and_then(Value::as_str)
+                        .map(str::len)
+                        .unwrap_or_else(|| part.to_string().len())
+                })
+                .sum(),
+            other => other.to_string().len(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -30,6 +65,8 @@ pub struct ChatRequest {
     pub stream: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_options: Option<StreamOptions>,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,6 +85,8 @@ pub struct ChatChoice {
     pub message: ChatMessage,
     #[serde(default)]
     pub finish_reason: Option<String>,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +96,8 @@ pub struct ChatResponse {
     pub choices: Vec<ChatChoice>,
     #[serde(default)]
     pub usage: Usage,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -65,15 +106,19 @@ pub struct Delta {
     pub role: Option<String>,
     #[serde(default)]
     pub content: Option<String>,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StreamChoice {
     pub index: u32,
     #[serde(default)]
     pub delta: Delta,
     #[serde(default)]
     pub finish_reason: Option<String>,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,6 +131,8 @@ pub struct StreamChunk {
     pub choices: Vec<StreamChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

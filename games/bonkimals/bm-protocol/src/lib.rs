@@ -133,6 +133,13 @@ bitflags! {
         const MASH = 1 << 11;
         const LEDGE_GRAB = 1 << 12;
         const HAUNT = 1 << 13;
+        const GRAB_LEFT = 1 << 14;
+        const GRAB_RIGHT = 1 << 15;
+        const CHARGED_SLAP = 1 << 16;
+        const KICK = 1 << 17;
+        const HEADBUTT = 1 << 18;
+        const DROPKICK = 1 << 19;
+        const WAKE_UP = 1 << 20;
     }
 }
 
@@ -235,6 +242,42 @@ impl ClientInput {
 #[ts(
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
+pub struct GiantCandySnapshot {
+    pub position: [f32; 3],
+    pub carrier_ids: Vec<String>,
+    pub holder_count: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct KnockoutZoneSnapshot {
+    pub min_x: f32,
+    pub max_x: f32,
+    pub min_z: f32,
+    pub max_z: f32,
+    pub water_level: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct PartyCupStanding {
+    #[ts(type = "string")]
+    pub player_id: Uuid,
+    pub name: String,
+    pub plushie_type: String,
+    pub crowns: u32,
+    pub total_score: u32,
+    pub placement: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
 pub struct PlayerSnapshot {
     #[ts(type = "string")]
     pub id: Uuid,
@@ -259,6 +302,24 @@ pub struct PlayerSnapshot {
     pub last_processed_input_seq: u32,
     #[serde(default)]
     pub muscle_strength: f32,
+    #[serde(default)]
+    pub dizzy: f32,
+    #[serde(default)]
+    pub ko_remaining: f32,
+    #[serde(default)]
+    pub grab_left_active: bool,
+    #[serde(default)]
+    pub grab_right_active: bool,
+    #[serde(default)]
+    pub held_item: Option<String>,
+    #[serde(default)]
+    pub team_id: Option<u8>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub accessory: String,
+    #[serde(default)]
+    pub is_bot: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -283,6 +344,28 @@ pub struct RoomSnapshot {
     pub podium: Vec<PodiumEntry>,
     #[ts(type = "string | null")]
     pub winner_id: Option<Uuid>,
+    #[serde(default)]
+    pub team_mode: bool,
+    #[serde(default)]
+    pub bot_count: u8,
+    #[serde(default)]
+    pub bot_difficulty: String,
+    #[serde(default)]
+    pub safe_color: Option<String>,
+    #[serde(default)]
+    pub safe_icon: Option<String>,
+    #[serde(default)]
+    pub tile_grid: Option<Vec<Vec<String>>>,
+    #[serde(default)]
+    pub giant_candy: Option<GiantCandySnapshot>,
+    #[serde(default)]
+    pub team_scores: [u32; 2],
+    #[serde(default)]
+    pub knockout_zone: Option<KnockoutZoneSnapshot>,
+    #[serde(default)]
+    pub active_chaos_card: Option<String>,
+    #[serde(default)]
+    pub party_cup_standings: Vec<PartyCupStanding>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -380,6 +463,7 @@ pub enum ServerMessageType {
     ItemUsed,
     ItemDropped,
     GhostHaunt,
+    EmoteTriggered,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -408,6 +492,11 @@ pub enum ClientMessageType {
     Mash,
     Haunt,
     Rematch,
+    UpdateConfig,
+    UpdateCustomization,
+    SelectTeam,
+    ConfigureBots,
+    Emote,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -419,6 +508,55 @@ pub struct JoinRoomPayload {
     pub player_name: String,
     pub plushie_type: String,
     pub is_guest: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct UpdateConfigPayload {
+    pub mode: Option<BMGameMode>,
+    pub map_id: Option<BMMapId>,
+    pub max_rounds: Option<u32>,
+    pub win_target: Option<u32>,
+    pub round_duration_seconds: Option<f32>,
+    pub team_mode: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct UpdateCustomizationPayload {
+    pub plushie_type: Option<String>,
+    pub color: Option<String>,
+    pub accessory: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct SelectTeamPayload {
+    pub team_id: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct ConfigureBotsPayload {
+    pub bot_count: u8,
+    pub bot_difficulty: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct EmotePayload {
+    pub emote_id: Option<String>,
+    pub emote_index: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -434,6 +572,12 @@ pub struct RoomConfig {
     pub round_duration_seconds: f32,
     pub is_private: bool,
     pub password: Option<String>,
+    #[serde(default)]
+    pub team_mode: bool,
+    #[serde(default)]
+    pub bot_count: u8,
+    #[serde(default)]
+    pub bot_difficulty: String,
 }
 
 impl Default for RoomConfig {
@@ -447,6 +591,9 @@ impl Default for RoomConfig {
             round_duration_seconds: 120.0,
             is_private: false,
             password: None,
+            team_mode: false,
+            bot_count: 0,
+            bot_difficulty: "normal".to_string(),
         }
     }
 }
@@ -483,6 +630,9 @@ pub fn render_protocol_ts() -> String {
         BMPlayerState::decl(),
         BMPhase::decl(),
         ClientInput::decl(),
+        GiantCandySnapshot::decl(),
+        KnockoutZoneSnapshot::decl(),
+        PartyCupStanding::decl(),
         PlayerSnapshot::decl(),
         RoomSnapshot::decl(),
         PodiumEntry::decl(),
@@ -494,6 +644,11 @@ pub fn render_protocol_ts() -> String {
         ClientMessage::decl(),
         ClientMessageType::decl(),
         JoinRoomPayload::decl(),
+        UpdateConfigPayload::decl(),
+        UpdateCustomizationPayload::decl(),
+        SelectTeamPayload::decl(),
+        ConfigureBotsPayload::decl(),
+        EmotePayload::decl(),
         RoomConfig::decl(),
     ];
 
@@ -541,16 +696,51 @@ mod tests {
             look_yaw: 1.25,
             last_processed_input_seq: 42,
             muscle_strength: 1.0,
+            dizzy: 35.5,
+            ko_remaining: 0.0,
+            grab_left_active: true,
+            grab_right_active: false,
+            held_item: Some("toy_hammer".to_string()),
+            team_id: Some(0),
+            color: Some("#FF6B6B".to_string()),
+            accessory: "crown".to_string(),
+            is_bot: false,
         }
     }
 
     #[test]
     fn bm_input_flags_bitmask_roundtrip() {
-        let combined =
-            BMInputFlags::MOVE_LEFT | BMInputFlags::JUMP | BMInputFlags::SLAP | BMInputFlags::HAUNT;
+        let combined = BMInputFlags::MOVE_LEFT
+            | BMInputFlags::JUMP
+            | BMInputFlags::SLAP
+            | BMInputFlags::HAUNT
+            | BMInputFlags::GRAB_LEFT
+            | BMInputFlags::GRAB_RIGHT
+            | BMInputFlags::CHARGED_SLAP
+            | BMInputFlags::KICK
+            | BMInputFlags::HEADBUTT
+            | BMInputFlags::DROPKICK
+            | BMInputFlags::WAKE_UP;
         let bits = combined.to_u32();
-        assert_eq!(bits, (1 << 0) | (1 << 4) | (1 << 6) | (1 << 13));
+        assert_eq!(
+            bits,
+            (1 << 0)
+                | (1 << 4)
+                | (1 << 6)
+                | (1 << 13)
+                | (1 << 14)
+                | (1 << 15)
+                | (1 << 16)
+                | (1 << 17)
+                | (1 << 18)
+                | (1 << 19)
+                | (1 << 20)
+        );
         assert_eq!(BMInputFlags::from_u32(bits), combined);
+
+        // Legacy bit positions stay intact.
+        assert_eq!(BMInputFlags::GRAB.to_u32(), 1 << 7);
+        assert_eq!(BMInputFlags::SLAP.to_u32(), 1 << 6);
 
         // Unknown high bits must be truncated cleanly rather than leaking invalid state.
         let with_unknown = bits | (1 << 31);
@@ -564,8 +754,17 @@ mod tests {
 
         // String bitflags format and bincode u32 encoding also deserialize cleanly.
         let from_text: BMInputFlags =
-            serde_json::from_str("\"MOVE_LEFT | JUMP | SLAP | HAUNT\"").expect("parse flag text");
-        assert_eq!(from_text, combined);
+            serde_json::from_str("\"MOVE_LEFT | JUMP | SLAP | HAUNT | GRAB_LEFT | WAKE_UP\"")
+                .expect("parse flag text");
+        assert_eq!(
+            from_text,
+            BMInputFlags::MOVE_LEFT
+                | BMInputFlags::JUMP
+                | BMInputFlags::SLAP
+                | BMInputFlags::HAUNT
+                | BMInputFlags::GRAB_LEFT
+                | BMInputFlags::WAKE_UP
+        );
         let bin = bincode::serialize(&combined).expect("bincode serialize BMInputFlags");
         let from_bin: BMInputFlags =
             bincode::deserialize(&bin).expect("bincode deserialize BMInputFlags");
@@ -614,14 +813,36 @@ mod tests {
         assert_eq!(roundtrip.last_processed_input_seq, 42);
         assert_eq!(roundtrip.rig_poses, Some(rig_poses));
 
-        // Omitting `last_processed_input_seq` and `look_yaw` must fall back to #[serde(default)].
+        // Omitting Wave 3/4 optional fields must fall back to #[serde(default)].
         let obj = json_value.as_object_mut().expect("JSON object");
-        obj.remove("last_processed_input_seq");
-        obj.remove("look_yaw");
+        for field in [
+            "last_processed_input_seq",
+            "look_yaw",
+            "dizzy",
+            "ko_remaining",
+            "grab_left_active",
+            "grab_right_active",
+            "held_item",
+            "team_id",
+            "color",
+            "accessory",
+            "is_bot",
+        ] {
+            obj.remove(field);
+        }
         let legacy: PlayerSnapshot =
             serde_json::from_value(json_value).expect("deserialize legacy PlayerSnapshot");
         assert_eq!(legacy.last_processed_input_seq, 0);
         assert_eq!(legacy.look_yaw, 0.0);
+        assert_eq!(legacy.dizzy, 0.0);
+        assert_eq!(legacy.ko_remaining, 0.0);
+        assert!(!legacy.grab_left_active);
+        assert!(!legacy.grab_right_active);
+        assert_eq!(legacy.held_item, None);
+        assert_eq!(legacy.team_id, None);
+        assert_eq!(legacy.color, None);
+        assert_eq!(legacy.accessory, "");
+        assert!(!legacy.is_bot);
 
         // `rig_poses: None` must also survive JSON + bincode roundtrip cleanly.
         let compact = sample_player(id, None);
@@ -630,6 +851,8 @@ mod tests {
             bincode::deserialize(&bytes).expect("bincode deserialize PlayerSnapshot");
         assert_eq!(decoded_bin.rig_poses, None);
         assert_eq!(decoded_bin.last_processed_input_seq, 42);
+        assert_eq!(decoded_bin.accessory, "crown");
+        assert!(decoded_bin.grab_left_active);
     }
 
     #[test]
@@ -687,6 +910,34 @@ mod tests {
                 is_eliminated: false,
             }],
             winner_id: Some(p1),
+            team_mode: true,
+            bot_count: 2,
+            bot_difficulty: "chaotic".to_string(),
+            safe_color: Some("yellow".to_string()),
+            safe_icon: Some("star".to_string()),
+            tile_grid: Some(vec![vec!["yellow".to_string(); 12]; 8]),
+            giant_candy: Some(GiantCandySnapshot {
+                position: [0.5, 0.6, -0.5],
+                carrier_ids: vec![p1.to_string()],
+                holder_count: 1,
+            }),
+            team_scores: [4, 2],
+            knockout_zone: Some(KnockoutZoneSnapshot {
+                min_x: -5.0,
+                max_x: 5.0,
+                min_z: -3.5,
+                max_z: 3.5,
+                water_level: -0.5,
+            }),
+            active_chaos_card: Some("low_gravity".to_string()),
+            party_cup_standings: vec![PartyCupStanding {
+                player_id: p1,
+                name: "Bơ".to_string(),
+                plushie_type: "bo".to_string(),
+                crowns: 2,
+                total_score: 215,
+                placement: 1,
+            }],
         };
 
         let json_str = serde_json::to_string(&json_room).expect("JSON serialize RoomSnapshot");
@@ -703,6 +954,16 @@ mod tests {
         assert_eq!(from_json.ghosts[0].player_id, p1);
         assert_eq!(from_json.podium[0].placement, 1);
         assert_eq!(from_json.winner_id, Some(p1));
+        assert!(from_json.team_mode);
+        assert_eq!(from_json.bot_count, 2);
+        assert_eq!(from_json.bot_difficulty, "chaotic");
+        assert_eq!(from_json.safe_icon.as_deref(), Some("star"));
+        assert_eq!(from_json.team_scores, [4, 2]);
+        assert_eq!(
+            from_json.giant_candy.as_ref().map(|g| g.holder_count),
+            Some(1)
+        );
+        assert_eq!(from_json.party_cup_standings.len(), 1);
 
         // Bincode is non-self-describing and does not support serde_json::Value (`HazardSnapshot.params`),
         // so binary snapshot roundtrip validates snapshots without untyped JSON hazard params.
@@ -715,6 +976,8 @@ mod tests {
         assert_eq!(from_bin.tick, 1200);
         assert_eq!(from_bin.players[0].id, p1);
         assert_eq!(from_bin.players[0].last_processed_input_seq, 42);
+        assert_eq!(from_bin.players[0].dizzy, 35.5);
+        assert_eq!(from_bin.players[0].team_id, Some(0));
         assert_eq!(
             from_bin.players[0].rig_poses.as_ref().map(Vec::len),
             Some(RIG_BONE_COUNT)
@@ -722,6 +985,9 @@ mod tests {
         assert_eq!(from_bin.ground_items[0].item_type, "toy_hammer");
         assert_eq!(from_bin.ghosts[0].id, ghost1);
         assert_eq!(from_bin.winner_id, Some(p1));
+        assert_eq!(from_bin.team_scores, [4, 2]);
+        assert_eq!(from_bin.safe_color.as_deref(), Some("yellow"));
+        assert_eq!(from_bin.active_chaos_card.as_deref(), Some("low_gravity"));
     }
 
     #[test]
@@ -730,31 +996,50 @@ mod tests {
         assert_eq!(cfg.mode, BMGameMode::PlushieKnockout);
         assert_eq!(cfg.map_id, BMMapId::SteamingDimsumTable);
         assert_eq!(cfg.max_players, 8);
+        assert!(!cfg.team_mode);
+        assert_eq!(cfg.bot_count, 0);
+        assert_eq!(cfg.bot_difficulty, "normal");
+
+        // Legacy RoomConfig JSON without team/bot fields still deserializes cleanly.
+        let legacy_cfg_json = serde_json::json!({
+            "mode": "color_rush",
+            "map_id": "gummy_spring_box",
+            "max_players": 8,
+            "max_rounds": 3,
+            "win_target": 2,
+            "round_duration_seconds": 90.0,
+            "is_private": false,
+            "password": null
+        });
+        let legacy_cfg: RoomConfig =
+            serde_json::from_value(legacy_cfg_json).expect("legacy RoomConfig");
+        assert!(!legacy_cfg.team_mode);
+        assert_eq!(legacy_cfg.bot_count, 0);
+        assert_eq!(legacy_cfg.bot_difficulty, "");
 
         let srv = ServerMessage {
-            message_type: ServerMessageType::GhostHaunt,
-            payload: serde_json::json!({ "force": 12.0 }),
+            message_type: ServerMessageType::EmoteTriggered,
+            payload: serde_json::json!({ "emote_id": "emote_1" }),
         };
         let srv_json = serde_json::to_value(&srv).expect("serialize ServerMessage");
-        assert_eq!(srv_json["message_type"], "ghost_haunt");
+        assert_eq!(srv_json["message_type"], "emote_triggered");
 
         let cli = ClientMessage {
-            message_type: ClientMessageType::JoinRoom,
-            payload: serde_json::to_value(JoinRoomPayload {
-                room_code: "ABCD12".to_string(),
-                player_name: "Miu".to_string(),
-                plushie_type: "miu".to_string(),
-                is_guest: false,
+            message_type: ClientMessageType::ConfigureBots,
+            payload: serde_json::to_value(ConfigureBotsPayload {
+                bot_count: 3,
+                bot_difficulty: Some("chaotic".to_string()),
             })
-            .expect("serialize JoinRoomPayload"),
+            .expect("serialize ConfigureBotsPayload"),
         };
         let cli_json = serde_json::to_string(&cli).expect("serialize ClientMessage");
         let cli_decoded: ClientMessage =
             serde_json::from_str(&cli_json).expect("deserialize ClientMessage");
-        assert_eq!(cli_decoded.message_type, ClientMessageType::JoinRoom);
-        let join: JoinRoomPayload =
-            serde_json::from_value(cli_decoded.payload).expect("deserialize JoinRoomPayload");
-        assert_eq!(join.room_code, "ABCD12");
+        assert_eq!(cli_decoded.message_type, ClientMessageType::ConfigureBots);
+        let bots: ConfigureBotsPayload =
+            serde_json::from_value(cli_decoded.payload).expect("deserialize ConfigureBotsPayload");
+        assert_eq!(bots.bot_count, 3);
+        assert_eq!(bots.bot_difficulty.as_deref(), Some("chaotic"));
     }
 
     #[test]
@@ -768,6 +1053,9 @@ mod tests {
             "export type BMPlayerState =",
             "export type BMPhase =",
             "export type ClientInput =",
+            "export type GiantCandySnapshot =",
+            "export type KnockoutZoneSnapshot =",
+            "export type PartyCupStanding =",
             "export type PlayerSnapshot =",
             "export type RoomSnapshot =",
             "export type PodiumEntry =",
@@ -779,6 +1067,11 @@ mod tests {
             "export type ClientMessage =",
             "export type ClientMessageType =",
             "export type JoinRoomPayload =",
+            "export type UpdateConfigPayload =",
+            "export type UpdateCustomizationPayload =",
+            "export type SelectTeamPayload =",
+            "export type ConfigureBotsPayload =",
+            "export type EmotePayload =",
             "export type RoomConfig =",
         ] {
             assert!(
@@ -802,6 +1095,14 @@ mod tests {
         assert!(
             rendered.contains("muscle_strength: number"),
             "PlayerSnapshot.muscle_strength must be exported"
+        );
+        assert!(
+            rendered.contains("\"emote_triggered\""),
+            "ServerMessageType::EmoteTriggered must be exported"
+        );
+        assert!(
+            rendered.contains("\"update_config\""),
+            "ClientMessageType::UpdateConfig must be exported"
         );
         assert!(
             rendered.contains("\"item_used\""),
@@ -891,6 +1192,17 @@ mod tests {
             ghosts: vec![],
             podium: vec![],
             winner_id: None,
+            team_mode: false,
+            bot_count: 0,
+            bot_difficulty: "normal".to_string(),
+            safe_color: None,
+            safe_icon: None,
+            tile_grid: None,
+            giant_candy: None,
+            team_scores: [0, 0],
+            knockout_zone: None,
+            active_chaos_card: None,
+            party_cup_standings: vec![],
         };
 
         let compact = CompactRoomSnapshot::from_snapshot(&room);
@@ -909,6 +1221,8 @@ mod tests {
                     Some(RIG_BONE_COUNT)
                 );
                 assert_eq!(restored.hazards[0].params["move_range"], 2.0);
+                assert_eq!(restored.players[0].dizzy, 35.5);
+                assert_eq!(restored.players[0].held_item.as_deref(), Some("toy_hammer"));
             }
             other => panic!("unexpected payload: {other:?}"),
         }

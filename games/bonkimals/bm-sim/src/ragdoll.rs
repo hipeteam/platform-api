@@ -1,8 +1,8 @@
+use crate::pose_library::{sample_pose_targets, ClipId};
 use bm_protocol::{BMPlayerState, RIG_BONE_COUNT};
 use nalgebra::{Point3, Vector3};
 use rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::f32::consts::PI;
 use uuid::Uuid;
 
 pub const PLAYER_CAPSULE_RADIUS: f32 = 0.5;
@@ -268,6 +268,43 @@ fn base_shape_for_bone(idx: usize, scale: f32) -> SharedShape {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum HandGrabTarget {
+    PlayerLimb {
+        player_id: Uuid,
+        body_handle: RigidBodyHandle,
+    },
+    GroundItem {
+        item_id: Uuid,
+        body_handle: RigidBodyHandle,
+    },
+    WallLedge {
+        body_handle: RigidBodyHandle,
+        point: [f32; 3],
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HandGrab {
+    pub joint_handle: ImpulseJointHandle,
+    pub target: HandGrabTarget,
+    pub break_force: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CombatMove {
+    PunchL,
+    PunchR,
+    ChargeWindup,
+    ChargedPunch,
+    Headbutt,
+    Kick,
+    Dropkick,
+    CarryOverhead,
+    Throw,
+    WakeUpOther,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerPhysics {
     pub body_handle: RigidBodyHandle,
     pub collider_handle: ColliderHandle,
@@ -283,6 +320,11 @@ pub struct PlayerPhysics {
     pub last_slap_time: f32,
     pub grab_target: Option<Uuid>,
     pub grab_joint: Option<ImpulseJointHandle>,
+    pub left_grab: Option<HandGrab>,
+    pub right_grab: Option<HandGrab>,
+    pub prev_grab_left_held: bool,
+    pub prev_grab_right_held: bool,
+    pub prev_legacy_grab_held: bool,
     pub is_grounded: bool,
     pub jump_cooldown: f32,
     pub dash_cooldown: f32,
@@ -292,6 +334,17 @@ pub struct PlayerPhysics {
     pub recovery_timer: f32,
     pub recovery_start_muscle: f32,
     pub muscle_strength: f32,
+    pub dizzy: f32,
+    pub ko_remaining: f32,
+    pub dizzy_decay_delay: f32,
+    pub slap_charge_time: f32,
+    pub slap_was_held: bool,
+    pub next_punch_left: bool,
+    pub active_move: Option<CombatMove>,
+    pub active_move_timer: f32,
+    pub active_clip_override: Option<(ClipId, f32)>,
+    pub freeze_timer: f32,
+    pub taser_timer: f32,
     pub ledge_grab_state: LedgeGrabState,
     pub ledge_contact_normal: Option<Vector3<f32>>,
     pub ledge_contact_point: Option<Vector3<f32>>,
@@ -304,21 +357,25 @@ pub struct PlayerPhysics {
     pub last_processed_input_seq: u32,
     pub anim_time: f32,
     pub wants_climb: bool,
+    pub team_id: Option<u8>,
+    pub color: Option<String>,
+    pub accessory: String,
+    pub is_bot: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct PoseTargets {
-    spine: [f32; 3],
-    chest: [f32; 3],
-    head: [f32; 3],
-    shoulder_l: [f32; 3],
-    elbow_l: f32,
-    shoulder_r: [f32; 3],
-    elbow_r: f32,
-    hip_l: [f32; 3],
-    knee_l: f32,
-    hip_r: [f32; 3],
-    knee_r: f32,
+pub struct PoseTargets {
+    pub spine: [f32; 3],
+    pub chest: [f32; 3],
+    pub head: [f32; 3],
+    pub shoulder_l: [f32; 3],
+    pub elbow_l: f32,
+    pub shoulder_r: [f32; 3],
+    pub elbow_r: f32,
+    pub hip_l: [f32; 3],
+    pub knee_l: f32,
+    pub hip_r: [f32; 3],
+    pub knee_r: f32,
 }
 
 impl Default for PoseTargets {
@@ -387,8 +444,10 @@ impl RigBuilder {
                 .density(densities[idx])
                 .collision_groups(groups);
 
-            if is_pelvis {
-                cb = cb.active_events(ActiveEvents::CONTACT_FORCE_EVENTS);
+            if is_pelvis || idx == bone_idx::HEAD || idx == bone_idx::CHEST {
+                cb = cb
+                    .active_events(ActiveEvents::CONTACT_FORCE_EVENTS)
+                    .contact_force_event_threshold(12.0);
             }
 
             let ch = collider_set.insert_with_parent(cb.build(), bh, rigid_body_set);
@@ -432,7 +491,7 @@ impl RigBuilder {
         let j_shoulder_l = impulse_joint_set.insert(
             bones[bone_idx::CHEST],
             bones[bone_idx::UPPER_ARM_L],
-            make_spherical(joint_idx::SHOULDER_L, [-1.5, 1.5], [-1.5, 1.5], [-1.4, 1.4]),
+            make_spherical(joint_idx::SHOULDER_L, [-2.4, 2.4], [-1.8, 1.8], [-1.4, 1.4]),
             true,
         );
         let j_elbow_l = {
@@ -454,7 +513,7 @@ impl RigBuilder {
         let j_shoulder_r = impulse_joint_set.insert(
             bones[bone_idx::CHEST],
             bones[bone_idx::UPPER_ARM_R],
-            make_spherical(joint_idx::SHOULDER_R, [-1.5, 1.5], [-1.5, 1.5], [-1.4, 1.4]),
+            make_spherical(joint_idx::SHOULDER_R, [-2.4, 2.4], [-1.8, 1.8], [-1.4, 1.4]),
             true,
         );
         let j_elbow_r = {
@@ -572,96 +631,93 @@ impl RigBuilder {
         Self::apply_pose_targets(rig, impulse_joint_set, &idle, 1.0);
     }
 
-    fn compute_pose_targets(
+    #[allow(clippy::too_many_arguments)]
+    pub fn compute_pose_targets(
         state: BMPlayerState,
         horiz_speed: f32,
         anim_time: f32,
         is_grounded: bool,
+        active_move: Option<CombatMove>,
+        active_move_timer: f32,
+        active_clip_override: Option<(ClipId, f32)>,
+        ko_remaining: f32,
+        grab_left: bool,
+        grab_right: bool,
     ) -> PoseTargets {
-        let mut pose = PoseTargets::default();
-
-        match state {
-            BMPlayerState::Idle | BMPlayerState::Recovering => {
-                let breath = (anim_time * 2.2).sin();
-                pose.chest = [0.03 * breath, 0.0, 0.0];
-                pose.shoulder_l = [0.05, 0.0, 0.85 + 0.04 * breath];
-                pose.shoulder_r = [0.05, 0.0, -0.85 - 0.04 * breath];
-                pose.elbow_l = 0.35;
-                pose.elbow_r = 0.35;
-            }
-            BMPlayerState::Running => {
-                let speed_norm = (horiz_speed / MOVE_SPEED).clamp(0.2, 1.5);
-                let freq = 7.5 + speed_norm * 3.5;
-                let phase = anim_time * freq;
-                let s = phase.sin();
-                let stride = 0.72 * speed_norm.min(1.2);
-                pose.spine = [0.12 * speed_norm.min(1.2), 0.1 * s, 0.0];
-                pose.chest = [0.10 * speed_norm.min(1.2), -0.14 * s, 0.0];
-                pose.head = [-0.15, 0.0, 0.0];
-                pose.hip_l = [stride * s, 0.0, 0.05];
-                pose.hip_r = [-stride * s, 0.0, -0.05];
-                // Dynamic foot-placement stepping targets: swing leg bends knee upward.
-                pose.knee_l = (0.12 + 0.95 * (phase + 0.55).sin().max(0.0)).min(2.1);
-                pose.knee_r = (0.12 + 0.95 * (phase + PI + 0.55).sin().max(0.0)).min(2.1);
-                pose.shoulder_l = [-0.55 * s, 0.0, 0.9];
-                pose.shoulder_r = [0.55 * s, 0.0, -0.9];
-                pose.elbow_l = 0.95;
-                pose.elbow_r = 0.95;
-            }
-            BMPlayerState::Dashing => {
-                let phase = anim_time * 14.0;
-                let s = phase.sin();
-                pose.spine = [0.28, 0.0, 0.0];
-                pose.chest = [0.22, 0.0, 0.0];
-                pose.head = [-0.35, 0.0, 0.0];
-                pose.shoulder_l = [-0.6, -0.25, 0.95];
-                pose.shoulder_r = [-0.6, 0.25, -0.95];
-                pose.elbow_l = 0.45;
-                pose.elbow_r = 0.45;
-                pose.hip_l = [0.8 * s, 0.0, 0.05];
-                pose.hip_r = [-0.8 * s, 0.0, -0.05];
-                pose.knee_l = 0.8;
-                pose.knee_r = 0.8;
-            }
-            BMPlayerState::Jumping => {
-                pose.spine = [0.1, 0.0, 0.0];
-                pose.shoulder_l = [0.45, 0.0, 0.35];
-                pose.shoulder_r = [0.45, 0.0, -0.35];
-                pose.elbow_l = 0.65;
-                pose.elbow_r = 0.65;
-                pose.hip_l = [0.55, 0.0, 0.08];
-                pose.hip_r = [0.45, 0.0, -0.08];
-                pose.knee_l = 1.15;
-                pose.knee_r = 1.05;
-            }
-            BMPlayerState::Slapping | BMPlayerState::Throwing => {
-                pose.spine = [0.08, -0.28, 0.0];
-                pose.chest = [0.10, -0.35, 0.0];
-                pose.shoulder_r = [1.05, 0.3, -0.25];
-                pose.elbow_r = 0.25;
-                pose.shoulder_l = [-0.3, 0.0, 0.9];
-                pose.elbow_l = 0.8;
-            }
-            BMPlayerState::Grabbing
-            | BMPlayerState::LedgeHanging
-            | BMPlayerState::LedgeClimbing => {
-                pose.spine = [0.15, 0.0, 0.0];
-                pose.shoulder_l = [0.85, 0.35, 0.25];
-                pose.shoulder_r = [0.85, -0.35, -0.25];
-                pose.elbow_l = 0.7;
-                pose.elbow_r = 0.7;
-                if !is_grounded {
-                    pose.hip_l = [0.4, 0.0, 0.08];
-                    pose.hip_r = [0.4, 0.0, -0.08];
-                    pose.knee_l = 0.9;
-                    pose.knee_r = 0.9;
+        let (clip, t) = if let Some((clip, t)) = active_clip_override {
+            (clip, t)
+        } else if ko_remaining > 0.0 {
+            (ClipId::KoSleep, anim_time)
+        } else if let Some(mv) = active_move {
+            let clip = match mv {
+                CombatMove::PunchL => ClipId::PunchL,
+                CombatMove::PunchR => ClipId::PunchR,
+                CombatMove::ChargeWindup | CombatMove::ChargedPunch => ClipId::ChargePunch,
+                CombatMove::Headbutt => ClipId::Headbutt,
+                CombatMove::Kick => ClipId::Kick,
+                CombatMove::Dropkick => ClipId::Dropkick,
+                CombatMove::CarryOverhead => ClipId::CarryOverhead,
+                CombatMove::Throw => ClipId::Throw,
+                CombatMove::WakeUpOther => ClipId::WakeUpOther,
+            };
+            (clip, active_move_timer)
+        } else {
+            match state {
+                BMPlayerState::Idle => (
+                    if anim_time > 8.0 {
+                        ClipId::IdleBored
+                    } else {
+                        ClipId::Idle
+                    },
+                    anim_time,
+                ),
+                BMPlayerState::Recovering => (ClipId::GetUpFront, anim_time),
+                BMPlayerState::Running => (
+                    if horiz_speed > MOVE_SPEED * 0.85 {
+                        ClipId::Run
+                    } else {
+                        ClipId::Walk
+                    },
+                    anim_time,
+                ),
+                BMPlayerState::Dashing => (ClipId::Sprint, anim_time),
+                BMPlayerState::Jumping => (ClipId::JumpAir, anim_time),
+                BMPlayerState::Slapping => (ClipId::PunchR, anim_time),
+                BMPlayerState::Throwing => (ClipId::Throw, anim_time),
+                BMPlayerState::Grabbing => {
+                    if grab_left && grab_right {
+                        (ClipId::CarryOverhead, anim_time)
+                    } else if grab_left {
+                        (ClipId::GrabReachL, anim_time)
+                    } else {
+                        (ClipId::GrabReachR, anim_time)
+                    }
                 }
+                BMPlayerState::LedgeHanging => (ClipId::Hang, anim_time),
+                BMPlayerState::LedgeClimbing => (ClipId::Climb, anim_time),
+                BMPlayerState::Stunned | BMPlayerState::Tumbling => {
+                    (ClipId::StunnedLoop, anim_time)
+                }
+                BMPlayerState::Ragdoll => (ClipId::KoSleep, anim_time),
+                BMPlayerState::Eliminated | BMPlayerState::Ghost => (ClipId::GhostFloat, anim_time),
             }
-            BMPlayerState::Stunned
-            | BMPlayerState::Tumbling
-            | BMPlayerState::Ragdoll
-            | BMPlayerState::Eliminated
-            | BMPlayerState::Ghost => {}
+        };
+
+        let mut pose = sample_pose_targets(clip, t);
+
+        if state == BMPlayerState::Running
+            && active_move.is_none()
+            && active_clip_override.is_none()
+        {
+            let speed_norm = (horiz_speed / MOVE_SPEED).clamp(0.2, 1.5);
+            let freq = 7.5 + speed_norm * 3.5;
+            let phase = anim_time * freq;
+            pose.knee_l = pose
+                .knee_l
+                .max((0.12 + 0.85 * (phase + 0.55).sin().max(0.0)).min(2.1));
+            pose.knee_r = pose
+                .knee_r
+                .max((0.12 + 0.85 * (phase + std::f32::consts::PI + 0.55).sin().max(0.0)).min(2.1));
         }
 
         if !is_grounded
@@ -801,7 +857,7 @@ impl RigBuilder {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn drive_active_ragdoll(
+    pub fn drive_active_ragdoll_with_context(
         rig: &RigHandles,
         rigid_body_set: &mut RigidBodySet,
         impulse_joint_set: &mut ImpulseJointSet,
@@ -813,6 +869,12 @@ impl RigBuilder {
         anim_time: f32,
         look_yaw: f32,
         fixed_timestep: f32,
+        active_move: Option<CombatMove>,
+        active_move_timer: f32,
+        active_clip_override: Option<(ClipId, f32)>,
+        ko_remaining: f32,
+        grab_left: bool,
+        grab_right: bool,
     ) {
         let effective_state = if state == BMPlayerState::Idle && horiz_speed > 0.35 && is_grounded {
             BMPlayerState::Running
@@ -820,7 +882,18 @@ impl RigBuilder {
             state
         };
 
-        let pose = Self::compute_pose_targets(effective_state, horiz_speed, anim_time, is_grounded);
+        let pose = Self::compute_pose_targets(
+            effective_state,
+            horiz_speed,
+            anim_time,
+            is_grounded,
+            active_move,
+            active_move_timer,
+            active_clip_override,
+            ko_remaining,
+            grab_left,
+            grab_right,
+        );
         Self::apply_pose_targets(rig, impulse_joint_set, &pose, muscle_strength);
 
         let stabilize = (upright_correction * muscle_strength).clamp(0.0, 1.0);
@@ -844,6 +917,41 @@ impl RigBuilder {
                 0.7,
             );
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn drive_active_ragdoll(
+        rig: &RigHandles,
+        rigid_body_set: &mut RigidBodySet,
+        impulse_joint_set: &mut ImpulseJointSet,
+        state: BMPlayerState,
+        muscle_strength: f32,
+        upright_correction: f32,
+        is_grounded: bool,
+        horiz_speed: f32,
+        anim_time: f32,
+        look_yaw: f32,
+        fixed_timestep: f32,
+    ) {
+        Self::drive_active_ragdoll_with_context(
+            rig,
+            rigid_body_set,
+            impulse_joint_set,
+            state,
+            muscle_strength,
+            upright_correction,
+            is_grounded,
+            horiz_speed,
+            anim_time,
+            look_yaw,
+            fixed_timestep,
+            None,
+            0.0,
+            None,
+            0.0,
+            false,
+            false,
+        );
     }
 
     pub fn apply_pd_upright(
@@ -934,6 +1042,19 @@ pub fn default_target_muscle_strength(state: BMPlayerState) -> f32 {
 }
 
 pub fn update_player_muscle_strength(player: &mut PlayerPhysics, dt: f32) {
+    if player.ko_remaining > 0.0 {
+        player.muscle_strength = 0.0;
+        return;
+    }
+    if player.taser_timer > 0.0 {
+        player.muscle_strength = 0.1;
+        return;
+    }
+    if player.freeze_timer > 0.0 {
+        player.muscle_strength = 0.05;
+        return;
+    }
+
     if player.state == BMPlayerState::Recovering {
         let progress = (1.0 - player.recovery_timer / RECOVERY_DURATION_SECS).clamp(0.0, 1.0);
         let start = player.recovery_start_muscle.clamp(0.0, 1.0);

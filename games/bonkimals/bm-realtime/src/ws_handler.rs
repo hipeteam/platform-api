@@ -3,18 +3,15 @@ use axum::{
     http::{header, StatusCode},
     response::IntoResponse,
 };
-use bm_protocol::{
-    decode_binary_packet, BMInputFlags, BinaryPacketPayload, ClientInput, ClientMessage,
-    ClientMessageType, JoinRoomPayload, ServerMessage, ServerMessageType,
-};
+use bm_protocol::{decode_binary_packet, BinaryPacketPayload, ServerMessage, ServerMessageType};
 use futures::{SinkExt, StreamExt};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::http_routes::AppState;
-use crate::match_actor::spawn_room_actor;
-use crate::room_types::{RoomBroadcast, RoomError};
+use crate::room_types::RoomBroadcast;
+use crate::ws_dispatch::{handle_client_text_message, DispatchFlow};
 
 pub const MAX_MASH_PER_MESSAGE: u32 = 10;
 
@@ -61,13 +58,17 @@ pub fn clamp_mash_count(raw: u64) -> u32 {
     raw.min(MAX_MASH_PER_MESSAGE as u64) as u32
 }
 
-fn send_direct_msg(tx: &mpsc::UnboundedSender<RoomBroadcast>, msg: &ServerMessage) {
+pub(crate) fn send_direct_msg(tx: &mpsc::UnboundedSender<RoomBroadcast>, msg: &ServerMessage) {
     if let Ok(json) = serde_json::to_string(msg) {
         let _ = tx.send(RoomBroadcast::Text(json));
     }
 }
 
-fn send_direct_error(tx: &mpsc::UnboundedSender<RoomBroadcast>, error: &str, detail: Option<&str>) {
+pub(crate) fn send_direct_error(
+    tx: &mpsc::UnboundedSender<RoomBroadcast>,
+    error: &str,
+    detail: Option<&str>,
+) {
     let payload = match detail {
         Some(d) => serde_json::json!({ "error": error, "detail": d }),
         None => serde_json::json!({ "error": error }),
@@ -81,7 +82,7 @@ fn send_direct_error(tx: &mpsc::UnboundedSender<RoomBroadcast>, error: &str, det
     );
 }
 
-async fn resolve_ws_player_id(
+pub(crate) async fn resolve_ws_player_id(
     state: &AppState,
     ticket_token: Option<&str>,
     room_code: &str,
@@ -207,170 +208,21 @@ async fn handle_websocket(
                 }
             }
             Ok(Message::Text(text)) => {
-                let Ok(client_msg) = serde_json::from_str::<ClientMessage>(&text) else {
-                    continue;
-                };
-                match client_msg.message_type {
-                    ClientMessageType::JoinRoom => {
-                        if player_id.is_none() {
-                            if let Ok(payload) =
-                                serde_json::from_value::<JoinRoomPayload>(client_msg.payload)
-                            {
-                                let Some(pid) = resolve_ws_player_id(
-                                    &state,
-                                    ticket_token.as_deref(),
-                                    &room_code,
-                                    &direct_tx,
-                                )
-                                .await
-                                else {
-                                    continue;
-                                };
-                                player_id = Some(pid);
-                                let joined = match room_manager.join_room(
-                                    &room_code,
-                                    pid,
-                                    payload.player_name,
-                                    payload.plushie_type,
-                                    None,
-                                    payload.is_guest,
-                                ) {
-                                    Ok(()) => true,
-                                    Err(RoomError::AlreadyInRoom) => {
-                                        room_manager.reconnect_member(&room_code, pid).is_ok()
-                                    }
-                                    Err(e) => {
-                                        send_direct_error(&direct_tx, &e.to_string(), None);
-                                        false
-                                    }
-                                };
-                                if joined {
-                                    send_direct_msg(
-                                        &direct_tx,
-                                        &ServerMessage {
-                                            message_type: ServerMessageType::Welcome,
-                                            payload: serde_json::json!({
-                                                "player_id": pid,
-                                                "room_code": room_code,
-                                            }),
-                                        },
-                                    );
-                                    room_manager.broadcast_room_state(&room_code);
-                                }
-                            }
-                        }
-                    }
-                    ClientMessageType::LeaveRoom => {
-                        if let Some(pid) = player_id {
-                            explicit_left = true;
-                            let _ = room_manager.leave_room(pid);
-                            room_manager.broadcast_room_state(&room_code);
-                            break;
-                        }
-                    }
-                    ClientMessageType::Input => {
-                        if let Some(pid) = player_id {
-                            if let Ok(mut input) =
-                                serde_json::from_value::<ClientInput>(client_msg.payload)
-                            {
-                                input.player_id = pid;
-                                if let Some(room_arc) = room_manager.get_room(&room_code) {
-                                    let mut room = room_arc.write();
-                                    if let Some(sim) = &mut room.simulation {
-                                        sim.queue_input(input);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    ClientMessageType::Ready => {
-                        if let Some(pid) = player_id {
-                            let ready = client_msg
-                                .payload
-                                .get("ready")
-                                .and_then(|v| v.as_bool())
-                                .unwrap_or(false);
-                            if room_manager.set_ready(pid, ready).is_ok() {
-                                room_manager.broadcast_room_state(&room_code);
-                            }
-                        }
-                    }
-                    ClientMessageType::RequestStart => {
-                        if let Some(pid) = player_id {
-                            match room_manager.start_game(pid) {
-                                Ok(()) => {
-                                    spawn_room_actor(room_code.clone(), state.clone());
-                                    room_manager.broadcast_room_state(&room_code);
-                                }
-                                Err(e) => send_direct_error(&direct_tx, &e.to_string(), None),
-                            }
-                        }
-                    }
-                    ClientMessageType::Rematch => {
-                        if let Some(pid) = player_id {
-                            match room_manager.rematch(pid) {
-                                Ok(()) => {
-                                    spawn_room_actor(room_code.clone(), state.clone());
-                                    room_manager.broadcast_room_state(&room_code);
-                                }
-                                Err(e) => send_direct_error(&direct_tx, &e.to_string(), None),
-                            }
-                        }
-                    }
-                    ClientMessageType::UseSkill => {
-                        if let Some(pid) = player_id {
-                            let look_yaw = client_msg
-                                .payload
-                                .get("look_yaw")
-                                .and_then(|v| v.as_f64())
-                                .unwrap_or(0.0) as f32;
-                            let mut input = ClientInput::new(pid, 0, 0);
-                            input.flags = BMInputFlags::SKILL;
-                            input.look_yaw = look_yaw;
-                            if let Some(room_arc) = room_manager.get_room(&room_code) {
-                                let mut room = room_arc.write();
-                                if let Some(sim) = &mut room.simulation {
-                                    sim.queue_input(input);
-                                }
-                            }
-                        }
-                    }
-                    ClientMessageType::Mash => {
-                        if let Some(pid) = player_id {
-                            let raw = client_msg
-                                .payload
-                                .get("count")
-                                .and_then(|v| v.as_u64())
-                                .unwrap_or(1);
-                            let capped = clamp_mash_count(raw);
-                            if let Some(room_arc) = room_manager.get_room(&room_code) {
-                                let mut room = room_arc.write();
-                                if let Some(sim) = &mut room.simulation {
-                                    for _ in 0..capped {
-                                        let mut input = ClientInput::new(pid, 0, 0);
-                                        input.flags = BMInputFlags::MASH;
-                                        sim.queue_input(input);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    ClientMessageType::Haunt => {
-                        if let Some(pid) = player_id {
-                            let target_id = client_msg
-                                .payload
-                                .get("target_player_id")
-                                .and_then(|v| v.as_str())
-                                .and_then(|s| Uuid::parse_str(s).ok());
-                            if let Some(room_arc) = room_manager.get_room(&room_code) {
-                                let mut room = room_arc.write();
-                                if let Some(sim) = &mut room.simulation {
-                                    sim.queue_haunt(pid, target_id);
-                                }
-                            }
-                        }
-                    }
-                    ClientMessageType::Chat => {}
+                if matches!(
+                    handle_client_text_message(
+                        &state,
+                        &room_manager,
+                        &room_code,
+                        ticket_token.as_deref(),
+                        &direct_tx,
+                        &mut player_id,
+                        &mut explicit_left,
+                        &text,
+                    )
+                    .await,
+                    DispatchFlow::Break
+                ) {
+                    break;
                 }
             }
             Ok(Message::Close(_)) => break,

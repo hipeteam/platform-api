@@ -1,6 +1,7 @@
 //! Typed `sqlx` repository for the AI Hub control-plane and gateway tables.
 
 pub mod accounts;
+pub mod combos;
 pub mod gateway;
 pub mod platform_resets;
 pub mod providers;
@@ -12,6 +13,7 @@ pub mod workspace_members;
 pub mod workspaces;
 
 pub use accounts::*;
+pub use combos::*;
 pub use gateway::*;
 pub use platform_resets::*;
 pub use providers::*;
@@ -49,4 +51,9 @@ pub fn decode_string_array(row: &PgRow, col: &str) -> Vec<String> {
 /// Whether a `sqlx` error is a PostgreSQL unique-violation (SQLSTATE 23505).
 pub fn is_unique_violation(err: &sqlx::Error) -> bool {
     matches!(err, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505"))
+}
+
+/// Whether a `sqlx` error is a PostgreSQL foreign-key violation (SQLSTATE 23503).
+pub fn is_foreign_key_violation(err: &sqlx::Error) -> bool {
+    matches!(err, sqlx::Error::Database(db) if db.code().as_deref() == Some("23503"))
 }

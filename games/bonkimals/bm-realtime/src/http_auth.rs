@@ -27,6 +27,12 @@ pub struct CreateRoomV2Body {
     pub max_players: Option<u8>,
     pub map_id: Option<String>,
     pub win_target: Option<u32>,
+    #[serde(default)]
+    pub team_mode: Option<bool>,
+    #[serde(default)]
+    pub bot_count: Option<u8>,
+    #[serde(default)]
+    pub bot_difficulty: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -63,6 +69,14 @@ pub struct PlayerInfoPublic {
     pub plushie_type: String,
     pub is_host: bool,
     pub is_ready: bool,
+    #[serde(default)]
+    pub team_id: Option<u8>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub accessory: String,
+    #[serde(default)]
+    pub is_bot: bool,
     pub is_guest: bool,
 }
 
@@ -74,6 +88,10 @@ impl From<PlayerInfo> for PlayerInfoPublic {
             plushie_type: p.plushie_type,
             is_host: p.is_host,
             is_ready: p.is_ready,
+            team_id: p.team_id,
+            color: p.color,
+            accessory: p.accessory,
+            is_bot: p.is_bot,
             is_guest: p.is_guest,
         }
     }

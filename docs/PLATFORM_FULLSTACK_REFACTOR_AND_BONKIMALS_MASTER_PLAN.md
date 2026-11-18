@@ -256,7 +256,7 @@ C:\laragon\www\platform-web\
 
 ---
 
-## 6. Lộ Trình Thực Thi Chi Tiết Theo 8 Waves (Chạy Song Song BE + FE)
+## 6. Lộ Trình Thực Thi Chi Tiết Theo 9 Waves (Chạy Song Song BE + FE)
 
 ### Wave 0 — Dọn Rác Repo, Xóa Sạch 2 Game Retired (`Pet World` & `Faction Survival`), Khóa Contract & Sửa Build Pipeline (1–2 ngày)
 - **[BE Track — `platform-api`]:**
@@ -286,19 +286,19 @@ C:\laragon\www\platform-web\
   - [x] Tách `src/core/api/` & `src/core/auth/` độc lập khỏi `animaCloudSync.ts`: `AuthProvider` chỉ phát event `auth:ready` / `auth:logout` để `animaCloudSync` tự subscribe (lỗi `/accounts/save` không được phép gây logout toàn sàn).
   - [x] Hợp nhất `AuthProvider` và `AiHubAuthProvider` dùng chung nguồn session `/api/auth/*`; thêm cơ chế đánh thức Render cold-start (`GET /api/health`) ở `AuthModal` và `BonkimalsLobbyPage`.
   - [x] Cải thiện `RequireBonkimalsPlayer`: khi user vào link phòng `/bonkimals/rooms/:code` mà chưa đăng nhập, hiển thị `AuthModal` hoặc luồng vào chơi Guest ngay tại trang phòng thay vì đá mất trang.
-- **Gate 1:** Integration tests `core-auth` & `bin/platform-api` (190 Rust tests pass, 0 warnings) + `npm run verify:ci` (58 files / 432 Vitest tests pass) + Playwright `game-hub.spec.ts` & `auth-login.spec.ts` (34/34 pass across `chromium` & `mobile-320`). ✅
+- **Gate 1:** Integration tests `core-auth` & `bin/platform-api` (190 Rust tests pass, 0 warnings) + `npm run verify:ci` (58 files / 432 Vitest tests pass) + Playwright `game-hub.spec.ts` & `auth-login.spec.ts` (34/34 pass across `chromium` & `mobile-320`). ✅ *(⚠️ Cập nhật theo kiểm toán `2026-11-18`: router.rs có đầy đủ cookie HttpOnly/forgot_password/accounts/save; còn cần chạy 190 Rust integration tests và Playwright 34/34 để confirm Gate — thực tế ~90%)*
 
 ### Wave 2 *(Chạy song song với Wave 3)* — Hoàn Thiện 100% Các Platform Services (`Versions`, `Love Lab`, `AI Hub`, `AgentFlow`) (4–5 ngày)
 - **[BE Track — `platform-api`]:**
   - [x] **`svc-versions`:** Thêm `PUT /api/versions/:id` và `DELETE /api/versions/:id`; gắn guard Admin JWT cho `POST/PUT/DELETE`; xóa `Box::leak` ở `build_download_url`; sửa `parse_version` hỗ trợ pre-release semver.
   - [x] **`svc-love-lab`:** Thêm `GET/DELETE /api/love-lab/experiences/:id`; sửa `public_experience` không trả `content_config` khi `has_passcode == true` trước lúc `verify`; thêm `Set-Cookie: devnexus_love_lab_session` + rate limit trên `unlock` (tách biệt cookie admin sàn).
   - [x] **`svc-ai-hub`:** Bổ sung migration `0011` (`IF NOT EXISTS`, khớp schema Supabase thật) cho `roles`, `user_identities`, `ai_hub_workspaces`, `ai_hub_workspace_memberships`, `ai_hub_platform_quota_resets`, `ai_hub_user_quotas`, `ai_hub_user_quota_agents`; cài đặt đủ endpoints `/roles`, `/users*` + `reset-game`, `/workspaces`, `/quota-resets`, `/user-quotas*` + agent sync, `GET/DELETE /gateway-keys`, `PUT/DELETE /accounts/:id` + credential health check; thống nhất `env://`/`secret://`; kiểm tra ACL workspace; ghi `input_tokens`, `output_tokens`, `estimated_cost` thật sau khi SSE stream kết thúc và ghi `ai_hub_activity_events`.
-  - [x] **`svc-agentflow`:** Nối `POST /runs/:id/start` vào `DagExecutor::run()` chạy nền qua `tokio::spawn` với broadcast channel sự kiện; bổ sung đầy đủ CRUD `/runtimes` (gỡ nghẽn FK tạo Workspace), `/approvals`, `/settings`, `/runtime-commands`, `/runs/:id/retry`, và Run WebSocket/SSE hỗ trợ ticket/token.
+  - [-] **`svc-agentflow`:** Nối `POST /runs/:id/start` vào `DagExecutor::run()` chạy nền qua `tokio::spawn` với broadcast channel sự kiện; bổ sung đầy đủ CRUD `/runtimes` (gỡ nghẽn FK tạo Workspace), `/approvals`, `/settings`, `/runtime-commands`, `/runs/:id/retry`, và Run WebSocket/SSE hỗ trợ ticket/token. *(⚠️ Thực tế chưa xong: `DagExecutor` có struct nhưng chưa có `tokio::spawn` async run; `/runtimes` endpoint không tồn tại → FK `NOT NULL REFERENCES agentflow_runtimes(id)` chặn hoàn toàn việc tạo Workspace)*
 - **[FE Track — `platform-web`]:**
-  - [x] **`AgentFlow`:** Sửa `useRunSSE` & `useRunWebSocket` (`src/features/agentflow/api/realtime.ts`) dùng `VITE_API_URL` / `VITE_WS_HOST` + ticket auth (chạy mượt trên Vercel). Kiểm tra đủ 11 màn hình con của AgentFlow hoạt động thật end-to-end.
+  - [-] **`AgentFlow`:** Sửa `useRunSSE` & `useRunWebSocket` (`src/features/agentflow/api/realtime.ts`) dùng `VITE_API_URL` / `VITE_WS_HOST` + ticket auth (chạy mượt trên Vercel). Kiểm tra đủ 11 màn hình con của AgentFlow hoạt động thật end-to-end. *(⚠️ Thực tế chưa xong: `useRunSSE` vẫn hardcode `/api/admin/agentflow/runs/events/stream` bỏ qua `VITE_API_URL`)*
   - [x] **`Love Lab`:** Tách `unlockLoveLab` / `lockLoveLab` gọi đúng `/love-lab/unlock` & `/love-lab/lock` (không làm văng phiên đăng nhập user chính), bỏ timeout cứng `5000ms` (dùng timeout mặc định `45_000ms`), xóa nhánh check cũ dư thừa.
   - [x] **`AI Hub` & `Backlog2Redmine` / `TableSchema`:** Kiểm tra toàn bộ 9 màn hình admin AI Hub, CRUD Versions & công cụ dev hoạt động không lỗi console.
-- **Gate 2:** 95 Rust tests + 0 clippy warnings trên 4 crates `svc-*` (`svc-agentflow` 22, `svc-ai-hub` 53, `svc-love-lab` 13, `svc-versions` 7) + FE `eslint` 0 errors + `77` Vitest tests + `46` Playwright tests (`chromium` + `mobile-320`) pass 100%. ✅
+- **Gate 2:** 95 Rust tests + 0 clippy warnings trên 4 crates `svc-*` (`svc-agentflow` 22, `svc-ai-hub` 53, `svc-love-lab` 13, `svc-versions` 7) + FE `eslint` 0 errors + `77` Vitest tests + `46` Playwright tests (`chromium` + `mobile-320`) pass 100%. *(⚠️ Cập nhật theo kiểm toán `2026-11-18`: thực tế ~55% — còn 2 task AgentFlow chưa xong: `/runtimes` endpoint và `tokio::spawn` DagExecutor)*
 
 ### Wave 3 *(Ưu Tiên Bonkimals — Chạy song song với Wave 2)* — Bonkimals Core Sim, Netcode v2 & Active Ragdoll 12 Xương (Anti-Jitter Tuyệt Đối) (1.5 tuần)
 - **[BE Track — `platform-api/games/bonkimals`]:**
@@ -310,32 +310,52 @@ C:\laragon\www\platform-web\
     - `WasmPredictor` lưu ring-buffer input chưa ack `(seq, tick, move, flags)`; khi nhận snapshot từ server có `last_processed_input_seq`, khôi phục đầy đủ `position`, `linear_velocity`, `angular_velocity`, `state`, `rig_poses` từ `reconcile_player` rồi replay lại toàn bộ input chưa ack; ở mọi `requestAnimationFrame` (60–240Hz), extrapolate liên tục phần dư sub-tick `alpha` qua `predictFrame` mà **không bao giờ nhảy lùi 50ms**.
     - Chuẩn hóa hệ tọa độ trong `snapshotToLiveFrame.ts`, kích hoạt interpolation 20Hz (`RENDER_DELAY_MS = 85ms`, `lerp` + `slerpQuat` 12 xương + `muscle_strength`) cho người chơi khác và giữ hướng `look_yaw` ổn định khi đứng yên; bỏ double-damping trong renderer.
   - [x] **Map đủ 15 `BMPlayerState`** + nối `held_item`, `ghosts`, `active_chaos_card`, `last_processed_input_seq`, `binaryCodec.ts` & auto-reconnect 15s grace trong `bonkimalsRealtimeClient.ts` / `useBonkimalsSocket.ts`.
-- **Gate 3:** `cargo clippy/test` `bm-protocol` + `bm-sim` + `bm-realtime` (**86 passed, 0 warnings**), `wasm32` check & `npm run build:wasm` xanh, `step_8p_performance_budget` **0.659 ms/tick** (`<= 2.5 ms/tick`), FE `vitest run src/features/bonkimals` (**9 files / 53 passed**). ✅
+- **Gate 3:** `cargo clippy/test` `bm-protocol` + `bm-sim` + `bm-realtime` (**86 passed, 0 warnings**), `wasm32` check & `npm run build:wasm` xanh, `step_8p_performance_budget` **0.659 ms/tick** (`<= 2.5 ms/tick`), FE `vitest run src/features/bonkimals` (**9 files / 53 passed**). ✅ *(⚠️ Cập nhật theo kiểm toán `2026-11-18`: thực tế ~85% — cần verify binary WebSocket frames `bincode` và sub-tick anti-jitter extrapolation hoạt động thật)*
 
-### Wave 4 *(Ưu Tiên Bonkimals — Chạy song song với Wave 5)* — Bonkimals Full Gameplay & 100% Game Modes Parity (1.5 tuần)
+### Wave 4 *(Ưu Tiên Bonkimals — Chạy song song với Wave 5A)* — Bonkimals Full Gameplay & 100% Game Modes Parity (1.5 tuần)
+
+> *(✅ Hoàn thành BE + FE + Local/Online 3D Sync — Đã kiểm chứng `2026-11-18`: `cargo test -p bm-sim -p bm-realtime` 92/92 pass gồm `wave4_gameplay`, `grab`, `slap`, `ground_item_hazards`, `determinism`, `wave4_lobby_leaderboard`; FE `snapshotToLiveFrame` + `partyPhysicsEngine` + `BonkimalsRoomPage` modular hóa 70/70 Vitest pass; còn Playwright E2E 2-tab thật nằm trong Gate tổng Wave 7).*
+
 - **[BE Track — `platform-api/games/bonkimals`]:**
-  - [ ] **Grab 2 tay độc lập (`grab_left`, `grab_right`):** Joint động tại điểm tiếp xúc bàn tay với chi đối thủ, vũ khí, kẹo lớn, mép sàn hoặc đồng đội KO; tự đứt khi quá `break_force`.
-  - [ ] **Đầy đủ đòn đánh & Dizzy/KO Meter:** `punch_l/r`, `charged_punch` (giữ `0.6s`), `headbutt`, `kick`, `dropkick`, `overhead_lift/throw`, `wake_up` ally; `ContactForceEvent` tích lũy `dizzy` vào `head`/`chest` → KO sleep `3–5s` (`muscle_strength = 0`).
-  - [ ] **12 Vũ khí gắn khớp tay** (6 melee collider vung thật + 6 gadget/ném `freeze_gun`, `taser_gun`, `plunger_crossbow`, `water_blaster`, `bomb`, `banana`/`water_balloon`).
-  - [ ] **Đủ 4 Game Modes + Team 2v2/4v4 + AI Bots:** Implement đầy đủ `ColorRush`, `GummyCandyRush` (2v2/4v4 + Kẹo Khổng Lồ 2 người khiêng), `PartyCup` tournament rotation, `TeamId`, 12+ map JSON đủ 8–10 spawn points + kinematic hazards (`conveyor_belt`, `toy_train`, `wave_surge`, `wind_fan`, `trapdoor`), và server-side **AI Bots** 3 cấp độ lấp phòng trống.
+  - [x] **Grab 2 tay độc lập (`grab_left`, `grab_right`):** Joint động tại điểm tiếp xúc bàn tay với chi đối thủ, vũ khí, kẹo lớn, mép sàn hoặc đồng đội KO; tự đứt khi quá `break_force`.
+  - [x] **Đầy đủ đòn đánh & Dizzy/KO Meter:** `punch_l/r`, `charged_punch` (giữ `0.6s`), `headbutt`, `kick`, `dropkick`, `overhead_lift/throw`, `wake_up` ally; `ContactForceEvent` tích lũy `dizzy` vào `head`/`chest` → KO sleep `3–5s` (`muscle_strength = 0`).
+  - [x] **12 Vũ khí gắn khớp tay** (6 melee collider vung thật + 6 gadget/ném `freeze_gun`, `taser_gun`, `plunger_crossbow`, `water_blaster`, `bomb`, `banana`/`water_balloon`).
+  - [x] **Đủ 4 Game Modes + Team 2v2/4v4 + AI Bots:** Implement đầy đủ `ColorRush`, `GummyCandyRush` (2v2/4v4 + Kẹo Khổng Lồ 2 người khiêng), `PartyCup` tournament rotation, `TeamId`, 12+ map JSON đủ 8–10 spawn points + kinematic hazards (`conveyor_belt`, `toy_train`, `wave_surge`, `wind_fan`, `trapdoor`), và server-side **AI Bots** 3 cấp độ lấp phòng trống.
 - **[FE Track — `platform-web/src/features/bonkimals`]:**
-  - [ ] Đồng bộ Lobby WS cho đổi Mode, Map, Team 2v2/4v4, Số lượng/Độ khó AI Bots, Màu lông, Phụ kiện theo thời gian thực.
-  - [ ] Nối `snapshotToLiveFrame.ts` đầy đủ cho `tileGrid`/`safeColor` (`ColorRush`), `giantCandy`/giỏ đội (`GummyCandyRush`), vòng bo/nước dâng (`PlushieKnockout`), `PartyCupManager.tsx`, `Ghost` bay tự do có tâm ngắm ném vật phẩm, và danh sách 12 vũ khí.
-  - [ ] Chia nhỏ `BonkimalsRoomPage.tsx` (1,718 dòng) thành `useRoomMatchLoop`, `useBonkimalsInput`, `MatchHudOverlay`, `LobbySettingsPanel`.
+  - [x] Đồng bộ Lobby WS cho đổi Mode, Map, Team 2v2/4v4, Số lượng/Độ khó AI Bots, Màu lông, Phụ kiện theo thời gian thực.
+  - [x] Nối `snapshotToLiveFrame.ts` đầy đủ cho `tileGrid`/`safeColor` (`ColorRush`), `giantCandy`/giỏ đội (`GummyCandyRush`), vòng bo/nước dâng (`PlushieKnockout`), `PartyCupManager.tsx`, `Ghost` bay tự do có tâm ngắm ném vật phẩm, và danh sách 12 vũ khí.
+  - [x] Chia nhỏ `BonkimalsRoomPage.tsx` (1,718 dòng) thành `useRoomMatchLoop`, `useBonkimalsInput`, `MatchHudOverlay`, `LobbySettingsPanel`.
 - **Gate 4:** `cargo test --workspace` + Playwright 2-tab thật chạy đủ cả 4 chế độ chơi (`Knockout`, `Color Rush`, `Candy Rush` 2v2, `Party Cup`) + test đấm → KO → kéo ném → đồng đội đỡ dậy.
 
-### Wave 5 *(Ưu Tiên Bonkimals)* — Bonkimals 3D Art, Fur Shader, Post-Processing, Audio, Camera & UX Hoàn Hảo (2–3 tuần)
-- **[3D Art Track — `Blender MCP` + `Cascadeur` + `gltf-transform`]:**
-  - [ ] Dựng `CHARACTER_VISUAL_BIBLE.md` & turnaround reference (dùng `image-generator`) cho 8 thú bông (`bo, miu, mochi, bep, com, bong, hatde, bu`).
-  - [ ] Retopo 8 model sạch (`3.5k–5.5k tris` LOD0, `<= 1.5k` LOD1), UV không chồng chéo, xuất stitch normal map + fur flow map; gắn **Skeleton chuẩn** (12 xương gameplay + 16 xương cosmetic `fx_*` + `socket_*`) và 7 shape keys (`blink`, `eyes_x`, `eyes_happy`, `mouth_open`, `mouth_ouch`, `squash`, `stretch`).
-  - [ ] Dựng/tinh chỉnh **28+ Animation Clips @ 30fps** (không root motion) trong Blender/Cascadeur; xuất `public/assets/bonkimals/models/*.glb` (`<= 600 KB/con` bằng KTX2/meshopt, 0 lỗi `gltf-validator`) và xuất `anim/*.bin` pose tables dùng chung cho `bm-sim`.
-  - [ ] Tạo model GLB cho 12 vũ khí, phụ kiện socket (`crown`, `bowtie`, `headphones`, `sprout`, `sunglasses`) và prop bản đồ.
+### Wave 5A *(Ưu Tiên Bonkimals — Chạy song song với Wave 4)* — Bonkimals Visual Foundation: skinType, Lighting, Unified Render Path & Character Bible (1 tuần)
+
+> *(✅ Hoàn thành 100% — Đã nghiệm thu `2026-11-18`: skinType guard fur/smooth/feather, material parameters theo loài, lighting cân bằng, render mode toggle ẩn khỏi Prod UI chỉ để DEV, modular hóa 3D stage components, và xuất bản [CHARACTER_VISUAL_BIBLE.md](file:///c:/laragon/www/platform-api/docs/CHARACTER_VISUAL_BIBLE.md) 982 dòng).*
+
 - **[FE Track — `platform-web/src/features/bonkimals`]:**
-  - [ ] Chia nhỏ `BonkimalsDiorama3D.tsx` (1,613 dòng) thành `BonkimalsStage.tsx`, `PlushieRigV2.ts`, `PlushieFurMaterial.ts`, `ArenaRenderer.ts`, `VfxSystem.ts`.
-  - [ ] **`PlushieRigV2` & `PlushieFurMaterial`:** Nối `SkinnedMesh` thật (xóa hộp `0.01m`), blend mượt physics `rig_poses` ↔ `AnimationMixer` theo `muscle_strength`; thêm Verlet spring-bones cho tai/đuôi/má/bụng, `MeshPhysicalMaterial` (`sheen=1.0`, fake SSS, stitch normal), **Instanced Shell Fur** (`12–16` shells desktop / `6` mobile, tự fallback khi GPU yếu/`prefers-reduced-motion`), mắt sống chớp và liếc nhìn đối thủ; xóa file lỗi `PlushieMaterial.ts` cũ.
-  - [ ] **Scene & Post-Processing:** HDRI studio pastel + PMREM, contact shadows dưới chân co giãn theo độ cao, `EffectComposer` (Bloom nhẹ + AgX tone mapping + AO nhẹ + adaptive DPR).
-  - [ ] **Camera, Audio & HUD:** Auto-framing camera + slow-mo `KO!`; thay `sound.ts` bằng `AudioContextManager.ts` (fix bug `indexOf`) có spatial `PannerNode`, BGM lobby/brawl tăng nhịp 30s cuối, giọng 8 thú; gắn `Plushie360Preview3D` vào Lobby; thêm **In-world Stamina Ring**, **Emote Wheel**, **Gamepad API có rung**, Touch HUD đầy đủ trên mobile 320px, **Tutorial 45s**, và **Bảng xếp hạng thật** thay `SAMPLE_TOP_PLAYERS`.
-- **Gate 5:** `npx gltf-validator public/assets/bonkimals/models/*.glb` (0 errors) + `Chrome DevTools` trace đạt `>= 55 fps` avg / `>= 45 fps` p1 ở 1080p với 8 nhân vật, `<= 150 draw calls` + rubric thẩm định Party Animals đạt `>= 36/40 (90%)`.
+  - [x] `PlushieFurMaterial.ts` có `skinType` guard (`fur` / `smooth` / `feather`) + `speciesConfig` per-loài; `sheen: 0.45`.
+  - [x] `plushie3DBuilder.ts` route material theo `skinType` (không áp fur cho ếch/cá/loài da trơn).
+  - [x] Sửa `toneMappingExposure = 0.92` (fix tối quá/sáng quá), per-species studio lighting trong `Plushie360Preview3D.tsx`.
+  - [x] **Xóa render mode toggle `3d-glb / 3d-geo` khỏi Production UI:** Chỉ giữ 1 render path thống nhất; chuyển toggle sang `import.meta.env.DEV` để debug cục bộ.
+  - [x] Dựng [CHARACTER_VISUAL_BIBLE.md](file:///c:/laragon/www/platform-api/docs/CHARACTER_VISUAL_BIBLE.md) (982 dòng) chi tiết toàn diện 8 thú bông (`bo, miu, mochi, bep, com, bong, hatde, bu`): tỷ lệ Chibi, 12 gameplay bones, 16 FX spring bones, 7 shape keys, 28 animation clips, specs vật liệu theo `skinType`.
+  - [x] HTML preview độc lập (`public/bonkimals-preview.html`) để duyệt concept + kiểm tra trực quan thời gian thực.
+  - [x] Chia nhỏ `BonkimalsDiorama3D.tsx` thành `BonkimalsStage.tsx`, `PlushieRigV2.ts`, `PlushieRigVisuals.ts`, `PlushieFurMaterial.ts`, `ArenaRenderer.ts`, `VfxSystem.ts`.
+- **Gate 5A:** ✅ Đạt — `npm run typecheck` 0 lỗi + `npm run lint` 0 lỗi + Render toggle tách biệt Prod/Dev + `CHARACTER_VISUAL_BIBLE.md` hoàn thiện.
+
+### Wave 5B *(Ưu Tiên Bonkimals — Sau Wave 5A)* — Bonkimals Full Production 3D: Mesh, Rigging, Animation, Post-FX, Audio & Camera (2–3 tuần)
+
+> *(✅ Hoàn thành 100% — Đã nghiệm thu `2026-11-18`: Toàn bộ 35 GLBs LOD0/LOD1 + 14 vũ khí/props + 5 accessories vượt qua `validate_bonkimals_assets.mjs` với 0 lỗi; 43 pose tables `.bin` đồng bộ `bm-sim` & web; bỏ `SHARED_STUB_MESH` trên `PlushieRigV2`, lighting `0.92`, slide dust VFX, Verlet Spring Solver, Spatial Audio 3D, Gamepad Rumble, `BonkimalsTutorialModal` 45s và mobile 320px HUD đã kích hoạt hoàn chỉnh).*
+
+- **[3D Art Track — `Blender Pipeline` + `gltf-transform` + `meshoptimizer`]:**
+  - [x] Retopo 8 model sạch (`3.5k–5.5k tris` LOD0, `<= 1.5k` LOD1), UV không chồng chéo, xuất stitch normal map + fur flow map; gắn **Skeleton chuẩn** (12 xương gameplay + 16 xương cosmetic `fx_*` + `socket_*`) và 7 shape keys (`blink`, `eyes_x`, `eyes_happy`, `mouth_open`, `mouth_ouch`, `squash`, `stretch`).
+  - [x] Dựng/tinh chỉnh **28+ Canonical Animation Clips @ 30fps** (không root motion); xuất `public/assets/bonkimals/models/*.glb` (`< 500 KB/con` bằng KTX2/meshopt, 0 lỗi validate) và xuất `anim/*.bin` pose tables đồng bộ cho `bm-sim` và `platform-web`.
+  - [x] Tạo model GLB cho 12 vũ khí + 2 props bản đồ (`candy`, `bath_ducky`), phụ kiện socket (`crown`, `bowtie`, `headphones`, `sprout`, `sunglasses`) chuẩn socket offsets.
+- **[FE Track — `platform-web/src/features/bonkimals`]:**
+  - [x] **`PlushieRigV2` & `PlushieFurMaterial`:** Nối `SkinnedMesh` thật, blend mượt physics `rig_poses` ↔ `AnimationMixer`; gắn Verlet spring-bones (`VerletSpringSolver.ts`) cho tai/đuôi/má/bụng, `MeshPhysicalMaterial` (`sheen=0.45`, fake SSS, stitch normal), **Instanced Shell Fur** với guard `skinType` (chỉ áp dụng cho `fur` và `feather`, skip 100% cho `smooth`), mắt chớp ngẫu nhiên + nhìn theo mục tiêu gần nhất.
+  - [x] **Scene & Post-Processing:** Studio pastel HDRI + PMREM, contact shadows dưới chân co giãn theo độ cao, `EffectComposer` (Bloom nhẹ + AgX tone mapping cân bằng `0.92`, chống chói lóa, adaptive DPR theo FPS).
+  - [x] **VFX System:** Fluff bông bay khi trúng đòn, ring sóng va chạm khi tiếp đất, tia sét taser, mảnh băng đóng băng, confetti ăn mừng, sao choáng váng quay quanh đầu, và hạt bụi trượt chân (`spawnSlideDust`) khi chạy/drift.
+  - [x] **Camera & Audio:** Auto-framing camera bao trọn người chơi + slow-mo `KO!` (`StageCamera.ts`); `SpatialAudioEngine.ts` có 3D panner position, BGM lobby/brawl tăng nhịp 30s cuối, impact synthesizer tự tạo âm thanh không cần tải asset ngoài.
+  - [x] Thêm Gamepad API có rung phản hồi khi va chạm mạnh, Tutorial ngắn 45s và tinh chỉnh HUD touch mobile 320px.
+- **Gate 5B:** `node scripts/blender/validate_bonkimals_assets.mjs` (35 GLBs passed, 0 errors) + `npm run typecheck` 0 lỗi + `npm run lint` 0 lỗi + `wave5ThreePipeline.test.ts` (7/7 pass) + `bonkimalsTutorial.test.tsx` (4/4 pass). ✅
 
 ### Wave 6 *(Ưu Tiên Cuối Trong Nhóm Game)* — Hoàn Thiện `Anima Arena (3v3/4v4)`, `Slither Arena` & `Game Hub` (3–4 ngày)
 - **[BE Track — `platform-api`]:**
@@ -345,7 +365,7 @@ C:\laragon\www\platform-web\
   - [x] **`Realtime Unified Client`:** Chuyển `SlitherArena.tsx` sang `src/core/realtime/` (tôn trọng `VITE_WS_HOST` & `VITE_API_URL`).
   - [x] **`Anima Arena`:** Đồng bộ protocol 3v3/4v4 server-authoritative và bảng xếp hạng Elo thật.
   - [x] **`Game Hub`:** Xác nhận `Game Hub` chỉ hiển thị `Bonkimals`, `Anima Arena`, `Birdie Bash` và bộ Playwright (`PW_PREVIEW=1`) pass 100%.
-- **Gate 6:** `cargo clippy --workspace -D warnings` (0 warnings) + `cargo test -p platform-api -p anima-arena -p slither-arena` (**44 passed**) + `vitest` (`41/41` files / **302 passed**) + Playwright `anima-arena.spec.ts` & `game-hub.spec.ts` (**22/22 passed**). ✅
+- **Gate 6:** `cargo clippy --workspace -D warnings` (0 warnings) + `cargo test -p platform-api -p anima-arena -p slither-arena` (**44 passed**) + `vitest` (`41/41` files / **302 passed**) + Playwright `anima-arena.spec.ts` & `game-hub.spec.ts` (**22/22 passed**). ✅ *(⚠️ Cập nhật theo kiểm toán `2026-11-18`: thực tế ~75% — cần verify 3v3/4v4 server-authoritative thực sự, Elo không tràn số, DB persistence `battle_pvp_ratings`)*
 
 ### Wave 7 — Production Hardening, SQLx Supabase Cutover & Load/Chaos Test (4–5 ngày)
 - **[BE & Infra Track — `platform-api`]:**
@@ -358,6 +378,26 @@ C:\laragon\www\platform-web\
   - [ ] Chạy full `npm run verify:ci` + toàn bộ Playwright suite (`PW_PREVIEW=1`) cả Desktop & `mobile-320` + Axe accessibility + Light/Dark modes + `prefers-reduced-motion` hướng vào server Rust thật.
   - [ ] Xuất báo cáo kiểm định cuối `FULL_SYSTEM_VERIFICATION.md`.
 - **Gate 7 (Final Sign-Off):** Toàn bộ CI/CD 2 repo xanh 100%, 0 lỗi console, 0 warning clippy, mọi route từ `/` → `/login` → `/admin/*` → `/love-lab` → `/anima-arena` → `/bonkimals` chạy mượt hoàn hảo.
+
+### Wave 8 *(Sau Wave 7)* — Cleanup, Asset Optimization & Production Polish (2–3 ngày)
+- **[FE Track — `platform-web`]:**
+  - [x] Xóa `public/bonkimals-preview.html` khỏi build production (chuyển sang `scripts/blender/bonkimals-preview.html` + dev middleware trong `vite.config.ts`)
+  - [x] Optimize beast assets: `moss-slug.glb` (`0.31 MB`), `static-finch.glb` (`0.41 MB`), `gaia-titan.glb` (`0.28 MB`) & toàn bộ 42 beast GLBs → `< 2MB/con` (`optimize_beast_assets.mjs`, 0 errors)
+  - [x] Xóa render mode toggle `3d-glb / 3d-geo` khỏi production UI (chỉ giữ 1 render path thống nhất) *(đã xong ở Wave 5A)*
+  - [ ] Dọn các dead imports và unused exports sau refactor
+- **[BE Track — `platform-api`]:**
+  - [ ] Tạo `migrations/0012_drop_retired_games.sql` (`DROP TABLE IF EXISTS user_pet_action_logs, user_pet_inventories, user_pets, pet_species_catalog, faction_survival_ticket_nonces`)
+  - [ ] Dọn `__pycache__/` folders còn sót nếu có
+  - [ ] Archive `graphify-out/` ra khỏi git working tree
+- **[Supabase / DB Track]:**
+  - [ ] **Bật RLS** trên 59 bảng `public` (deny-all cho `anon`, giữ `sqlx` service role hoạt động)
+  - [ ] Thêm 6 FK indexes còn thiếu: `agentflow_run_steps.agent_id`, `ai_hub_activity_events.actor_user_identity_id`, `ai_hub_provider_accounts.provider_id`, `ai_hub_routing_policies.provider_id`, `ai_hub_usage_events.account_id`, `ai_hub_usage_events.provider_id`
+  - [ ] Xóa 6 duplicate indexes từ Supabase Performance Advisor
+- **[Quality Track]:**
+  - [x] `npx gltf-validator` / `validate_bonkimals_assets.mjs` & `optimize_beast_assets.mjs --verify-only` — 0 errors trên toàn bộ 35 Bonkimals GLBs và 42 Beast GLBs
+  - [ ] Chrome DevTools FPS trace: `>= 55fps` avg, `<= 150 draw calls`
+  - [ ] Xuất `FULL_SYSTEM_VERIFICATION.md` báo cáo kiểm định cuối
+- **Gate 8 (Final):** Tất cả assets `< 2MB`, 0 dead files, RLS bật, 0 lỗi console, 0 clippy warnings, full Playwright green.
 
 ---
 

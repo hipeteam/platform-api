@@ -29,7 +29,7 @@ pub fn estimate_prompt_tokens(messages: &[ChatMessage]) -> i32 {
     }
     let chars: usize = messages
         .iter()
-        .map(|m| m.role.len() + m.content.len() + 12)
+        .map(|m| m.role.len() + m.content_char_len() + 12)
         .sum();
     chars.div_ceil(4).max(1) as i32
 }
@@ -90,6 +90,8 @@ pub struct GatewayAuditParams<'a> {
     pub estimated_cost: Option<f64>,
     pub stream: bool,
     pub error_detail: Option<&'a str>,
+    /// Optional client metadata (ip, user_agent) for the audit log.
+    pub client_meta: Option<serde_json::Value>,
 }
 
 pub async fn record_usage_and_activity(pool: &PgPool, params: GatewayAuditParams<'_>) {
@@ -108,6 +110,24 @@ pub async fn record_usage_and_activity(pool: &PgPool, params: GatewayAuditParams
     if let Err(err) = repo::record_usage(pool, &usage).await {
         tracing::warn!("ai_hub: failed to record usage: {err}");
     }
+    let mut meta = serde_json::json!({
+        "provider_id": params.provider_id,
+        "account_id": params.account_id,
+        "stream": params.stream,
+        "status": params.status,
+        "input_tokens": params.input_tokens,
+        "output_tokens": params.output_tokens,
+        "estimated_cost": params.estimated_cost,
+        "error": params.error_detail,
+    });
+    // Merge client_meta fields (client_ip, user_agent) into the metadata object.
+    if let Some(client) = params.client_meta {
+        if let (Some(obj), Some(src)) = (meta.as_object_mut(), client.as_object()) {
+            for (k, v) in src {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+    }
     repo::record_activity_best_effort(
         pool,
         &ActivityInput {
@@ -117,16 +137,7 @@ pub async fn record_usage_and_activity(pool: &PgPool, params: GatewayAuditParams
             resource_type: "model".to_string(),
             resource_id: Some(params.model.to_string()),
             request_id: Some(params.request_id.to_string()),
-            metadata: json!({
-                "provider_id": params.provider_id,
-                "account_id": params.account_id,
-                "stream": params.stream,
-                "status": params.status,
-                "input_tokens": params.input_tokens,
-                "output_tokens": params.output_tokens,
-                "estimated_cost": params.estimated_cost,
-                "error": params.error_detail,
-            }),
+            metadata: meta,
         },
     )
     .await;
@@ -141,6 +152,8 @@ pub struct StreamMetadata {
     pub request_id: String,
     pub prompt_tokens_fallback: i32,
     pub pricing: Option<(Option<f64>, Option<f64>)>,
+    /// Client IP and user-agent for audit logging (extracted from request headers).
+    pub client_meta: Option<serde_json::Value>,
 }
 
 struct TrackedState {
@@ -196,6 +209,23 @@ impl TrackedState {
             status: status.to_string(),
             request_id: Some(self.meta.request_id.clone()),
         };
+        let mut meta_obj = serde_json::json!({
+            "provider_id": self.meta.provider_id,
+            "account_id": self.meta.account_id,
+            "stream": true,
+            "status": status,
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "estimated_cost": cost,
+            "error": error_detail,
+        });
+        if let Some(ref client) = self.meta.client_meta {
+            if let (Some(obj), Some(src)) = (meta_obj.as_object_mut(), client.as_object()) {
+                for (k, v) in src {
+                    obj.insert(k.clone(), v.clone());
+                }
+            }
+        }
         let activity = ActivityInput {
             workspace_id: self.meta.workspace_id,
             actor_user_identity_id: None,
@@ -203,16 +233,7 @@ impl TrackedState {
             resource_type: "model".to_string(),
             resource_id: Some(self.meta.model.clone()),
             request_id: Some(self.meta.request_id.clone()),
-            metadata: json!({
-                "provider_id": self.meta.provider_id,
-                "account_id": self.meta.account_id,
-                "stream": true,
-                "status": status,
-                "input_tokens": in_tok,
-                "output_tokens": out_tok,
-                "estimated_cost": cost,
-                "error": error_detail,
-            }),
+            metadata: meta_obj,
         };
         (usage, activity)
     }

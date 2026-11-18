@@ -3,7 +3,8 @@
   "name": "Marshmallow Maze",
   "arena": { "half_extents": [7.0, 0.5, 5.0], "floor_y": 0.0, "friction": 0.45, "restitution": 0.4 },
   "hazards": [
-    { "type": "steamer", "position": [0.0, 0.5, 0.0], "params": { "steam_interval": 5.0, "steam_force": 10.0, "radius": 2.5 } }
+    { "type": "steamer", "position": [0.0, 0.5, 0.0], "params": { "steam_interval": 5.0, "steam_force": 10.0, "radius": 2.5 } },
+    { "type": "trapdoor", "position": [-3.0, 0.0, 0.0], "params": { "open_interval": 5.0, "open_duration": 2.0, "half_extents": [1.1, 0.15, 1.1] } }
   ],
   "spawn_points": [
     [-5.2, 1.0, -3.5],

@@ -96,6 +96,40 @@ impl CircuitBreaker {
     }
 }
 
+/// Tracks temporary per-account cooldowns (e.g. after 429 rate limits or auth errors)
+/// so healthy backup accounts on the same provider can continue serving traffic.
+#[derive(Debug, Default)]
+pub struct AccountCooldownTracker {
+    until: Mutex<HashMap<i32, Instant>>,
+}
+
+impl AccountCooldownTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn allow(&self, account_id: i32) -> bool {
+        let mut until = self.until.lock();
+        if let Some(&deadline) = until.get(&account_id) {
+            if Instant::now() < deadline {
+                return false;
+            }
+            until.remove(&account_id);
+        }
+        true
+    }
+
+    pub fn cooldown_for(&self, account_id: i32, duration: Duration) {
+        self.until
+            .lock()
+            .insert(account_id, Instant::now() + duration);
+    }
+
+    pub fn clear(&self, account_id: i32) {
+        self.until.lock().remove(&account_id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +171,19 @@ mod tests {
         breaker.record_failure(1);
         assert!(!breaker.allow(1));
         assert!(breaker.allow(2));
+    }
+
+    #[test]
+    fn account_cooldown_expires_and_can_be_cleared() {
+        let tracker = AccountCooldownTracker::new();
+        assert!(tracker.allow(10));
+        tracker.cooldown_for(10, Duration::from_secs(60));
+        assert!(!tracker.allow(10));
+        assert!(tracker.allow(11));
+        tracker.clear(10);
+        assert!(tracker.allow(10));
+
+        tracker.cooldown_for(12, Duration::from_secs(0));
+        assert!(tracker.allow(12));
     }
 }

@@ -407,3 +407,89 @@ pub async fn list_activity(
         })
         .collect())
 }
+
+/// Return the set of `ai_hub_provider_accounts.id` for a given provider that
+/// are currently considered exhausted via `ai_hub_user_quotas`:
+///   - status = 'EXHAUSTED', OR
+///   - quota_remaining = 0, OR
+///   - cooldown_until > NOW()
+///
+/// The gateway uses this to skip accounts that are known-exhausted without
+/// waiting for a 429 round-trip.
+pub async fn list_exhausted_quota_accounts(
+    pool: &PgPool,
+    provider_id: i32,
+) -> Result<Vec<i32>, sqlx::Error> {
+    // Join provider accounts against user_quotas on (platform_key, account_name).
+    // platform_key in user_quotas matches the provider's `key` column.
+    let rows: Vec<(i32,)> = sqlx::query_as(
+        "SELECT pa.id
+         FROM ai_hub_provider_accounts pa
+         JOIN ai_hub_providers p ON p.id = pa.provider_id
+         JOIN ai_hub_user_quotas uq
+           ON uq.platform_key = p.key
+          AND uq.account_name  = pa.name
+         WHERE pa.provider_id = $1
+           AND pa.enabled = TRUE
+           AND (
+                 uq.status = 'EXHAUSTED'
+              OR uq.quota_remaining = 0
+              OR (uq.cooldown_until IS NOT NULL AND uq.cooldown_until > NOW())
+           )",
+    )
+    .bind(provider_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
+/// Usage analytics: per-day / per-provider / per-model aggregation over `days` days.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct UsageAnalyticsRow {
+    pub day: chrono::NaiveDate,
+    pub provider_id: Option<i32>,
+    pub model: String,
+    pub request_count: i64,
+    pub total_input_tokens: i64,
+    pub total_output_tokens: i64,
+    pub total_cost: f64,
+}
+
+pub async fn usage_analytics(
+    pool: &PgPool,
+    workspace_id: i32,
+    days: i64,
+) -> Result<Vec<UsageAnalyticsRow>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT
+             DATE_TRUNC('day', created_at)::date AS day,
+             provider_id,
+             model,
+             COUNT(*)                                            AS request_count,
+             COALESCE(SUM(input_tokens),  0)                    AS total_input_tokens,
+             COALESCE(SUM(output_tokens), 0)                    AS total_output_tokens,
+             COALESCE(SUM(estimated_cost), 0)::double precision AS total_cost
+         FROM ai_hub_usage_events
+         WHERE workspace_id = $1
+           AND created_at >= NOW() - ($2::bigint * INTERVAL '1 day')
+         GROUP BY 1, 2, 3
+         ORDER BY 1 DESC, 4 DESC",
+    )
+    .bind(workspace_id)
+    .bind(days)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| UsageAnalyticsRow {
+            day: r.get("day"),
+            provider_id: r.get("provider_id"),
+            model: r.get("model"),
+            request_count: r.get("request_count"),
+            total_input_tokens: r.get("total_input_tokens"),
+            total_output_tokens: r.get("total_output_tokens"),
+            total_cost: r.get("total_cost"),
+        })
+        .collect())
+}

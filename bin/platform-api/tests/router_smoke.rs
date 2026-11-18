@@ -107,7 +107,9 @@ async fn smoke_endpoints_resolve_without_404_and_include_security_headers() {
     // Verify other mounted routers also do not drop to 404 when DB is None
     for path in [
         "/v1/models",
+        "/api/v1/models",
         "/api/ai-hub/providers",
+        "/api/ai-hub/combos",
         "/api/admin/agentflow/runs",
         "/api/love-lab/experiences",
         "/api/battle-pets/starters",

@@ -53,6 +53,21 @@ impl ProviderError {
                 | ErrorClassification::Network
         )
     }
+
+    /// Suggested delay before retrying this error type against the next candidate.
+    /// Returns `None` for errors where an immediate failover (or no retry) is preferred.
+    pub fn retry_delay(&self) -> Option<std::time::Duration> {
+        match self {
+            // Rate limits: wait a beat before hammering the next account.
+            ProviderError::RateLimited(_) => Some(std::time::Duration::from_millis(300)),
+            // Transient server errors: short pause.
+            ProviderError::Server(_) => Some(std::time::Duration::from_millis(150)),
+            // Network blips: minimal delay.
+            ProviderError::Network(_) => Some(std::time::Duration::from_millis(100)),
+            // Auth / bad request: no delay, escalate immediately.
+            _ => None,
+        }
+    }
 }
 
 /// Map an HTTP status + error body into a classified [`ProviderError`].

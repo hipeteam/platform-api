@@ -467,3 +467,73 @@ fn global_admin_claims_helper_recognizes_roles_and_scope() {
     assert!(is_global_admin(&scope_claims));
     assert!(!is_global_admin(&member_claims));
 }
+
+#[tokio::test]
+async fn providers_combos_and_playground_enforce_auth_and_validation() {
+    let (router, auth) = app();
+    let member_tok = token_for(&auth, "u-member", &["member"], &[]);
+    let admin_tok = token_for(&auth, "u-admin", &["admin"], &["ai_hub:admin"]);
+
+    for (method, path, body) in [
+        (
+            "POST",
+            "/api/ai-hub/providers",
+            Some(json!({ "key": "x", "display_name": "X" })),
+        ),
+        ("POST", "/api/ai-hub/providers/seed-presets", None),
+        (
+            "PUT",
+            "/api/ai-hub/providers/1",
+            Some(json!({ "enabled": false })),
+        ),
+        ("DELETE", "/api/ai-hub/providers/1", None),
+        ("GET", "/api/ai-hub/combos?workspace_id=1", None),
+        (
+            "POST",
+            "/api/ai-hub/combos",
+            Some(
+                json!({ "workspace_id": 1, "name": "auto", "targets": ["gemini:gemini-2.5-flash"] }),
+            ),
+        ),
+        (
+            "PUT",
+            "/api/ai-hub/combos/1",
+            Some(json!({ "enabled": false })),
+        ),
+        ("DELETE", "/api/ai-hub/combos/1", None),
+        (
+            "POST",
+            "/api/ai-hub/playground/chat",
+            Some(json!({ "workspace_id": 1, "model": "gpt-4o-mini", "prompt": "hi" })),
+        ),
+    ] {
+        let (unauth, _) = send(&router, method, path, None, None, body).await;
+        assert_eq!(unauth, StatusCode::UNAUTHORIZED, "{method} {path}");
+    }
+
+    let member_auth = format!("Bearer {member_tok}");
+    for (method, path, body) in [
+        (
+            "POST",
+            "/api/ai-hub/providers",
+            Some(json!({ "key": "x", "display_name": "X" })),
+        ),
+        ("POST", "/api/ai-hub/providers/seed-presets", None),
+        ("DELETE", "/api/ai-hub/providers/1", None),
+    ] {
+        let (forbidden, _) = send(&router, method, path, Some(&member_auth), None, body).await;
+        assert_eq!(forbidden, StatusCode::FORBIDDEN, "{method} {path}");
+    }
+
+    let admin_auth = format!("Bearer {admin_tok}");
+    let (bad_key, _) = send(
+        &router,
+        "POST",
+        "/api/ai-hub/providers",
+        Some(&admin_auth),
+        None,
+        Some(json!({ "key": "bad key!", "display_name": "Bad" })),
+    )
+    .await;
+    assert_eq!(bad_key, StatusCode::UNPROCESSABLE_ENTITY);
+}

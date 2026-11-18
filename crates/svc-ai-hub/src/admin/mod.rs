@@ -7,8 +7,10 @@
 
 pub mod account_health;
 pub mod accounts;
+pub mod combos;
 pub mod gateway_ops;
 pub mod identities;
+pub mod playground;
 pub mod providers;
 pub mod quota_agents;
 pub mod quota_resets;
@@ -18,6 +20,7 @@ pub mod users;
 pub mod workspace_members;
 pub mod workspaces;
 
+use crate::gateway::AiHubState;
 use crate::repo::{self, ActivityInput, WorkspaceAuthError, WorkspaceMembershipRow};
 use axum::{
     extract::State,
@@ -32,16 +35,30 @@ use serde_json::Value;
 use sqlx::PgPool;
 use std::sync::Arc;
 
-/// Shared state for the AI Hub admin router.
+/// Shared state for the AI Gateway admin router.
 #[derive(Clone)]
 pub struct AiHubAdminState {
     pub pool: PgPool,
     pub auth: Arc<AuthService>,
+    pub gateway: AiHubState,
 }
 
 impl AiHubAdminState {
     pub fn new(pool: PgPool, auth: Arc<AuthService>) -> Self {
-        Self { pool, auth }
+        let gateway = AiHubState::from_env(pool.clone());
+        Self {
+            pool,
+            auth,
+            gateway,
+        }
+    }
+
+    pub fn with_gateway(pool: PgPool, auth: Arc<AuthService>, gateway: AiHubState) -> Self {
+        Self {
+            pool,
+            auth,
+            gateway,
+        }
     }
 }
 
@@ -59,7 +76,20 @@ impl IntoResponse for ApiError {
 pub fn router(state: AiHubAdminState) -> Router {
     Router::new()
         .route("/api/ai-hub/auth/me", get(auth_me))
-        .route("/api/ai-hub/providers", get(providers::list_providers))
+        .route(
+            "/api/ai-hub/providers",
+            get(providers::list_providers).post(providers::create_provider),
+        )
+        .route(
+            "/api/ai-hub/providers/seed-presets",
+            post(providers::seed_presets),
+        )
+        .route(
+            "/api/ai-hub/providers/:provider_id",
+            put(providers::update_provider)
+                .patch(providers::update_provider)
+                .delete(providers::delete_provider),
+        )
         .route(
             "/api/ai-hub/providers/:provider_id/models",
             get(providers::list_provider_models),
@@ -67,6 +97,20 @@ pub fn router(state: AiHubAdminState) -> Router {
         .route(
             "/api/ai-hub/providers/:provider_id/models/:model_key",
             put(providers::upsert_provider_model).delete(providers::delete_provider_model),
+        )
+        .route(
+            "/api/ai-hub/combos",
+            get(combos::list_combos).post(combos::create_combo),
+        )
+        .route(
+            "/api/ai-hub/combos/:id",
+            put(combos::update_combo)
+                .patch(combos::update_combo)
+                .delete(combos::delete_combo),
+        )
+        .route(
+            "/api/ai-hub/playground/chat",
+            post(playground::playground_chat),
         )
         .route(
             "/api/ai-hub/accounts",
@@ -99,6 +143,10 @@ pub fn router(state: AiHubAdminState) -> Router {
             post(gateway_ops::revoke_gateway_key),
         )
         .route("/api/ai-hub/usage", get(gateway_ops::list_usage))
+        .route(
+            "/api/ai-hub/usage/analytics",
+            get(gateway_ops::usage_analytics),
+        )
         .route("/api/ai-hub/summary", get(gateway_ops::summary))
         .route("/api/ai-hub/quota", get(gateway_ops::quota))
         .route("/api/ai-hub/activity", get(gateway_ops::activity))

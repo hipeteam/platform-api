@@ -1,4 +1,4 @@
-//! Server-authoritative turn-based PvE combat (port of
+﻿//! Server-authoritative turn-based PvE combat (ported from the legacy Python battle engine).
 //! `app/services/pet_world/battle_engine.py`).
 
 use rand::Rng;
@@ -81,9 +81,13 @@ fn simulate_attack_in_stage(
     let final_dmg = ((base_dmg as f64 * stage_mult).round() as i32).max(15);
     let new_hp = (defender_hp - final_dmg).max(0);
 
-    let crit_text = if is_crit { " 💥 CRITICAL HIT!" } else { "" };
+    let crit_text = if is_crit {
+        " ðŸ’¥ CRITICAL HIT!"
+    } else {
+        ""
+    };
     let elem_text = if elem_mult > 1.0 {
-        " (Elemental Boost! 🔥)"
+        " (Elemental Boost! ðŸ”¥)"
     } else {
         ""
     };
@@ -304,7 +308,7 @@ pub fn simulate_full_pve_battle_in_stage(
     let stage = stage_modifier(stage_id);
 
     let mut logs = vec![format!(
-        "⚔️ BATTLE START: {} ({}) vs {} [{}]!",
+        "âš”ï¸ BATTLE START: {} ({}) vs {} [{}]!",
         player.nickname, player.species_name, opponent.name, stage.stage_id
     )];
 
@@ -331,7 +335,7 @@ pub fn simulate_full_pve_battle_in_stage(
             o_hp = new_hp;
             logs.push(msg);
             if o_hp <= 0 {
-                logs.push(format!("🏆 {} collapsed! Victory!", opponent.name));
+                logs.push(format!("ðŸ† {} collapsed! Victory!", opponent.name));
                 break;
             }
 
@@ -350,7 +354,7 @@ pub fn simulate_full_pve_battle_in_stage(
             p_hp = new_hp;
             logs.push(msg);
             if p_hp <= 0 {
-                logs.push(format!("💀 {} was knocked out! Defeat!", player.nickname));
+                logs.push(format!("ðŸ’€ {} was knocked out! Defeat!", player.nickname));
                 break;
             }
         } else {
@@ -369,7 +373,7 @@ pub fn simulate_full_pve_battle_in_stage(
             p_hp = new_hp;
             logs.push(msg);
             if p_hp <= 0 {
-                logs.push(format!("💀 {} was defeated!", player.nickname));
+                logs.push(format!("ðŸ’€ {} was defeated!", player.nickname));
                 break;
             }
 
@@ -388,7 +392,7 @@ pub fn simulate_full_pve_battle_in_stage(
             o_hp = new_hp;
             logs.push(msg);
             if o_hp <= 0 {
-                logs.push(format!("🏆 {} fainted! Victory!", opponent.name));
+                logs.push(format!("ðŸ† {} fainted! Victory!", opponent.name));
                 break;
             }
         }

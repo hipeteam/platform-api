@@ -338,3 +338,40 @@ pub async fn activity(
         Err(err) => db_error(err),
     }
 }
+
+// ── Usage Analytics endpoint ─────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct UsageAnalyticsQuery {
+    workspace_id: i32,
+    /// Number of trailing calendar days to include (default 7, max 90).
+    #[serde(default = "default_analytics_days")]
+    days: i64,
+}
+
+fn default_analytics_days() -> i64 {
+    7
+}
+
+/// `GET /api/ai-hub/usage/analytics?workspace_id=&days=`
+///
+/// Returns per-day × per-provider × per-model aggregates: request count,
+/// input/output tokens, and estimated cost. Useful for dashboard charts.
+pub async fn usage_analytics(
+    State(state): State<AiHubAdminState>,
+    headers: HeaderMap,
+    Query(query): Query<UsageAnalyticsQuery>,
+) -> Response {
+    let claims = match require_identity(&state, &headers) {
+        Ok(c) => c,
+        Err(err) => return err.into_response(),
+    };
+    if let Err(err) = enforce_workspace_membership(&state.pool, &claims, query.workspace_id).await {
+        return err.into_response();
+    }
+    let days = query.days.clamp(1, 90);
+    match repo::usage_analytics(&state.pool, query.workspace_id, days).await {
+        Ok(rows) => Json(rows).into_response(),
+        Err(err) => db_error(err),
+    }
+}

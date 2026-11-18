@@ -1,10 +1,13 @@
 pub mod cors;
 pub mod http_auth;
 pub mod http_routes;
+pub mod leaderboard;
+pub mod lobby_ops;
 pub mod match_actor;
 pub mod room_manager;
 pub mod room_types;
 pub mod simulation;
+pub mod ws_dispatch;
 pub mod ws_handler;
 
 pub mod server {

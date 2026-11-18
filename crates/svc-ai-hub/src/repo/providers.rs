@@ -3,7 +3,7 @@
 use crate::repo::decode_json_value;
 use serde::Serialize;
 use serde_json::Value;
-use sqlx::{postgres::PgRow, PgPool, Row};
+use sqlx::{postgres::PgRow, types::Json, PgPool, Row};
 
 #[derive(Debug, Clone)]
 pub struct Provider {
@@ -133,6 +133,59 @@ pub async fn provider_exists(pool: &PgPool, provider_id: i32) -> Result<bool, sq
     Ok(row.0)
 }
 
+pub async fn create_provider(
+    pool: &PgPool,
+    key: &str,
+    display_name: &str,
+    enabled: bool,
+    capabilities_json: &Value,
+) -> Result<Provider, sqlx::Error> {
+    let row = sqlx::query(
+        "INSERT INTO ai_hub_providers (key, display_name, enabled, capabilities_json, created_at) \
+         VALUES ($1, $2, $3, $4, NOW()) \
+         RETURNING id, key, display_name, enabled, capabilities_json",
+    )
+    .bind(key)
+    .bind(display_name)
+    .bind(enabled)
+    .bind(Json(capabilities_json))
+    .fetch_one(pool)
+    .await?;
+    Ok(Provider::from_row(&row))
+}
+
+pub async fn update_provider(
+    pool: &PgPool,
+    provider_id: i32,
+    display_name: Option<&str>,
+    enabled: Option<bool>,
+    capabilities_json: Option<&Value>,
+) -> Result<Option<Provider>, sqlx::Error> {
+    let row = sqlx::query(
+        "UPDATE ai_hub_providers \
+         SET display_name = COALESCE($2, display_name), \
+             enabled = COALESCE($3, enabled), \
+             capabilities_json = COALESCE($4, capabilities_json) \
+         WHERE id = $1 \
+         RETURNING id, key, display_name, enabled, capabilities_json",
+    )
+    .bind(provider_id)
+    .bind(display_name)
+    .bind(enabled)
+    .bind(capabilities_json.map(Json))
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.as_ref().map(Provider::from_row))
+}
+
+pub async fn delete_provider(pool: &PgPool, provider_id: i32) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query("DELETE FROM ai_hub_providers WHERE id = $1")
+        .bind(provider_id)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected() > 0)
+}
+
 pub async fn enabled_model_keys(
     pool: &PgPool,
     provider_id: i32,
@@ -183,6 +236,25 @@ pub async fn get_model_pricing(
     .await
     .ok()??;
     Some((row.get("in_p"), row.get("out_p")))
+}
+
+/// Retrieve only the `context_window` for a model (tokens). Returns `None` if
+/// the model is not catalogued or no context window is recorded.
+pub async fn get_model_context_window(
+    pool: &PgPool,
+    provider_id: i32,
+    model_key: &str,
+) -> Option<i32> {
+    let row = sqlx::query(
+        "SELECT context_window FROM ai_hub_provider_models \
+         WHERE provider_id = $1 AND (model_key = $2 OR alias = $2) AND enabled = TRUE LIMIT 1",
+    )
+    .bind(provider_id)
+    .bind(model_key)
+    .fetch_optional(pool)
+    .await
+    .ok()??;
+    row.get("context_window")
 }
 
 pub async fn list_provider_models(

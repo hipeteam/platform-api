@@ -8,7 +8,7 @@ use axum::{
 use std::sync::Arc;
 use uuid::Uuid;
 
-use bm_protocol::RoomConfig;
+use bm_protocol::{BMGameMode, RoomConfig};
 
 pub use crate::http_auth::{
     bearer_bm_player_id, build_bm_state, create_ticket, get_match_result, json_err, map_room_error,
@@ -87,6 +87,19 @@ async fn create_room_v2(
                 )
             }
         }
+    }
+
+    if let Some(tm) = body.team_mode {
+        config.team_mode = tm;
+    }
+    if config.mode == BMGameMode::GummyCandyRush {
+        config.team_mode = true;
+    }
+    if let Some(bc) = body.bot_count {
+        config.bot_count = bc.min(7);
+    }
+    if let Some(ref diff) = body.bot_difficulty {
+        config.bot_difficulty = bm_sim::BotDifficulty::parse(diff).as_str().to_string();
     }
 
     match state.room_manager.create_room(
@@ -382,6 +395,10 @@ pub fn build_bm_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/bonkimals/rooms", post(create_room).get(list_rooms))
         .route("/api/bonkimals/rooms/v2", post(create_room_v2))
+        .route(
+            "/api/bonkimals/leaderboard",
+            get(crate::leaderboard::get_leaderboard),
+        )
         .route("/api/bonkimals/rooms/:code", get(get_room))
         .route("/api/bonkimals/rooms/:code/join", post(join_room))
         .route("/api/bonkimals/rooms/:code/ready", post(set_ready))

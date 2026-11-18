@@ -1,5 +1,5 @@
 use bm_protocol::{RoomConfig, ServerMessage, ServerMessageType};
-use bm_sim::{load_map_config, Vector3};
+use bm_sim::load_map_config;
 use chrono::Utc;
 use dashmap::DashMap;
 use parking_lot::RwLock;
@@ -73,7 +73,9 @@ impl RoomManager {
         }
         let room_code = self.generate_room_code();
         let host = PlayerInfo::new(host_id, host_name, plushie_type, true, true, is_guest);
-        let room = Room::new(room_code.clone(), config.unwrap_or_default(), host);
+        let mut cfg = config.unwrap_or_default();
+        crate::lobby_ops::normalize_config_in_place(&mut cfg);
+        let room = Room::new(room_code.clone(), cfg, host);
         self.rooms
             .insert(room_code.clone(), Arc::new(RwLock::new(room)));
         self.player_rooms.insert(host_id, room_code.clone());
@@ -179,31 +181,14 @@ impl RoomManager {
         if !all_ready && room.players.len() > 1 {
             return Err(RoomError::InvalidStateTransition);
         }
-
-        let map_cfg = load_map_config(&room.config.map_id);
-        let mut sim = RoomSimulation::new(
-            room.config.mode,
-            room.config.map_id,
-            room.config.max_rounds,
-            room.config.win_target,
-            room.config.round_duration_seconds,
-            rand::random(),
-        );
-        for (idx, (pid, player)) in room.players.iter().enumerate() {
-            let spawn = if map_cfg.spawn_points.is_empty() {
-                Vector3::new(0.0, map_cfg.arena.floor_y + 1.0, 0.0)
-            } else {
-                let sp = map_cfg.spawn_points[idx % map_cfg.spawn_points.len()];
-                Vector3::new(sp[0], sp[1], sp[2])
-            };
-            sim.add_player(
-                *pid,
-                player.name.clone(),
-                player.plushie_type.clone(),
-                player.is_host,
-                spawn,
-            )?;
+        if room.players.len() + (room.config.bot_count as usize) < 2 {
+            return Err(RoomError::InvalidStateTransition);
         }
+
+        let seed: u64 = rand::random();
+        let map_cfg = load_map_config(&room.config.map_id);
+        let mut sim = RoomSimulation::new_with_config(&room.config, seed);
+        crate::lobby_ops::spawn_players_and_bots_into_sim(&room, &mut sim, &map_cfg, seed)?;
         sim.start_match()?;
         room.state = RoomState::Countdown;
         room.last_activity = Instant::now();

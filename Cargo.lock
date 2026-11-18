@@ -37,18 +37,18 @@ name = "anima-arena"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
  "chrono",
+ "core-auth",
+ "core-common",
  "dashmap",
  "futures",
- "hmac",
  "rand 0.8.8",
  "serde",
  "serde_json",
- "sha2",
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -273,6 +273,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sqlx",
  "thiserror 1.0.69",
  "tokio",
  "tower",
@@ -2234,6 +2235,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "core-auth",
+ "core-common",
  "futures",
  "parking_lot",
  "serde",
@@ -2241,6 +2244,7 @@ dependencies = [
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -2524,6 +2528,8 @@ dependencies = [
  "axum",
  "chrono",
  "core-auth",
+ "futures",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
@@ -2561,12 +2567,17 @@ dependencies = [
 name = "svc-love-lab"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
+ "base64 0.22.1",
  "chrono",
  "core-auth",
+ "core-common",
  "core-db",
+ "hmac",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "thiserror 1.0.69",
  "tokio",
@@ -2579,8 +2590,10 @@ dependencies = [
 name = "svc-versions"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "chrono",
+ "core-auth",
  "serde",
  "serde_json",
  "sqlx",

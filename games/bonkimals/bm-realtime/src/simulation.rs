@@ -1,5 +1,5 @@
 use bm_protocol::{
-    BMGameMode, BMMapId, ClientInput, PlayerSnapshot, RoomSnapshot, ServerMessage,
+    BMGameMode, BMMapId, ClientInput, PlayerSnapshot, RoomConfig, RoomSnapshot, ServerMessage,
     ServerMessageType,
 };
 use bm_sim::{BMWorld, SimEvent, Vector3};
@@ -19,6 +19,8 @@ pub struct RoomSimulation {
     pub map_id: BMMapId,
     pub max_rounds: u32,
     pub win_target: u32,
+    pub bot_count: u8,
+    pub bot_difficulty: String,
     pub started_at: DateTime<Utc>,
 }
 
@@ -31,17 +33,43 @@ impl RoomSimulation {
         round_duration: f32,
         seed: u64,
     ) -> Self {
-        let mut world = BMWorld::new(map_id, max_rounds, round_duration, seed);
-        world.set_win_target(win_target);
+        let config = RoomConfig {
+            mode,
+            map_id,
+            max_rounds,
+            win_target,
+            round_duration_seconds: round_duration,
+            ..RoomConfig::default()
+        };
+        Self::new_with_config(&config, seed)
+    }
+
+    pub fn new_with_config(config: &RoomConfig, seed: u64) -> Self {
+        let mut world = BMWorld::new_with_mode(
+            config.mode,
+            config.map_id,
+            config.max_rounds,
+            config.round_duration_seconds,
+            seed,
+            config.team_mode,
+        );
+        world.set_win_target(config.win_target);
+        let bot_difficulty = if config.bot_difficulty.trim().is_empty() {
+            "normal".to_string()
+        } else {
+            config.bot_difficulty.clone()
+        };
         Self {
             world,
             pending_inputs: VecDeque::new(),
             pending_haunts: VecDeque::new(),
             last_snapshot_tick: 0,
-            mode,
-            map_id,
-            max_rounds,
-            win_target,
+            mode: config.mode,
+            map_id: config.map_id,
+            max_rounds: config.max_rounds,
+            win_target: config.win_target,
+            bot_count: config.bot_count,
+            bot_difficulty,
             started_at: Utc::now(),
         }
     }
@@ -94,8 +122,8 @@ impl RoomSimulation {
         let sim_snapshot = self.world.snapshot();
         RoomSnapshot {
             room_code: room_code.to_string(),
-            mode: self.mode,
-            map_id: self.map_id,
+            mode: sim_snapshot.mode,
+            map_id: sim_snapshot.map_id,
             phase: sim_snapshot.phase,
             tick: sim_snapshot.tick,
             round_number: sim_snapshot.round_number,
@@ -108,6 +136,17 @@ impl RoomSimulation {
             ghosts: sim_snapshot.ghosts,
             podium: sim_snapshot.podium,
             winner_id: sim_snapshot.winner_id,
+            team_mode: sim_snapshot.team_mode,
+            bot_count: self.bot_count,
+            bot_difficulty: self.bot_difficulty.clone(),
+            safe_color: sim_snapshot.safe_color,
+            safe_icon: sim_snapshot.safe_icon,
+            tile_grid: sim_snapshot.tile_grid,
+            giant_candy: sim_snapshot.giant_candy,
+            team_scores: sim_snapshot.team_scores,
+            knockout_zone: sim_snapshot.knockout_zone,
+            active_chaos_card: sim_snapshot.active_chaos_card,
+            party_cup_standings: sim_snapshot.party_cup_standings,
         }
     }
 
@@ -163,7 +202,10 @@ pub fn build_sorted_match_player_records(
                 placement,
                 outcome: outcome.to_string(),
                 safe_rounds: p.round_wins as i32,
-                stats: Some(serde_json::json!({ "round_wins": p.round_wins })),
+                stats: Some(serde_json::json!({
+                    "round_wins": p.round_wins,
+                    "is_bot": p.is_bot,
+                })),
                 connected_end_state: connected_end_state.to_string(),
                 created_at: now,
             }

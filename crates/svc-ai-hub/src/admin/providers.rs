@@ -5,6 +5,7 @@ use crate::admin::{
     fail, require_admin, require_identity, AiHubAdminState, AuthenticatedAdmin,
     AuthenticatedIdentity,
 };
+use crate::presets;
 use crate::repo::{self, Provider};
 use axum::{
     extract::{Path, Query, State},
@@ -40,7 +41,7 @@ pub async fn list_providers(State(state): State<AiHubAdminState>, headers: Heade
     if let Err(err) = require_identity(&state, &headers) {
         return err.into_response();
     }
-    match repo::list_enabled_providers(&state.pool).await {
+    match repo::list_all_providers(&state.pool).await {
         Ok(rows) => Json(
             rows.into_iter()
                 .map(ProviderResponse::from)
@@ -49,6 +50,191 @@ pub async fn list_providers(State(state): State<AiHubAdminState>, headers: Heade
         .into_response(),
         Err(err) => db_error(err),
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProviderCreateRequest {
+    key: String,
+    display_name: String,
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default)]
+    capabilities_json: Value,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProviderUpdateRequest {
+    display_name: Option<String>,
+    enabled: Option<bool>,
+    capabilities_json: Option<Value>,
+}
+
+fn valid_provider_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 120
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+pub async fn create_provider(
+    State(state): State<AiHubAdminState>,
+    AuthenticatedAdmin(claims): AuthenticatedAdmin,
+    Json(body): Json<ProviderCreateRequest>,
+) -> Response {
+    let key = body.key.trim().to_ascii_lowercase();
+    if !valid_provider_key(&key) {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Provider key must use lowercase letters, digits, '-' or '_'",
+        );
+    }
+    let display_name = body.display_name.trim();
+    if display_name.is_empty() || display_name.len() > 255 {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Provider display_name is invalid",
+        );
+    }
+    let caps = if body.capabilities_json.is_object() {
+        body.capabilities_json
+    } else {
+        json!({})
+    };
+    match repo::create_provider(&state.pool, &key, display_name, body.enabled, &caps).await {
+        Ok(provider) => {
+            audit_global(
+                &state.pool,
+                &claims,
+                "PROVIDER_CREATED",
+                "provider",
+                Some(provider.id.to_string()),
+                json!({ "key": provider.key, "enabled": provider.enabled }),
+            )
+            .await;
+            (StatusCode::CREATED, Json(ProviderResponse::from(provider))).into_response()
+        }
+        Err(err) if repo::is_unique_violation(&err) => {
+            fail(StatusCode::CONFLICT, "Provider key already exists")
+        }
+        Err(err) => db_error(err),
+    }
+}
+
+pub async fn update_provider(
+    State(state): State<AiHubAdminState>,
+    AuthenticatedAdmin(claims): AuthenticatedAdmin,
+    Path(provider_id): Path<i32>,
+    Json(body): Json<ProviderUpdateRequest>,
+) -> Response {
+    let display_name = match body.display_name.as_deref().map(str::trim) {
+        Some("") => {
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Provider display_name cannot be empty",
+            )
+        }
+        Some(v) if v.len() > 255 => {
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Provider display_name is too long",
+            )
+        }
+        other => other,
+    };
+    if let Some(ref caps) = body.capabilities_json {
+        if !caps.is_object() {
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "capabilities_json must be an object",
+            );
+        }
+    }
+    match repo::update_provider(
+        &state.pool,
+        provider_id,
+        display_name,
+        body.enabled,
+        body.capabilities_json.as_ref(),
+    )
+    .await
+    {
+        Ok(Some(provider)) => {
+            audit_global(
+                &state.pool,
+                &claims,
+                "PROVIDER_UPDATED",
+                "provider",
+                Some(provider.id.to_string()),
+                json!({ "key": provider.key, "enabled": provider.enabled }),
+            )
+            .await;
+            Json(ProviderResponse::from(provider)).into_response()
+        }
+        Ok(None) => fail(StatusCode::NOT_FOUND, "Provider not found"),
+        Err(err) => db_error(err),
+    }
+}
+
+pub async fn delete_provider(
+    State(state): State<AiHubAdminState>,
+    AuthenticatedAdmin(claims): AuthenticatedAdmin,
+    Path(provider_id): Path<i32>,
+) -> Response {
+    match repo::delete_provider(&state.pool, provider_id).await {
+        Ok(true) => {
+            audit_global(
+                &state.pool,
+                &claims,
+                "PROVIDER_DELETED",
+                "provider",
+                Some(provider_id.to_string()),
+                json!({}),
+            )
+            .await;
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => fail(StatusCode::NOT_FOUND, "Provider not found"),
+        Err(err) if repo::is_foreign_key_violation(&err) => fail(
+            StatusCode::CONFLICT,
+            "Provider has connected accounts or usage records and cannot be deleted",
+        ),
+        Err(err) => db_error(err),
+    }
+}
+
+#[derive(Serialize)]
+struct SeedPresetsResponse {
+    seeded_count: u64,
+    providers: Vec<ProviderResponse>,
+}
+
+pub async fn seed_presets(
+    State(state): State<AiHubAdminState>,
+    AuthenticatedAdmin(claims): AuthenticatedAdmin,
+) -> Response {
+    let seeded_count = match presets::seed_preset_providers(&state.pool).await {
+        Ok(count) => count,
+        Err(err) => return db_error(err),
+    };
+    let providers = match repo::list_all_providers(&state.pool).await {
+        Ok(rows) => rows.into_iter().map(ProviderResponse::from).collect(),
+        Err(err) => return db_error(err),
+    };
+    audit_global(
+        &state.pool,
+        &claims,
+        "PROVIDER_PRESETS_SEEDED",
+        "provider",
+        None,
+        json!({ "seeded_count": seeded_count }),
+    )
+    .await;
+    Json(SeedPresetsResponse {
+        seeded_count,
+        providers,
+    })
+    .into_response()
 }
 
 pub async fn list_provider_models(

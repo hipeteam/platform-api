@@ -49,7 +49,8 @@ pub async fn list_accounts(
 ) -> Result<Vec<ProviderAccount>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT id, workspace_id, provider_id, name, state, enabled FROM ai_hub_provider_accounts \
-         WHERE provider_id = $1 AND workspace_id = $2 AND enabled = TRUE ORDER BY id ASC",
+         WHERE provider_id = $1 AND workspace_id = $2 AND enabled = TRUE AND UPPER(state) <> 'DISABLED' \
+         ORDER BY CASE WHEN UPPER(state) = 'AVAILABLE' THEN 0 WHEN UPPER(state) = 'UNKNOWN' THEN 1 ELSE 2 END, id ASC",
     )
     .bind(provider_id)
     .bind(workspace_id)

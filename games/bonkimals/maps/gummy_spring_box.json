@@ -3,7 +3,8 @@
   "name": "Gummy Spring Box",
   "arena": { "half_extents": [5.5, 0.5, 3.5], "floor_y": 0.0, "friction": 0.3, "restitution": 0.6 },
   "hazards": [
-    { "type": "tilt_platform", "position": [0.0, 0.0, 0.0], "params": { "tilt_angle": 0.35, "tilt_period": 2.5 } }
+    { "type": "tilt_platform", "position": [0.0, 0.0, 0.0], "params": { "tilt_angle": 0.35, "tilt_period": 2.5 } },
+    { "type": "conveyor_belt", "position": [0.0, 0.02, 0.0], "params": { "direction": [1.0, 0.0, 0.0], "speed": 4.2, "half_extents": [2.4, 0.12, 1.1] } }
   ],
   "spawn_points": [
     [-4.0, 1.0, -2.2],

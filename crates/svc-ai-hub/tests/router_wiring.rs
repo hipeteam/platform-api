@@ -52,20 +52,33 @@ async fn send(app: Router, method: &str, uri: &str, body: &str) -> (StatusCode, 
 
 #[tokio::test]
 async fn gateway_models_requires_api_key() {
-    let (status, _) = send(app(), "GET", "/v1/models", "").await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    for path in ["/v1/models", "/api/v1/models"] {
+        let (status, _) = send(app(), "GET", path, "").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
 }
 
 #[tokio::test]
-async fn gateway_chat_requires_api_key() {
-    let (status, _) = send(
-        app(),
-        "POST",
-        "/v1/chat/completions",
-        r#"{"model":"x","messages":[]}"#,
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+async fn gateway_chat_and_messages_require_api_key() {
+    for (path, body) in [
+        ("/v1/chat/completions", r#"{"model":"x","messages":[]}"#),
+        ("/api/v1/chat/completions", r#"{"model":"x","messages":[]}"#),
+        ("/v1/messages", r#"{"model":"x","messages":[]}"#),
+        ("/api/v1/messages", r#"{"model":"x","messages":[]}"#),
+    ] {
+        let (status, _) = send(app(), "POST", path, body).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("/v1/messages")
+        .header("content-type", "application/json")
+        .header("x-api-key", "invalid-key")
+        .body(Body::from(r#"{"model":"x","messages":[]}"#))
+        .unwrap();
+    let resp = app().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

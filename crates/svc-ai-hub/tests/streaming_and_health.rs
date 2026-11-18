@@ -134,14 +134,12 @@ async fn spawn_mock(mode: MockMode) -> String {
 fn chat_request() -> ChatRequest {
     ChatRequest {
         model: "gpt-4o-mini".to_string(),
-        messages: vec![ChatMessage {
-            role: "user".to_string(),
-            content: "Hello AI Hub!".to_string(),
-        }],
+        messages: vec![ChatMessage::text("user", "Hello AI Hub!")],
         max_tokens: None,
         temperature: None,
         stream: true,
         stream_options: None,
+        ..Default::default()
     }
 }
 
@@ -154,6 +152,7 @@ fn stream_meta(req: &ChatRequest) -> StreamMetadata {
         request_id: "req-stream-1".to_string(),
         prompt_tokens_fallback: estimate_prompt_tokens(&req.messages),
         pricing: Some((Some(1.5), Some(2.0))),
+        client_meta: None,
     }
 }
 
@@ -263,10 +262,13 @@ async fn early_client_disconnect_records_cancelled_status() {
             delta: Delta {
                 role: None,
                 content: Some("abcd".to_string()),
+                ..Default::default()
             },
             finish_reason: None,
+            ..Default::default()
         }],
         usage: None,
+        extra: Default::default(),
     };
     let mock_stream: ProviderStream = Box::pin(futures::stream::iter(vec![
         Ok(chunk),

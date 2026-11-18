@@ -83,6 +83,15 @@ pub fn spawn_startup_tasks(state: &PlatformAppState) {
                         if let Err(err) = seed_admin_if_configured(&db).await {
                             tracing::warn!("Admin seeding skipped/failed: {err}");
                         }
+                        match svc_ai_hub::presets::seed_preset_providers(db.pool()).await {
+                            Ok(inserted) if inserted > 0 => {
+                                tracing::info!("Seeded {inserted} AI Gateway preset providers");
+                            }
+                            Ok(_) => {}
+                            Err(err) => {
+                                tracing::warn!("AI Gateway preset seeding skipped/failed: {err}");
+                            }
+                        }
                         break;
                     }
                     Err(err) => {
@@ -210,14 +219,16 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         state.cfg.is_production(),
     ));
 
+    let gateway_state = svc_ai_hub::gateway::AiHubState::from_env(pool.clone());
     let ai_gateway = guard_db_router(
-        svc_ai_hub::gateway::router(svc_ai_hub::gateway::AiHubState::from_env(pool.clone())),
+        svc_ai_hub::gateway::router(gateway_state.clone()),
         db_configured,
     );
     let ai_admin = guard_db_router(
-        svc_ai_hub::admin_router(svc_ai_hub::AiHubAdminState::new(
+        svc_ai_hub::admin_router(svc_ai_hub::AiHubAdminState::with_gateway(
             pool.clone(),
             state.auth_service.clone(),
+            gateway_state,
         )),
         db_configured,
     );

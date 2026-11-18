@@ -5,11 +5,23 @@ use rand_chacha::ChaCha8Rng;
 use rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 use thiserror::Error;
 use uuid::Uuid;
 
+pub mod ai_bots;
+pub mod hazards;
+pub mod modes;
+pub mod pose_library;
 pub mod ragdoll;
+pub mod weapons;
+
+pub use ai_bots::*;
+pub use hazards::*;
+pub use modes::*;
+pub use pose_library::*;
 pub use ragdoll::*;
+pub use weapons::*;
 
 pub const FIXED_TIMESTEP: f32 = 1.0 / 60.0;
 pub const ARENA_HALF_EXTENTS: Vector3<f32> = Vector3::new(6.0, 0.5, 4.0);
@@ -148,6 +160,13 @@ pub struct GroundItemPhysics {
     pub hold_joint: Option<ImpulseJointHandle>,
     pub state: String,
     pub fuse_timer: Option<f32>,
+    pub durability: u32,
+    pub max_durability: u32,
+    pub ammo_cooldown: f32,
+    pub owner_id: Option<Uuid>,
+    pub is_projectile: bool,
+    pub projectile_vel: Option<Vector3<f32>>,
+    pub lifetime: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,6 +249,8 @@ pub enum SimEvent {
 pub struct SimSnapshot {
     pub tick: u32,
     pub phase: BMPhase,
+    pub mode: BMGameMode,
+    pub map_id: BMMapId,
     pub round_number: u32,
     pub round_time_remaining: f32,
     pub players: BTreeMap<Uuid, PlayerSnapshot>,
@@ -238,6 +259,15 @@ pub struct SimSnapshot {
     pub ghosts: Vec<GhostSnapshot>,
     pub podium: Vec<PodiumEntry>,
     pub winner_id: Option<Uuid>,
+    pub team_mode: bool,
+    pub safe_color: Option<String>,
+    pub safe_icon: Option<String>,
+    pub tile_grid: Option<Vec<Vec<String>>>,
+    pub giant_candy: Option<GiantCandySnapshot>,
+    pub team_scores: [u32; 2],
+    pub knockout_zone: Option<KnockoutZoneSnapshot>,
+    pub active_chaos_card: Option<String>,
+    pub party_cup_standings: Vec<PartyCupStanding>,
 }
 
 #[derive(Debug, Error)]
@@ -275,6 +305,53 @@ pub enum ChaosEffectType {
     TurboStamina,
 }
 
+#[derive(Default)]
+struct DeterministicContactCollector {
+    events: Mutex<Vec<(ColliderHandle, ColliderHandle, f32)>>,
+}
+
+impl DeterministicContactCollector {
+    fn drain_sorted(&self) -> Vec<(ColliderHandle, ColliderHandle, f32)> {
+        let mut drained = {
+            let mut guard = self.events.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *guard)
+        };
+        drained.sort_by(|a, b| {
+            a.0.into_raw_parts()
+                .cmp(&b.0.into_raw_parts())
+                .then_with(|| a.1.into_raw_parts().cmp(&b.1.into_raw_parts()))
+        });
+        drained
+    }
+}
+
+impl EventHandler for DeterministicContactCollector {
+    fn handle_collision_event(
+        &self,
+        _bodies: &RigidBodySet,
+        _colliders: &ColliderSet,
+        _event: CollisionEvent,
+        _contact_pair: Option<&ContactPair>,
+    ) {
+    }
+
+    fn handle_contact_force_event(
+        &self,
+        dt: Real,
+        _bodies: &RigidBodySet,
+        _colliders: &ColliderSet,
+        contact_pair: &ContactPair,
+        total_force_magnitude: Real,
+    ) {
+        let impulse = total_force_magnitude * dt;
+        if impulse > 0.35 {
+            if let Ok(mut guard) = self.events.lock() {
+                guard.push((contact_pair.collider1, contact_pair.collider2, impulse));
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct WorldSnapshot {
     pub rigid_body_set: RigidBodySet,
@@ -291,6 +368,9 @@ pub struct WorldSnapshot {
     pub arena_floor_body: Option<RigidBodyHandle>,
     pub tick: u32,
     pub phase: BMPhase,
+    pub mode: BMGameMode,
+    pub active_mode: BMGameMode,
+    pub team_mode: bool,
     pub round_number: u32,
     pub max_rounds: u32,
     pub win_target: u32,
@@ -309,6 +389,12 @@ pub struct WorldSnapshot {
     pub base_floor_friction: f32,
     pub saved_floor_friction: Option<f32>,
     pub next_player_slot: u32,
+    pub color_rush: ColorRushState,
+    pub candy_rush: CandyRushState,
+    pub knockout_zone: Option<KnockoutZoneSnapshot>,
+    pub party_cup: PartyCupState,
+    pub bot_difficulties: BTreeMap<Uuid, BotDifficulty>,
+    pub tether_pulls: Vec<TetherPull>,
 }
 
 pub struct BMWorld {
@@ -323,7 +409,7 @@ pub struct BMWorld {
     ccd_solver: CCDSolver,
     query_pipeline: QueryPipeline,
     physics_hooks: (),
-    event_handler: (),
+    contact_collector: DeterministicContactCollector,
 
     rigid_body_set: RigidBodySet,
     collider_set: ColliderSet,
@@ -338,6 +424,9 @@ pub struct BMWorld {
 
     tick: u32,
     phase: BMPhase,
+    mode: BMGameMode,
+    active_mode: BMGameMode,
+    team_mode: bool,
     round_number: u32,
     max_rounds: u32,
     win_target: u32,
@@ -354,6 +443,12 @@ pub struct BMWorld {
     base_floor_friction: f32,
     saved_floor_friction: Option<f32>,
     next_player_slot: u32,
+    color_rush: ColorRushState,
+    candy_rush: CandyRushState,
+    knockout_zone: Option<KnockoutZoneSnapshot>,
+    party_cup: PartyCupState,
+    bot_difficulties: BTreeMap<Uuid, BotDifficulty>,
+    tether_pulls: Vec<TetherPull>,
     pending_events: Vec<SimEvent>,
 }
 
@@ -369,7 +464,32 @@ impl BMWorld {
 
     #[allow(clippy::field_reassign_with_default)]
     pub fn new(map_id: BMMapId, max_rounds: u32, round_duration: f32, seed: u64) -> Self {
-        let map_config = load_map_config(&map_id);
+        Self::new_with_mode(
+            BMGameMode::PlushieKnockout,
+            map_id,
+            max_rounds,
+            round_duration,
+            seed,
+            false,
+        )
+    }
+
+    #[allow(clippy::field_reassign_with_default)]
+    pub fn new_with_mode(
+        mode: BMGameMode,
+        map_id: BMMapId,
+        max_rounds: u32,
+        round_duration: f32,
+        seed: u64,
+        team_mode: bool,
+    ) -> Self {
+        let (active_mode, resolved_map_id) = if mode == BMGameMode::PartyCup {
+            PartyCupState::stage_mode_and_map(0)
+        } else {
+            (mode, map_id)
+        };
+        let effective_team_mode = team_mode || active_mode == BMGameMode::GummyCandyRush;
+        let map_config = load_map_config(&resolved_map_id);
         let base_floor_friction = map_config.arena.friction;
         let gravity = Vector3::new(0.0, -9.81, 0.0);
 
@@ -385,7 +505,7 @@ impl BMWorld {
             ccd_solver: CCDSolver::new(),
             query_pipeline: QueryPipeline::new(),
             physics_hooks: (),
-            event_handler: (),
+            contact_collector: DeterministicContactCollector::default(),
             rigid_body_set: RigidBodySet::new(),
             collider_set: ColliderSet::new(),
             players: BTreeMap::new(),
@@ -396,12 +516,15 @@ impl BMWorld {
             arena_floor_body: None,
             tick: 0,
             phase: BMPhase::Lobby,
+            mode,
+            active_mode,
+            team_mode: effective_team_mode,
             round_number: 0,
             max_rounds,
             win_target: max_rounds,
             round_timer: 0.0,
             round_duration,
-            map_id,
+            map_id: resolved_map_id,
             map_config,
             rng: ChaCha8Rng::seed_from_u64(seed),
             chaos_cards: Self::default_chaos_cards(),
@@ -412,10 +535,17 @@ impl BMWorld {
             base_floor_friction,
             saved_floor_friction: None,
             next_player_slot: 0,
+            color_rush: ColorRushState::default(),
+            candy_rush: CandyRushState::default(),
+            knockout_zone: None,
+            party_cup: PartyCupState::default(),
+            bot_difficulties: BTreeMap::new(),
+            tether_pulls: Vec::new(),
             pending_events: Vec::new(),
         };
 
         world.setup_arena();
+        world.setup_mode_objects();
         world.query_pipeline.update(&world.collider_set);
         world
     }
@@ -474,7 +604,8 @@ impl BMWorld {
         let has_tilt_platform = map_config
             .hazards
             .iter()
-            .any(|h| h.hazard_type == "tilt_platform");
+            .any(|h| h.hazard_type == "tilt_platform")
+            && self.active_mode != BMGameMode::ColorRush;
 
         let floor_center = Vector3::new(0.0, floor_y - half.y, 0.0);
         let floor_body = if has_tilt_platform {
@@ -487,10 +618,15 @@ impl BMWorld {
         let floor_handle = self.rigid_body_set.insert(floor_body);
         self.arena_floor_body = Some(floor_handle);
 
+        let floor_groups = if self.active_mode == BMGameMode::ColorRush {
+            InteractionGroups::none()
+        } else {
+            arena_collision_groups()
+        };
         let floor_collider = ColliderBuilder::cuboid(half.x, half.y, half.z)
             .friction(map_config.arena.friction)
             .restitution(map_config.arena.restitution)
-            .collision_groups(arena_collision_groups())
+            .collision_groups(floor_groups)
             .build();
         let floor_collider_handle = self.collider_set.insert_with_parent(
             floor_collider,
@@ -500,93 +636,282 @@ impl BMWorld {
         self.arena_floor_collider = Some(floor_collider_handle);
 
         for h in &map_config.hazards {
-            let pos = Vector3::new(h.position[0], h.position[1], h.position[2]);
             let hazard_id = self.next_deterministic_uuid();
+            let built = build_hazard_physics(
+                hazard_id,
+                h,
+                &map_config.arena,
+                floor_handle,
+                floor_collider_handle,
+                &mut self.rigid_body_set,
+                &mut self.collider_set,
+            );
+            self.hazards.insert(hazard_id, built);
+        }
+    }
 
-            match h.hazard_type.as_str() {
-                "moving_lid" => {
-                    let lid_half = Vector3::new(0.9, 0.25, 0.9);
-                    let body = RigidBodyBuilder::kinematic_position_based()
-                        .translation(pos)
-                        .build();
-                    let handle = self.rigid_body_set.insert(body);
-                    let collider = ColliderBuilder::cuboid(lid_half.x, lid_half.y, lid_half.z)
-                        .friction(0.6)
-                        .restitution(0.2)
-                        .sensor(false)
-                        .collision_groups(arena_collision_groups())
-                        .build();
-                    let collider_handle = self.collider_set.insert_with_parent(
-                        collider,
-                        handle,
-                        &mut self.rigid_body_set,
-                    );
-                    self.hazards.insert(
-                        hazard_id,
-                        HazardPhysics {
-                            id: hazard_id,
-                            hazard_type: h.hazard_type.clone(),
-                            body_handle: Some(handle),
-                            collider_handle: Some(collider_handle),
-                            origin: pos,
-                            position: pos,
-                            rotation: UnitQuaternion::identity(),
-                            scale: lid_half * 2.0,
-                            active: true,
-                            timer: 0.0,
-                            params: h.params.clone(),
-                        },
-                    );
+    fn setup_mode_objects(&mut self) {
+        self.clear_color_rush_tiles();
+        self.knockout_zone = None;
+
+        match self.active_mode {
+            BMGameMode::ColorRush => {
+                self.build_color_rush_tiles();
+            }
+            BMGameMode::GummyCandyRush => {
+                self.team_mode = true;
+                self.candy_rush.configure_baskets(
+                    self.map_config.arena.half_extents[0],
+                    self.map_config.arena.floor_y,
+                );
+                self.candy_rush.team_scores = [0, 0];
+                self.ensure_giant_candy_spawned();
+                let ids: Vec<Uuid> = self.players.keys().copied().collect();
+                for (idx, pid) in ids.into_iter().enumerate() {
+                    if let Some(p) = self.players.get_mut(&pid) {
+                        if p.team_id.is_none() {
+                            p.team_id = Some((idx % 2) as u8);
+                        }
+                    }
                 }
-                "tilt_platform" => {
-                    self.hazards.insert(
-                        hazard_id,
-                        HazardPhysics {
-                            id: hazard_id,
-                            hazard_type: h.hazard_type.clone(),
-                            body_handle: Some(floor_handle),
-                            collider_handle: Some(floor_collider_handle),
-                            origin: floor_center,
-                            position: floor_center,
-                            rotation: UnitQuaternion::identity(),
-                            scale: half * 2.0,
-                            active: true,
-                            timer: 0.0,
-                            params: h.params.clone(),
-                        },
-                    );
-                }
-                _ => {
-                    let body = RigidBodyBuilder::fixed().translation(pos).build();
-                    let handle = self.rigid_body_set.insert(body);
-                    let collider = ColliderBuilder::cuboid(0.5, 0.5, 0.5)
-                        .sensor(true)
-                        .collision_groups(arena_collision_groups())
-                        .build();
-                    let collider_handle = self.collider_set.insert_with_parent(
-                        collider,
-                        handle,
-                        &mut self.rigid_body_set,
-                    );
-                    self.hazards.insert(
-                        hazard_id,
-                        HazardPhysics {
-                            id: hazard_id,
-                            hazard_type: h.hazard_type.clone(),
-                            body_handle: Some(handle),
-                            collider_handle: Some(collider_handle),
-                            origin: pos,
-                            position: pos,
-                            rotation: UnitQuaternion::identity(),
-                            scale: Vector3::new(1.0, 1.0, 1.0),
-                            active: true,
-                            timer: 0.0,
-                            params: h.params.clone(),
-                        },
+            }
+            BMGameMode::PlushieKnockout | BMGameMode::PartyCup => {
+                self.knockout_zone = Some(initial_knockout_zone(
+                    self.map_config.arena.half_extents,
+                    self.map_config.arena.floor_y,
+                ));
+            }
+        }
+    }
+
+    fn clear_color_rush_tiles(&mut self) {
+        let tiles = std::mem::take(&mut self.color_rush.tiles);
+        for tile in tiles.into_values() {
+            self.rigid_body_set.remove(
+                tile.body_handle,
+                &mut self.island_manager,
+                &mut self.collider_set,
+                &mut self.impulse_joint_set,
+                &mut self.multibody_joint_set,
+                true,
+            );
+        }
+        self.color_rush.safe_color = None;
+        self.color_rush.safe_icon = None;
+        self.color_rush.cycle_timer = 0.0;
+        self.color_rush.is_dropped = false;
+    }
+
+    fn build_color_rush_tiles(&mut self) {
+        let half_x = self.map_config.arena.half_extents[0];
+        let half_z = self.map_config.arena.half_extents[2];
+        let floor_y = self.map_config.arena.floor_y;
+        let tile_w = (half_x * 2.0) / COLOR_RUSH_COLS as f32;
+        let tile_d = (half_z * 2.0) / COLOR_RUSH_ROWS as f32;
+        let tile_hy = 0.25;
+
+        for r in 0..COLOR_RUSH_ROWS {
+            for c in 0..COLOR_RUSH_COLS {
+                let x = -half_x + (c as f32 + 0.5) * tile_w;
+                let z = -half_z + (r as f32 + 0.5) * tile_d;
+                let origin = Vector3::new(x, floor_y - tile_hy, z);
+                let body = RigidBodyBuilder::kinematic_position_based()
+                    .translation(origin)
+                    .build();
+                let body_handle = self.rigid_body_set.insert(body);
+                let col = ColliderBuilder::cuboid(tile_w * 0.49, tile_hy, tile_d * 0.49)
+                    .friction(self.map_config.arena.friction)
+                    .restitution(self.map_config.arena.restitution)
+                    .collision_groups(arena_collision_groups())
+                    .build();
+                let collider_handle = self.collider_set.insert_with_parent(
+                    col,
+                    body_handle,
+                    &mut self.rigid_body_set,
+                );
+                let color_idx = self.rng.gen_range(0..COLOR_RUSH_PALETTE.len());
+                self.color_rush.tiles.insert(
+                    (r, c),
+                    ColorTile {
+                        row: r,
+                        col: c,
+                        body_handle,
+                        collider_handle,
+                        color: COLOR_RUSH_PALETTE[color_idx].0.to_string(),
+                        origin,
+                        dropped: false,
+                    },
+                );
+            }
+        }
+        self.assign_new_color_rush_round();
+    }
+
+    fn assign_new_color_rush_round(&mut self) {
+        for tile in self.color_rush.tiles.values_mut() {
+            let color_idx = self.rng.gen_range(0..COLOR_RUSH_PALETTE.len());
+            tile.color = COLOR_RUSH_PALETTE[color_idx].0.to_string();
+            tile.dropped = false;
+            if let Some(body) = self.rigid_body_set.get_mut(tile.body_handle) {
+                body.set_next_kinematic_translation(tile.origin);
+                body.set_translation(tile.origin, true);
+            }
+            if let Some(col) = self.collider_set.get_mut(tile.collider_handle) {
+                col.set_collision_groups(arena_collision_groups());
+            }
+        }
+        let safe_idx = self.rng.gen_range(0..COLOR_RUSH_PALETTE.len());
+        let (safe_color, safe_icon) = COLOR_RUSH_PALETTE[safe_idx];
+        // Guarantee at least one cluster of safe tiles exists.
+        if !self
+            .color_rush
+            .tiles
+            .values()
+            .any(|t| t.color == safe_color)
+        {
+            if let Some(tile) = self.color_rush.tiles.get_mut(&(3, 5)) {
+                tile.color = safe_color.to_string();
+            }
+        }
+        self.color_rush.safe_color = Some(safe_color.to_string());
+        self.color_rush.safe_icon = Some(safe_icon.to_string());
+        self.color_rush.cycle_timer = 0.0;
+        self.color_rush.is_dropped = false;
+    }
+
+    fn rebuild_arena_for_active_mode(&mut self) {
+        self.clear_color_rush_tiles();
+        let old_hazards = std::mem::take(&mut self.hazards);
+        for h in old_hazards.into_values() {
+            if let Some(bh) = h.body_handle {
+                if Some(bh) != self.arena_floor_body && self.rigid_body_set.get(bh).is_some() {
+                    self.rigid_body_set.remove(
+                        bh,
+                        &mut self.island_manager,
+                        &mut self.collider_set,
+                        &mut self.impulse_joint_set,
+                        &mut self.multibody_joint_set,
+                        true,
                     );
                 }
             }
         }
+        if let Some(floor_bh) = self.arena_floor_body.take() {
+            if self.rigid_body_set.get(floor_bh).is_some() {
+                self.rigid_body_set.remove(
+                    floor_bh,
+                    &mut self.island_manager,
+                    &mut self.collider_set,
+                    &mut self.impulse_joint_set,
+                    &mut self.multibody_joint_set,
+                    true,
+                );
+            }
+        }
+        self.arena_floor_collider = None;
+        self.candy_rush.giant_candy_id = None;
+        self.candy_rush.last_giant_candy_snapshot = None;
+        self.setup_arena();
+        self.setup_mode_objects();
+        self.query_pipeline.update(&self.collider_set);
+    }
+
+    pub fn set_team_mode(&mut self, team_mode: bool) {
+        self.team_mode = team_mode || self.active_mode == BMGameMode::GummyCandyRush;
+        if self.team_mode {
+            let ids: Vec<Uuid> = self.players.keys().copied().collect();
+            for (idx, pid) in ids.into_iter().enumerate() {
+                if let Some(p) = self.players.get_mut(&pid) {
+                    if p.team_id.is_none() {
+                        p.team_id = Some((idx % 2) as u8);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn set_player_team(&mut self, player_id: Uuid, team_id: Option<u8>) -> SimResult<()> {
+        let player = self
+            .players
+            .get_mut(&player_id)
+            .ok_or(SimError::PlayerNotFound(player_id))?;
+        player.team_id = team_id.map(|t| t % 2);
+        Ok(())
+    }
+
+    pub fn set_player_customization(
+        &mut self,
+        player_id: Uuid,
+        plushie_type: Option<String>,
+        color: Option<String>,
+        accessory: Option<String>,
+    ) -> SimResult<()> {
+        let player = self
+            .players
+            .get_mut(&player_id)
+            .ok_or(SimError::PlayerNotFound(player_id))?;
+        if let Some(pt) = plushie_type {
+            if !pt.trim().is_empty() {
+                player.plushie_type = pt;
+            }
+        }
+        if color.is_some() {
+            player.color = color.filter(|c| !c.trim().is_empty());
+        }
+        if let Some(acc) = accessory {
+            player.accessory = if acc.trim().is_empty() {
+                "none".to_string()
+            } else {
+                acc
+            };
+        }
+        Ok(())
+    }
+
+    pub fn add_bot(
+        &mut self,
+        bot_id: Uuid,
+        name: String,
+        plushie_type: String,
+        difficulty: BotDifficulty,
+        position: Vector3<f32>,
+    ) -> SimResult<()> {
+        self.add_player(bot_id, name, plushie_type, false, position)?;
+        if let Some(p) = self.players.get_mut(&bot_id) {
+            p.is_bot = true;
+        }
+        self.bot_difficulties.insert(bot_id, difficulty);
+        Ok(())
+    }
+
+    pub fn is_color_tile_dropped(&self, row: usize, col: usize) -> Option<bool> {
+        self.color_rush.tiles.get(&(row, col)).map(|t| t.dropped)
+    }
+
+    pub fn color_rush_safe_color(&self) -> Option<&str> {
+        self.color_rush.safe_color.as_deref()
+    }
+
+    pub fn apply_contact_dizzy(&mut self, player_id: Uuid, amount: f32) -> SimResult<()> {
+        self.add_player_dizzy(player_id, amount);
+        Ok(())
+    }
+
+    pub fn trigger_emote(&mut self, player_id: Uuid, emote_index: u8) -> SimResult<()> {
+        let player = self
+            .players
+            .get_mut(&player_id)
+            .ok_or(SimError::PlayerNotFound(player_id))?;
+        let clip = match emote_index {
+            1 => ClipId::Emote1,
+            2 => ClipId::Emote2,
+            3 => ClipId::Emote3,
+            4 => ClipId::Emote4,
+            5 => ClipId::Emote5,
+            _ => ClipId::Emote6,
+        };
+        player.active_clip_override = Some((clip, 0.0));
+        Ok(())
     }
 
     pub fn add_player(
@@ -629,6 +954,11 @@ impl BMWorld {
             last_slap_time: -SLAP_COOLDOWN,
             grab_target: None,
             grab_joint: None,
+            left_grab: None,
+            right_grab: None,
+            prev_grab_left_held: false,
+            prev_grab_right_held: false,
+            prev_legacy_grab_held: false,
             is_grounded: false,
             jump_cooldown: 0.0,
             dash_cooldown: 0.0,
@@ -638,6 +968,17 @@ impl BMWorld {
             recovery_timer: 0.0,
             recovery_start_muscle: 1.0,
             muscle_strength: 1.0,
+            dizzy: 0.0,
+            ko_remaining: 0.0,
+            dizzy_decay_delay: 0.0,
+            slap_charge_time: 0.0,
+            slap_was_held: false,
+            next_punch_left: true,
+            active_move: None,
+            active_move_timer: 0.0,
+            active_clip_override: None,
+            freeze_timer: 0.0,
+            taser_timer: 0.0,
             ledge_grab_state: LedgeGrabState::None,
             ledge_contact_normal: None,
             ledge_contact_point: None,
@@ -650,6 +991,14 @@ impl BMWorld {
             last_processed_input_seq: 0,
             anim_time: 0.0,
             wants_climb: false,
+            team_id: if self.team_mode {
+                Some((slot % 2) as u8)
+            } else {
+                None
+            },
+            color: None,
+            accessory: "none".to_string(),
+            is_bot: false,
         };
 
         self.players.insert(player_id, player_physics);
@@ -754,6 +1103,18 @@ impl BMWorld {
         for player in self.players.values_mut() {
             player.score = 0;
             player.round_wins = 0;
+            player.dizzy = 0.0;
+            player.ko_remaining = 0.0;
+        }
+        self.party_cup = PartyCupState::default();
+        self.candy_rush.team_scores = [0, 0];
+        if self.mode == BMGameMode::PartyCup {
+            let (next_mode, next_map) = PartyCupState::stage_mode_and_map(0);
+            self.active_mode = next_mode;
+            self.map_id = next_map;
+            self.map_config = load_map_config(&next_map);
+            self.base_floor_friction = self.map_config.arena.friction;
+            self.rebuild_arena_for_active_mode();
         }
         self.round_number = 0;
         self.restore_after_chaos_card();
@@ -797,6 +1158,10 @@ impl BMWorld {
     }
 
     pub fn remove_player(&mut self, player_id: Uuid) -> SimResult<()> {
+        self.bot_difficulties.remove(&player_id);
+        self.tether_pulls
+            .retain(|t| t.shooter_id != player_id && t.target_id != player_id);
+
         // Detach any other player that was grabbing the removed player.
         let mut extra_joints = Vec::new();
         for other in self.players.values_mut() {
@@ -804,6 +1169,20 @@ impl BMWorld {
                 other.grab_target = None;
                 if let Some(jh) = other.grab_joint.take() {
                     extra_joints.push(jh);
+                }
+            }
+            if other.left_grab.as_ref().is_some_and(
+                |g| matches!(g.target, HandGrabTarget::PlayerLimb { player_id: tid, .. } if tid == player_id),
+            ) {
+                if let Some(g) = other.left_grab.take() {
+                    extra_joints.push(g.joint_handle);
+                }
+            }
+            if other.right_grab.as_ref().is_some_and(
+                |g| matches!(g.target, HandGrabTarget::PlayerLimb { player_id: tid, .. } if tid == player_id),
+            ) {
+                if let Some(g) = other.right_grab.take() {
+                    extra_joints.push(g.joint_handle);
                 }
             }
         }
@@ -814,6 +1193,12 @@ impl BMWorld {
         if let Some(player) = self.players.remove(&player_id) {
             if let Some(joint_handle) = player.grab_joint {
                 self.impulse_joint_set.remove(joint_handle, true);
+            }
+            if let Some(g) = player.left_grab {
+                self.impulse_joint_set.remove(g.joint_handle, true);
+            }
+            if let Some(g) = player.right_grab {
+                self.impulse_joint_set.remove(g.joint_handle, true);
             }
             if let Some((item_id, joint_handle)) = player.held_item {
                 self.impulse_joint_set.remove(joint_handle, true);
@@ -925,7 +1310,7 @@ impl BMWorld {
     }
 
     pub fn process_input(&mut self, player_id: Uuid, input: &ClientInput) -> SimResult<()> {
-        let (body_handle, is_ghost_mode, stun_timer, state) = {
+        let (body_handle, is_ghost_mode, stun_timer, ko_remaining, freeze_t, taser_t, state) = {
             let player = self
                 .players
                 .get_mut(&player_id)
@@ -939,12 +1324,34 @@ impl BMWorld {
                 player.body_handle,
                 is_ghost,
                 player.stun_timer,
+                player.ko_remaining,
+                player.freeze_timer,
+                player.taser_timer,
                 player.state,
             )
         };
 
         if is_ghost_mode {
             self.process_ghost_input(player_id, input)?;
+            return Ok(());
+        }
+
+        if ko_remaining > 0.0 {
+            if input.flags.contains(BMInputFlags::MASH) {
+                if let Some(player) = self.players.get_mut(&player_id) {
+                    player.ko_remaining = (player.ko_remaining - 0.12).max(0.05);
+                    player.stun_timer = player.ko_remaining;
+                }
+            }
+            return Ok(());
+        }
+
+        if freeze_t > 0.0 || taser_t > 0.0 {
+            if input.flags.contains(BMInputFlags::MASH) {
+                if let Some(player) = self.players.get_mut(&player_id) {
+                    player.mash_accumulator += 0.5;
+                }
+            }
             return Ok(());
         }
 
@@ -957,7 +1364,23 @@ impl BMWorld {
             return Ok(());
         }
 
-        let move_dir = Vector3::new(input.move_x, 0.0, input.move_z);
+        let mut mx = input.move_x;
+        let mut mz = input.move_z;
+        if mx.abs() < 1e-5 && mz.abs() < 1e-5 {
+            if input.flags.contains(BMInputFlags::MOVE_LEFT) {
+                mx -= 1.0;
+            }
+            if input.flags.contains(BMInputFlags::MOVE_RIGHT) {
+                mx += 1.0;
+            }
+            if input.flags.contains(BMInputFlags::MOVE_FORWARD) {
+                mz -= 1.0;
+            }
+            if input.flags.contains(BMInputFlags::MOVE_BACKWARD) {
+                mz += 1.0;
+            }
+        }
+        let move_dir = Vector3::new(mx, 0.0, mz);
         let move_dir = if move_dir.magnitude_squared() > 1.0 {
             let mut d = move_dir;
             d.normalize_mut();
@@ -1034,46 +1457,29 @@ impl BMWorld {
             }
         }
 
-        let do_slap = self
-            .players
-            .get(&player_id)
-            .map(|p| input.flags.contains(BMInputFlags::SLAP) && p.last_slap_time <= 0.0)
-            .unwrap_or(false);
+        // Combat moveset (7 moves + 12 weapons / gadgets)
+        self.handle_combat_input(player_id, body_handle, input.flags)?;
 
-        if do_slap {
-            self.do_slap(player_id, body_handle)?;
-            if let Some(player) = self.players.get_mut(&player_id) {
-                player.last_slap_time = SLAP_COOLDOWN;
-            }
-        }
-
-        if input.flags.contains(BMInputFlags::GRAB) {
-            let has_target = self
-                .players
-                .get(&player_id)
-                .map(|p| p.grab_target.is_some())
-                .unwrap_or(false);
-            if !has_target && !self.try_pickup_item(player_id, body_handle)? {
-                self.try_grab(player_id, body_handle)?;
-            }
-        }
+        // 2-hand independent grab & release + legacy GRAB
+        self.handle_grab_input(player_id, body_handle, input.flags)?;
 
         if input.flags.contains(BMInputFlags::THROW) {
-            let has_grab_target = self
-                .players
-                .get(&player_id)
-                .map(|p| p.grab_target.is_some())
-                .unwrap_or(false);
+            let has_grab_target = self.players.get(&player_id).is_some_and(|p| {
+                p.grab_target.is_some() || p.left_grab.is_some() || p.right_grab.is_some()
+            });
             let has_held_item = self
                 .players
                 .get(&player_id)
-                .map(|p| p.held_item.is_some())
-                .unwrap_or(false);
+                .is_some_and(|p| p.held_item.is_some());
             if has_grab_target {
                 self.do_throw(player_id, body_handle)?;
             } else if has_held_item {
                 self.do_throw_item(player_id, body_handle)?;
             }
+        }
+
+        if input.flags.contains(BMInputFlags::WAKE_UP) {
+            self.do_wake_up_ally(player_id, body_handle)?;
         }
 
         if input.flags.contains(BMInputFlags::MASH) {
@@ -1094,6 +1500,186 @@ impl BMWorld {
             self.do_haunt_with_target(player_id, None)?;
         }
 
+        Ok(())
+    }
+
+    fn handle_combat_input(
+        &mut self,
+        player_id: Uuid,
+        body_handle: RigidBodyHandle,
+        flags: BMInputFlags,
+    ) -> SimResult<()> {
+        let held_kind = self
+            .players
+            .get(&player_id)
+            .and_then(|p| p.held_item)
+            .and_then(|(id, _)| self.ground_items.get(&id))
+            .map(|g| classify_weapon(&g.item_type));
+
+        let (cooldown, was_held, charge_time, is_grounded, is_dashing) = {
+            let p = self
+                .players
+                .get(&player_id)
+                .ok_or(SimError::PlayerNotFound(player_id))?;
+            (
+                p.last_slap_time,
+                p.slap_was_held,
+                p.slap_charge_time,
+                p.is_grounded,
+                p.state == BMPlayerState::Dashing,
+            )
+        };
+
+        if flags.contains(BMInputFlags::CHARGED_SLAP) && cooldown <= 0.0 {
+            self.execute_combat_move(player_id, body_handle, CombatMove::ChargedPunch)?;
+            return Ok(());
+        }
+        if (flags.contains(BMInputFlags::DROPKICK)
+            || (flags.contains(BMInputFlags::JUMP)
+                && flags.contains(BMInputFlags::DASH)
+                && flags.contains(BMInputFlags::KICK)))
+            && cooldown <= 0.0
+        {
+            self.execute_combat_move(player_id, body_handle, CombatMove::Dropkick)?;
+            return Ok(());
+        }
+        if flags.contains(BMInputFlags::HEADBUTT) && cooldown <= 0.0 {
+            self.execute_combat_move(player_id, body_handle, CombatMove::Headbutt)?;
+            return Ok(());
+        }
+        if flags.contains(BMInputFlags::KICK) && cooldown <= 0.0 {
+            self.execute_combat_move(player_id, body_handle, CombatMove::Kick)?;
+            return Ok(());
+        }
+
+        if flags.contains(BMInputFlags::SLAP) {
+            if matches!(held_kind, Some(WeaponKind::Gadget(_))) {
+                self.fire_held_gadget(player_id, body_handle)?;
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.slap_was_held = true;
+                }
+                return Ok(());
+            }
+
+            if !was_held {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.slap_was_held = true;
+                    p.slap_charge_time = 0.0;
+                }
+                if cooldown <= 0.0 {
+                    let mv = if !is_grounded {
+                        CombatMove::Dropkick
+                    } else if is_dashing {
+                        CombatMove::Headbutt
+                    } else if let Some(p) = self.players.get_mut(&player_id) {
+                        let left = p.next_punch_left;
+                        p.next_punch_left = !left;
+                        if left {
+                            CombatMove::PunchL
+                        } else {
+                            CombatMove::PunchR
+                        }
+                    } else {
+                        CombatMove::PunchR
+                    };
+                    self.execute_combat_move(player_id, body_handle, mv)?;
+                }
+            } else if let Some(p) = self.players.get_mut(&player_id) {
+                p.slap_charge_time += FIXED_TIMESTEP;
+                if p.slap_charge_time >= 0.15 {
+                    p.active_move = Some(CombatMove::ChargeWindup);
+                    p.active_move_timer = p.slap_charge_time;
+                }
+            }
+        } else if was_held {
+            if charge_time >= 0.6 && !matches!(held_kind, Some(WeaponKind::Gadget(_))) {
+                self.execute_combat_move(player_id, body_handle, CombatMove::ChargedPunch)?;
+            }
+            if let Some(p) = self.players.get_mut(&player_id) {
+                p.slap_was_held = false;
+                p.slap_charge_time = 0.0;
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_grab_input(
+        &mut self,
+        player_id: Uuid,
+        body_handle: RigidBodyHandle,
+        flags: BMInputFlags,
+    ) -> SimResult<()> {
+        let want_left = flags.contains(BMInputFlags::GRAB_LEFT);
+        let want_right = flags.contains(BMInputFlags::GRAB_RIGHT);
+        let want_legacy = flags.contains(BMInputFlags::GRAB);
+
+        let (prev_l, prev_r, prev_leg) = self
+            .players
+            .get(&player_id)
+            .map(|p| {
+                (
+                    p.prev_grab_left_held,
+                    p.prev_grab_right_held,
+                    p.prev_legacy_grab_held,
+                )
+            })
+            .unwrap_or((false, false, false));
+
+        if prev_l && !want_left && !want_legacy && !flags.contains(BMInputFlags::THROW) {
+            self.release_hand_grab(player_id, true);
+        }
+        if prev_r && !want_right && !want_legacy && !flags.contains(BMInputFlags::THROW) {
+            self.release_hand_grab(player_id, false);
+        }
+        if prev_leg
+            && !want_legacy
+            && !want_left
+            && !want_right
+            && !flags.contains(BMInputFlags::THROW)
+            && !flags.contains(BMInputFlags::SLAP)
+        {
+            self.release_hand_grab(player_id, true);
+            self.release_hand_grab(player_id, false);
+        }
+
+        if want_left {
+            self.try_hand_grab(player_id, body_handle, true)?;
+        }
+        if want_right {
+            self.try_hand_grab(player_id, body_handle, false)?;
+        }
+        if want_legacy && !want_left && !want_right {
+            let has_held = self
+                .players
+                .get(&player_id)
+                .is_some_and(|p| p.held_item.is_some());
+            let has_left = self
+                .players
+                .get(&player_id)
+                .is_some_and(|p| p.left_grab.is_some());
+            let has_right = self
+                .players
+                .get(&player_id)
+                .is_some_and(|p| p.right_grab.is_some());
+
+            if !has_held
+                && !has_left
+                && !has_right
+                && self.try_pickup_item(player_id, body_handle)?
+            {
+                // Picked up weapon into hand.
+            } else if !has_left {
+                self.try_hand_grab(player_id, body_handle, true)?;
+            } else if !has_right {
+                self.try_hand_grab(player_id, body_handle, false)?;
+            }
+        }
+
+        if let Some(p) = self.players.get_mut(&player_id) {
+            p.prev_grab_left_held = want_left;
+            p.prev_grab_right_held = want_right;
+            p.prev_legacy_grab_held = want_legacy;
+        }
         Ok(())
     }
 
@@ -1141,42 +1727,155 @@ impl BMWorld {
         Ok(())
     }
 
-    fn do_slap(&mut self, attacker_id: Uuid, attacker_body: RigidBodyHandle) -> SimResult<()> {
+    fn add_player_dizzy(&mut self, player_id: Uuid, amount: f32) {
+        if amount <= 0.0 {
+            return;
+        }
+        let mut became_ko = false;
+        if let Some(player) = self.players.get_mut(&player_id) {
+            if player.state == BMPlayerState::Eliminated
+                || player.state == BMPlayerState::Ghost
+                || player.ko_remaining > 0.0
+            {
+                return;
+            }
+            player.dizzy = (player.dizzy + amount).clamp(0.0, 100.0);
+            player.dizzy_decay_delay = 1.1;
+            if player.dizzy >= 100.0 {
+                became_ko = true;
+            }
+        }
+        if became_ko {
+            self.enter_ko_sleep(player_id);
+        }
+    }
+
+    fn enter_ko_sleep(&mut self, player_id: Uuid) {
+        let ko_duration = self.rng.gen_range(3.0..=5.0);
+        self.release_hand_grab(player_id, true);
+        self.release_hand_grab(player_id, false);
+        let dropped_item = self
+            .players
+            .get_mut(&player_id)
+            .and_then(|p| p.held_item.take());
+        if let Some((item_id, jh)) = dropped_item {
+            self.impulse_joint_set.remove(jh, true);
+            if let Some(item) = self.ground_items.get_mut(&item_id) {
+                item.held_by = None;
+                item.hold_joint = None;
+                item.state = "dropped".into();
+            }
+        }
+        if let Some(player) = self.players.get_mut(&player_id) {
+            player.dizzy = 100.0;
+            player.ko_remaining = ko_duration;
+            player.stun_timer = ko_duration;
+            player.muscle_strength = 0.0;
+            player.upright_correction = 0.0;
+            player.state = BMPlayerState::Ragdoll;
+            player.active_move = None;
+            player.active_clip_override = None;
+        }
+    }
+
+    fn execute_combat_move(
+        &mut self,
+        attacker_id: Uuid,
+        attacker_body: RigidBodyHandle,
+        mv: CombatMove,
+    ) -> SimResult<()> {
         let attacker_pos = *self
             .rigid_body_set
             .get(attacker_body)
             .ok_or(SimError::Physics("Attacker body missing".into()))?
             .translation();
-        let is_flying_attack = self
+        let (look_yaw, attacker_team, held_item_id) = self
             .players
             .get(&attacker_id)
-            .map(|p| !p.is_grounded || p.state == BMPlayerState::Dashing)
-            .unwrap_or(false);
-        let has_hammer = self
-            .players
-            .get(&attacker_id)
-            .and_then(|p| p.held_item)
-            .and_then(|(item_id, _)| self.ground_items.get(&item_id))
-            .map(|it| it.item_type == "toy_hammer")
-            .unwrap_or(false);
-        let slap_range = if has_hammer {
-            2.5
-        } else if is_flying_attack {
-            2.05
-        } else {
-            1.8
-        };
-        let slap_force = if has_hammer {
-            SLAP_IMPULSE * 1.65
-        } else if is_flying_attack {
-            SLAP_IMPULSE * 1.45
-        } else {
-            SLAP_IMPULSE
-        };
+            .map(|p| (p.last_look_yaw, p.team_id, p.held_item.map(|(id, _)| id)))
+            .unwrap_or((0.0, None, None));
+
+        let melee_spec = held_item_id
+            .and_then(|id| self.ground_items.get(&id))
+            .and_then(|it| match classify_weapon(&it.item_type) {
+                WeaponKind::Melee(spec) => Some(spec),
+                _ => None,
+            });
+
+        let (range, force, lift_y, dizzy_gain, pull_force, deflects) =
+            if let Some(spec) = melee_spec {
+                let mult = if mv == CombatMove::ChargedPunch {
+                    1.3
+                } else {
+                    1.0
+                };
+                (
+                    spec.range,
+                    SLAP_IMPULSE * spec.force_mult * mult,
+                    spec.lift_y,
+                    spec.dizzy * mult,
+                    spec.pull_force,
+                    spec.deflects_projectiles,
+                )
+            } else {
+                match mv {
+                    CombatMove::ChargedPunch => (2.15, SLAP_IMPULSE * 1.85, 3.5, 45.0, 0.0, false),
+                    CombatMove::Dropkick => (2.05, SLAP_IMPULSE * 1.45, 2.8, 38.0, 0.0, false),
+                    CombatMove::Headbutt => (2.05, SLAP_IMPULSE * 1.45, 2.8, 34.0, 0.0, false),
+                    CombatMove::Kick => (2.0, SLAP_IMPULSE * 1.25, 1.8, 22.0, 0.0, false),
+                    _ => (1.8, SLAP_IMPULSE, 1.6, 18.0, 0.0, false),
+                }
+            };
+
+        let fwd = forward_vec_from_yaw(look_yaw);
+        if matches!(mv, CombatMove::Dropkick | CombatMove::Headbutt) {
+            let lunge = if mv == CombatMove::Dropkick {
+                fwd * 6.5 + Vector3::new(0.0, 2.2, 0.0)
+            } else {
+                fwd * 5.0
+            };
+            if let Some(p) = self.players.get(&attacker_id) {
+                apply_rig_impulse(&p.rig, &mut self.rigid_body_set, lunge * 0.35, 0.4);
+            }
+        }
+
+        if let Some(p) = self.players.get_mut(&attacker_id) {
+            p.last_slap_time = SLAP_COOLDOWN;
+            p.active_move = Some(mv);
+            p.active_move_timer = 0.0;
+            if p.state != BMPlayerState::Dashing && p.state != BMPlayerState::Jumping {
+                p.state = BMPlayerState::Slapping;
+            }
+        }
+
+        if deflects {
+            let item_ids: Vec<Uuid> = self.ground_items.keys().copied().collect();
+            for iid in item_ids {
+                if Some(iid) == held_item_id {
+                    continue;
+                }
+                if let Some(item) = self.ground_items.get(&iid) {
+                    if item.held_by.is_none() {
+                        if let Some(ib) = self.rigid_body_set.get_mut(item.body_handle) {
+                            if (*ib.translation() - attacker_pos).magnitude() < range + 0.5 {
+                                let mass = ib.mass().max(0.1);
+                                ib.apply_impulse(
+                                    (fwd * 14.0 + Vector3::new(0.0, 3.0, 0.0)) * mass,
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         let mut targets = Vec::new();
         for (target_id, target_player) in &self.players {
             if *target_id == attacker_id {
+                continue;
+            }
+            if self.team_mode && attacker_team.is_some() && target_player.team_id == attacker_team {
                 continue;
             }
             if target_player.state == BMPlayerState::Eliminated
@@ -1188,46 +1887,384 @@ impl BMWorld {
                 let target_pos = target_body.translation();
                 let dir = target_pos - attacker_pos;
                 let dist = dir.magnitude();
-                if dist < slap_range && dist > 0.1 {
+                if dist < range && dist > 0.1 {
                     targets.push((*target_id, target_player.rig.clone(), dir / dist));
                 }
             }
         }
 
+        let hit_any = !targets.is_empty();
         for (target_id, rig, force_dir) in targets {
-            let mut impulse = force_dir * slap_force;
-            if has_hammer {
-                impulse.y += 3.4;
-            } else if is_flying_attack {
-                impulse.y += 2.8;
+            let mut impulse = if pull_force > 0.0 {
+                -force_dir * pull_force + Vector3::new(0.0, lift_y, 0.0)
             } else {
-                impulse.y += 1.6;
+                force_dir * force + Vector3::new(0.0, lift_y, 0.0)
+            };
+            if mv == CombatMove::Kick {
+                impulse *= 0.85;
             }
             apply_rig_impulse(&rig, &mut self.rigid_body_set, impulse * 0.45, 0.8);
+            if mv == CombatMove::Kick {
+                for leg in [rig.shin_l, rig.shin_r] {
+                    if let Some(lb) = self.rigid_body_set.get_mut(leg) {
+                        lb.apply_impulse(force_dir * 3.5, true);
+                    }
+                }
+            }
             if let Some(target_player_mut) = self.players.get_mut(&target_id) {
-                target_player_mut.state = if slap_force > 15.0 {
-                    BMPlayerState::Ragdoll
-                } else {
-                    BMPlayerState::Tumbling
-                };
-                target_player_mut.stun_timer = 0.6;
-                target_player_mut.upright_correction = 0.0;
-                target_player_mut.muscle_strength =
-                    default_target_muscle_strength(target_player_mut.state);
+                if target_player_mut.ko_remaining <= 0.0 {
+                    target_player_mut.state = if force > 15.0 {
+                        BMPlayerState::Ragdoll
+                    } else {
+                        BMPlayerState::Tumbling
+                    };
+                    target_player_mut.stun_timer = if force > 15.0 { 0.75 } else { 0.6 };
+                    target_player_mut.upright_correction = 0.0;
+                    target_player_mut.muscle_strength =
+                        default_target_muscle_strength(target_player_mut.state);
+                }
+            }
+            self.add_player_dizzy(target_id, dizzy_gain);
+        }
+
+        if hit_any {
+            if let Some(iid) = held_item_id {
+                self.consume_held_weapon_durability(attacker_id, iid, attacker_pos);
             }
         }
         Ok(())
     }
 
-    fn try_grab(&mut self, grabber_id: Uuid, grabber_body: RigidBodyHandle) -> SimResult<()> {
+    fn consume_held_weapon_durability(
+        &mut self,
+        player_id: Uuid,
+        item_id: Uuid,
+        pos: Vector3<f32>,
+    ) {
+        let mut broke = false;
+        let mut item_type = String::new();
+        if let Some(item) = self.ground_items.get_mut(&item_id) {
+            item_type = item.item_type.clone();
+            if item.durability > 0 {
+                item.durability -= 1;
+            }
+            if item.durability == 0 {
+                broke = true;
+            }
+        }
+        if broke {
+            if let Some(p) = self.players.get_mut(&player_id) {
+                if let Some((_, jh)) = p.held_item.take() {
+                    self.impulse_joint_set.remove(jh, true);
+                }
+            }
+            if let Some(item) = self.ground_items.remove(&item_id) {
+                if let Some(jh) = item.hold_joint {
+                    self.impulse_joint_set.remove(jh, true);
+                }
+                self.rigid_body_set.remove(
+                    item.body_handle,
+                    &mut self.island_manager,
+                    &mut self.collider_set,
+                    &mut self.impulse_joint_set,
+                    &mut self.multibody_joint_set,
+                    true,
+                );
+            }
+            self.pending_events.push(SimEvent::ItemUsed {
+                item_id,
+                item_type,
+                player_id: Some(player_id),
+                position: [pos.x, pos.y, pos.z],
+            });
+        }
+    }
+
+    fn fire_held_gadget(
+        &mut self,
+        shooter_id: Uuid,
+        shooter_body: RigidBodyHandle,
+    ) -> SimResult<()> {
+        let Some((item_id, _)) = self.players.get(&shooter_id).and_then(|p| p.held_item) else {
+            return Ok(());
+        };
+        let (item_type, ammo_cd) = match self.ground_items.get(&item_id) {
+            Some(g) => (g.item_type.clone(), g.ammo_cooldown),
+            None => return Ok(()),
+        };
+        if ammo_cd > 0.0 {
+            return Ok(());
+        }
+
+        let WeaponKind::Gadget(kind) = classify_weapon(&item_type) else {
+            return Ok(());
+        };
+        let shooter_pos = *self
+            .rigid_body_set
+            .get(shooter_body)
+            .ok_or(SimError::Physics("Shooter body missing".into()))?
+            .translation();
+        let (look_yaw, shooter_team) = self
+            .players
+            .get(&shooter_id)
+            .map(|p| (p.last_look_yaw, p.team_id))
+            .unwrap_or((0.0, None));
+        let fwd = forward_vec_from_yaw(look_yaw);
+
+        let cooldown = match kind {
+            GadgetKind::WaterBlaster => 0.15,
+            _ => 0.55,
+        };
+        if let Some(item) = self.ground_items.get_mut(&item_id) {
+            item.ammo_cooldown = cooldown;
+        }
+        if let Some(p) = self.players.get_mut(&shooter_id) {
+            p.last_slap_time = cooldown;
+        }
+
+        self.pending_events.push(SimEvent::ItemUsed {
+            item_id,
+            item_type: item_type.clone(),
+            player_id: Some(shooter_id),
+            position: [shooter_pos.x, shooter_pos.y, shooter_pos.z],
+        });
+
+        match kind {
+            GadgetKind::FreezeGun | GadgetKind::TaserGun | GadgetKind::WaterBlaster => {
+                let (range, min_dot) = match kind {
+                    GadgetKind::FreezeGun => (7.5, 0.55),
+                    GadgetKind::TaserGun => (6.5, 0.55),
+                    GadgetKind::WaterBlaster => (5.5, 0.45),
+                    GadgetKind::PlungerCrossbow => (0.0, 1.0),
+                };
+                let mut hits = Vec::new();
+                for (tid, tp) in &self.players {
+                    if *tid == shooter_id
+                        || tp.state == BMPlayerState::Eliminated
+                        || tp.state == BMPlayerState::Ghost
+                        || (self.team_mode && shooter_team.is_some() && tp.team_id == shooter_team)
+                    {
+                        continue;
+                    }
+                    if let Some(tb) = self.rigid_body_set.get(tp.body_handle) {
+                        let delta = *tb.translation() - shooter_pos;
+                        let horiz = Vector3::new(delta.x, 0.0, delta.z);
+                        let dist = horiz.magnitude();
+                        if dist > 0.05 && dist <= range && (horiz / dist).dot(&fwd) >= min_dot {
+                            hits.push((*tid, tp.rig.clone(), horiz / dist));
+                        }
+                    }
+                }
+                for (tid, rig, dir) in hits {
+                    match kind {
+                        GadgetKind::FreezeGun => {
+                            if let Some(t) = self.players.get_mut(&tid) {
+                                t.freeze_timer = 2.5;
+                                t.stun_timer = t.stun_timer.max(2.5);
+                                t.state = BMPlayerState::Stunned;
+                                t.muscle_strength = 0.05;
+                                t.upright_correction = 0.0;
+                            }
+                            if let Some(tb) = self.rigid_body_set.get_mut(rig.pelvis) {
+                                tb.set_linvel(Vector3::zeros(), true);
+                            }
+                        }
+                        GadgetKind::TaserGun => {
+                            if let Some(t) = self.players.get_mut(&tid) {
+                                t.taser_timer = 2.2;
+                                t.stun_timer = t.stun_timer.max(2.2);
+                                t.state = BMPlayerState::Stunned;
+                                t.muscle_strength = 0.1;
+                                t.upright_correction = 0.0;
+                            }
+                            self.add_player_dizzy(tid, 30.0);
+                        }
+                        GadgetKind::WaterBlaster => {
+                            apply_rig_impulse(
+                                &rig,
+                                &mut self.rigid_body_set,
+                                (dir * 8.5 + Vector3::new(0.0, 1.5, 0.0)) * 0.45,
+                                0.5,
+                            );
+                            if let Some(t) = self.players.get_mut(&tid) {
+                                if t.ko_remaining <= 0.0 {
+                                    t.state = BMPlayerState::Tumbling;
+                                    t.stun_timer = t.stun_timer.max(0.25);
+                                }
+                            }
+                            self.add_player_dizzy(tid, 6.0);
+                        }
+                        GadgetKind::PlungerCrossbow => {}
+                    }
+                }
+            }
+            GadgetKind::PlungerCrossbow => {
+                let bolt_id = self.next_deterministic_uuid();
+                let spawn_pos = shooter_pos + fwd * 0.75 + Vector3::new(0.0, 0.35, 0.0);
+                let vel = fwd * 16.0;
+                self.spawn_projectile_item(
+                    bolt_id,
+                    "plunger_bolt".into(),
+                    spawn_pos,
+                    vel,
+                    shooter_id,
+                );
+            }
+        }
+
+        self.consume_held_weapon_durability(shooter_id, item_id, shooter_pos);
+        Ok(())
+    }
+
+    fn spawn_projectile_item(
+        &mut self,
+        item_id: Uuid,
+        item_type: String,
+        position: Vector3<f32>,
+        velocity: Vector3<f32>,
+        owner_id: Uuid,
+    ) {
+        let body = RigidBodyBuilder::dynamic()
+            .translation(position)
+            .linvel(velocity)
+            .gravity_scale(0.15)
+            .ccd_enabled(true)
+            .build();
+        let body_handle = self.rigid_body_set.insert(body);
+        let collider = collider_for_item(&item_type);
+        let collider_handle =
+            self.collider_set
+                .insert_with_parent(collider, body_handle, &mut self.rigid_body_set);
+        self.ground_items.insert(
+            item_id,
+            GroundItemPhysics {
+                id: item_id,
+                item_type: item_type.clone(),
+                body_handle,
+                collider_handle,
+                held_by: None,
+                hold_joint: None,
+                state: "projectile".into(),
+                fuse_timer: None,
+                durability: 1,
+                max_durability: 1,
+                ammo_cooldown: 0.0,
+                owner_id: Some(owner_id),
+                is_projectile: true,
+                projectile_vel: Some(velocity),
+                lifetime: Some(1.6),
+            },
+        );
+        self.pending_events.push(SimEvent::ItemSpawned {
+            item_id,
+            item_type,
+            position: [position.x, position.y, position.z],
+        });
+    }
+
+    fn release_hand_grab(&mut self, player_id: Uuid, is_left: bool) {
+        let removed_joint = if let Some(player) = self.players.get_mut(&player_id) {
+            let taken = if is_left {
+                player.left_grab.take()
+            } else {
+                player.right_grab.take()
+            };
+            if player.left_grab.is_none() && player.right_grab.is_none() {
+                player.grab_target = None;
+                player.grab_joint = None;
+                if player.state == BMPlayerState::Grabbing {
+                    player.state = BMPlayerState::Idle;
+                }
+            } else {
+                let remaining = player.left_grab.as_ref().or(player.right_grab.as_ref());
+                if let Some(rem) = remaining {
+                    player.grab_joint = Some(rem.joint_handle);
+                    player.grab_target = match rem.target {
+                        HandGrabTarget::PlayerLimb { player_id: tid, .. } => Some(tid),
+                        _ => None,
+                    };
+                }
+            }
+            taken.map(|g| g.joint_handle)
+        } else {
+            None
+        };
+        if let Some(jh) = removed_joint {
+            self.impulse_joint_set.remove(jh, true);
+        }
+    }
+
+    fn try_hand_grab(
+        &mut self,
+        grabber_id: Uuid,
+        grabber_body: RigidBodyHandle,
+        is_left: bool,
+    ) -> SimResult<()> {
+        let Some(grabber) = self.players.get(&grabber_id) else {
+            return Ok(());
+        };
+        let already_grabbing = if is_left {
+            grabber.left_grab.is_some()
+        } else {
+            grabber.right_grab.is_some()
+        };
+        if already_grabbing {
+            return Ok(());
+        }
+        let hand_body = if is_left {
+            grabber.rig.forearm_l
+        } else {
+            grabber.rig.forearm_r
+        };
+        let yaw = grabber.last_look_yaw;
+        let grabber_rig = grabber.rig.clone();
+
         let grabber_pos = *self
             .rigid_body_set
             .get(grabber_body)
             .ok_or(SimError::Physics("Grabber body missing".into()))?
             .translation();
+
+        // 1. Check Giant Candy (heavy 2-hand carry target)
+        if let Some(candy_id) = self.candy_rush.giant_candy_id {
+            if let Some(candy) = self.ground_items.get(&candy_id) {
+                if let Some(cb) = self.rigid_body_set.get(candy.body_handle) {
+                    if (*cb.translation() - grabber_pos).magnitude() < 1.9 {
+                        let joint = FixedJointBuilder::new()
+                            .local_anchor1(Point::from(Vector3::new(0.0, 0.0, 0.0)))
+                            .local_anchor2(Point::from(Vector3::new(0.0, 0.0, 0.0)))
+                            .build();
+                        let jh = self.impulse_joint_set.insert(
+                            hand_body,
+                            candy.body_handle,
+                            joint,
+                            true,
+                        );
+                        let hand_grab = HandGrab {
+                            joint_handle: jh,
+                            target: HandGrabTarget::GroundItem {
+                                item_id: candy_id,
+                                body_handle: candy.body_handle,
+                            },
+                            break_force: 180.0,
+                        };
+                        if let Some(g) = self.players.get_mut(&grabber_id) {
+                            if is_left {
+                                g.left_grab = Some(hand_grab);
+                            } else {
+                                g.right_grab = Some(hand_grab);
+                            }
+                            g.state = BMPlayerState::Grabbing;
+                        }
+                        return Ok(());
+                    }
+                }
+            }
+        }
+
+        // 2. Check nearest opponent or KO'd ally limb
         let mut closest_target: Option<Uuid> = None;
         let mut closest_dist = GRAB_RANGE;
-
         for (target_id, target_player) in &self.players {
             if *target_id == grabber_id
                 || target_player.state == BMPlayerState::Eliminated
@@ -1236,8 +2273,7 @@ impl BMWorld {
                 continue;
             }
             if let Some(target_body) = self.rigid_body_set.get(target_player.body_handle) {
-                let target_pos = target_body.translation();
-                let dist = (target_pos - grabber_pos).magnitude();
+                let dist = (target_body.translation() - grabber_pos).magnitude();
                 if dist < closest_dist {
                     closest_dist = dist;
                     closest_target = Some(*target_id);
@@ -1267,25 +2303,107 @@ impl BMWorld {
                         }
                     }
                 }
-                let anchor1 = Point::from(Vector3::new(0.0, 0.45, 0.0));
-                let anchor2 = Point::from(Vector3::new(0.0, 0.0, 0.0));
+                let is_ko_target = target_player.ko_remaining > 0.0;
+                let is_teammate = self.team_mode
+                    && target_player.team_id.is_some()
+                    && target_player.team_id
+                        == self.players.get(&grabber_id).and_then(|p| p.team_id);
+
                 let joint = FixedJointBuilder::new()
-                    .local_anchor1(anchor1)
-                    .local_anchor2(anchor2)
+                    .local_anchor1(Point::from(Vector3::new(0.0, 0.0, 0.0)))
+                    .local_anchor2(Point::from(Vector3::new(0.0, 0.0, 0.0)))
                     .build();
                 let joint_handle =
                     self.impulse_joint_set
-                        .insert(grabber_body, target_body_handle, joint, true);
+                        .insert(hand_body, target_body_handle, joint, true);
 
-                if let Some(grabber) = self.players.get_mut(&grabber_id) {
-                    grabber.grab_target = Some(target_id);
-                    grabber.grab_joint = Some(joint_handle);
-                    grabber.state = BMPlayerState::Grabbing;
+                let break_force = if is_ko_target { 160.0 } else { 85.0 };
+                let hand_grab = HandGrab {
+                    joint_handle,
+                    target: HandGrabTarget::PlayerLimb {
+                        player_id: target_id,
+                        body_handle: target_body_handle,
+                    },
+                    break_force,
+                };
+                if let Some(grabber_mut) = self.players.get_mut(&grabber_id) {
+                    if is_left {
+                        grabber_mut.left_grab = Some(hand_grab);
+                    } else {
+                        grabber_mut.right_grab = Some(hand_grab);
+                    }
+                    grabber_mut.grab_target = Some(target_id);
+                    grabber_mut.grab_joint = Some(joint_handle);
+                    grabber_mut.state = BMPlayerState::Grabbing;
                 }
-                if let Some(target) = self.players.get_mut(&target_id) {
-                    target.state = BMPlayerState::Tumbling;
-                    target.stun_timer = 1.0;
-                    target.muscle_strength = 0.3;
+                if !is_ko_target && !is_teammate {
+                    if let Some(target_mut) = self.players.get_mut(&target_id) {
+                        target_mut.state = BMPlayerState::Tumbling;
+                        target_mut.stun_timer = 1.0;
+                        target_mut.muscle_strength = 0.3;
+                    }
+                }
+                return Ok(());
+            }
+        }
+
+        // 3. Check loose weapon/item pickup if unarmed
+        if self.try_pickup_item(grabber_id, grabber_body)? {
+            return Ok(());
+        }
+
+        // 4. Arena wall / ledge hand latch
+        let chest_pos = self
+            .rigid_body_set
+            .get(grabber_rig.chest)
+            .map(|b| *b.translation())
+            .unwrap_or(grabber_pos + Vector3::new(0.0, 0.5, 0.0));
+        let fwd = forward_vec_from_yaw(yaw);
+        let filter_fn = |handle: ColliderHandle, _: &Collider| !grabber_rig.owns_collider(handle);
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .predicate(&filter_fn);
+        let ray = Ray::new(Point::from(chest_pos), fwd);
+        if let Some((col_h, hit)) = self.query_pipeline.cast_ray_and_get_normal(
+            &self.rigid_body_set,
+            &self.collider_set,
+            &ray,
+            1.4,
+            true,
+            filter,
+        ) {
+            if hit.normal.y.abs() < 0.45 {
+                if let Some(wall_body) = self.collider_set.get(col_h).and_then(|c| c.parent()) {
+                    let hit_pt = ray.point_at(hit.time_of_impact);
+                    let wall_pos = self
+                        .rigid_body_set
+                        .get(wall_body)
+                        .map(|b| *b.translation())
+                        .unwrap_or(hit_pt.coords);
+                    let local_anchor2 = Point::from(hit_pt.coords - wall_pos);
+                    let joint = FixedJointBuilder::new()
+                        .local_anchor1(Point::from(Vector3::new(0.0, 0.0, 0.0)))
+                        .local_anchor2(local_anchor2)
+                        .build();
+                    let jh = self
+                        .impulse_joint_set
+                        .insert(hand_body, wall_body, joint, true);
+                    let hand_grab = HandGrab {
+                        joint_handle: jh,
+                        target: HandGrabTarget::WallLedge {
+                            body_handle: wall_body,
+                            point: [hit_pt.x, hit_pt.y, hit_pt.z],
+                        },
+                        break_force: 110.0,
+                    };
+                    if let Some(grabber_mut) = self.players.get_mut(&grabber_id) {
+                        if is_left {
+                            grabber_mut.left_grab = Some(hand_grab);
+                        } else {
+                            grabber_mut.right_grab = Some(hand_grab);
+                        }
+                        grabber_mut.state = BMPlayerState::Grabbing;
+                    }
                 }
             }
         }
@@ -1293,21 +2411,42 @@ impl BMWorld {
     }
 
     fn do_throw(&mut self, thrower_id: Uuid, thrower_body: RigidBodyHandle) -> SimResult<()> {
-        let target_id = self
+        let mut target_id = self.players.get(&thrower_id).and_then(|p| p.grab_target);
+
+        let mut grabbed_item_id: Option<Uuid> = None;
+        if let Some(p) = self.players.get(&thrower_id) {
+            for g in [p.left_grab.as_ref(), p.right_grab.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                match g.target {
+                    HandGrabTarget::PlayerLimb { player_id, .. } => {
+                        target_id = Some(player_id);
+                    }
+                    HandGrabTarget::GroundItem { item_id, .. } => {
+                        grabbed_item_id = Some(item_id);
+                    }
+                    HandGrabTarget::WallLedge { .. } => {}
+                }
+            }
+        }
+
+        self.release_hand_grab(thrower_id, true);
+        self.release_hand_grab(thrower_id, false);
+        if let Some(p) = self.players.get_mut(&thrower_id) {
+            if let Some(jh) = p.grab_joint.take() {
+                self.impulse_joint_set.remove(jh, true);
+            }
+            p.grab_target = None;
+        }
+
+        let look_yaw = self
             .players
-            .get_mut(&thrower_id)
-            .and_then(|t| t.grab_target.take());
+            .get(&thrower_id)
+            .map(|p| p.last_look_yaw)
+            .unwrap_or(0.0);
 
         if let Some(target_id) = target_id {
-            let joint_handle = self
-                .players
-                .get_mut(&thrower_id)
-                .and_then(|t| t.grab_joint.take());
-
-            if let Some(joint_handle) = joint_handle {
-                self.impulse_joint_set.remove(joint_handle, true);
-            }
-
             let torque_impulse = Vector3::new(
                 self.rng.gen_range(-5.0..5.0),
                 self.rng.gen_range(-5.0..5.0),
@@ -1326,13 +2465,19 @@ impl BMWorld {
                     .get(target_rig.pelvis)
                     .ok_or(SimError::Physics("Target body missing".into()))?
                     .translation();
-                let delta = target_pos - thrower_pos;
-                let dir = if delta.magnitude() > 1e-4 {
+                let delta = Vector3::new(
+                    target_pos.x - thrower_pos.x,
+                    0.0,
+                    target_pos.z - thrower_pos.z,
+                );
+                let dir = if look_yaw.abs() > 1e-4 {
+                    forward_vec_from_yaw(look_yaw)
+                } else if delta.magnitude() > 1e-4 {
                     delta.normalize()
                 } else {
                     Vector3::new(0.0, 0.0, 1.0)
                 };
-                let impulse = dir * THROW_IMPULSE + Vector3::new(0.0, 5.0, 0.0);
+                let impulse = dir * THROW_IMPULSE + Vector3::new(0.0, 7.5, 0.0);
 
                 apply_rig_impulse(&target_rig, &mut self.rigid_body_set, impulse * 0.55, 0.45);
                 if let Some(target_body_mut) = self.rigid_body_set.get_mut(target_rig.pelvis) {
@@ -1340,14 +2485,86 @@ impl BMWorld {
                 }
 
                 if let Some(target_mut) = self.players.get_mut(&target_id) {
-                    target_mut.state = BMPlayerState::Ragdoll;
-                    target_mut.stun_timer = 1.5;
-                    target_mut.muscle_strength = 0.0;
+                    if target_mut.ko_remaining <= 0.0 {
+                        target_mut.state = BMPlayerState::Ragdoll;
+                        target_mut.stun_timer = 1.5;
+                        target_mut.muscle_strength = 0.0;
+                    }
                 }
             }
 
             if let Some(thrower) = self.players.get_mut(&thrower_id) {
-                thrower.state = BMPlayerState::Idle;
+                thrower.state = BMPlayerState::Throwing;
+                thrower.active_move = Some(CombatMove::Throw);
+                thrower.active_move_timer = 0.0;
+            }
+        } else if let Some(item_id) = grabbed_item_id {
+            if let Some(item) = self.ground_items.get(&item_id) {
+                let dir = forward_vec_from_yaw(look_yaw);
+                if let Some(ib) = self.rigid_body_set.get_mut(item.body_handle) {
+                    let mass = ib.mass().max(0.2);
+                    ib.apply_impulse((dir * 11.0 + Vector3::new(0.0, 3.5, 0.0)) * mass, true);
+                }
+            }
+            if let Some(thrower) = self.players.get_mut(&thrower_id) {
+                thrower.state = BMPlayerState::Throwing;
+                thrower.active_move = Some(CombatMove::Throw);
+                thrower.active_move_timer = 0.0;
+            }
+        }
+        Ok(())
+    }
+
+    fn do_wake_up_ally(&mut self, helper_id: Uuid, helper_body: RigidBodyHandle) -> SimResult<()> {
+        let helper_pos = *self
+            .rigid_body_set
+            .get(helper_body)
+            .ok_or(SimError::Physics("Helper body missing".into()))?
+            .translation();
+        let helper_team = self.players.get(&helper_id).and_then(|p| p.team_id);
+
+        let mut target_ally: Option<(Uuid, RigHandles)> = None;
+        let mut best_dist = 2.4f32;
+        for (pid, p) in &self.players {
+            if *pid == helper_id || p.ko_remaining <= 0.0 || p.state == BMPlayerState::Eliminated {
+                continue;
+            }
+            if self.team_mode && helper_team.is_some() && p.team_id != helper_team {
+                continue;
+            }
+            if let Some(pb) = self.rigid_body_set.get(p.body_handle) {
+                let d = (*pb.translation() - helper_pos).magnitude();
+                if d < best_dist {
+                    best_dist = d;
+                    target_ally = Some((*pid, p.rig.clone()));
+                }
+            }
+        }
+
+        if let Some((ally_id, rig)) = target_ally {
+            if let Some(helper) = self.players.get_mut(&helper_id) {
+                helper.active_move = Some(CombatMove::WakeUpOther);
+                helper.active_move_timer = 0.0;
+            }
+            apply_rig_impulse(
+                &rig,
+                &mut self.rigid_body_set,
+                Vector3::new(0.0, 2.5, 0.0),
+                0.3,
+            );
+            if let Some(ally) = self.players.get_mut(&ally_id) {
+                ally.ko_remaining *= 0.5;
+                ally.dizzy = (ally.dizzy - 35.0).max(0.0);
+                if ally.ko_remaining <= 0.25 {
+                    ally.ko_remaining = 0.0;
+                    ally.stun_timer = 0.0;
+                    ally.dizzy = 0.0;
+                    ally.recovery_start_muscle = ally.muscle_strength;
+                    ally.state = BMPlayerState::Recovering;
+                    ally.recovery_timer = RECOVERY_DURATION_SECS;
+                } else {
+                    ally.stun_timer = ally.ko_remaining;
+                }
             }
         }
         Ok(())
@@ -1363,13 +2580,21 @@ impl BMWorld {
             .get(player_body)
             .ok_or(SimError::Physics("Player body missing".into()))?
             .translation();
+        let hand_body = self
+            .players
+            .get(&player_id)
+            .map(|p| p.rig.forearm_r)
+            .unwrap_or(player_body);
         let pickup_range = 1.8;
 
         let mut closest_item: Option<(Uuid, RigidBodyHandle, String)> = None;
         let mut closest_dist = pickup_range;
 
         for (item_id, item) in &self.ground_items {
-            if item.held_by.is_some() {
+            if item.held_by.is_some()
+                || item.item_type == "giant_candy"
+                || item.item_type == "plunger_bolt"
+            {
                 continue;
             }
             if let Some(item_body) = self.rigid_body_set.get(item.body_handle) {
@@ -1382,7 +2607,7 @@ impl BMWorld {
         }
 
         if let Some((item_id, item_body_handle, item_type)) = closest_item {
-            let anchor1 = Point::from(Vector3::new(0.0, 0.5, 0.0));
+            let anchor1 = Point::from(Vector3::new(0.12, 0.0, 0.0));
             let anchor2 = Point::from(Vector3::new(0.0, 0.0, 0.0));
             let joint = FixedJointBuilder::new()
                 .local_anchor1(anchor1)
@@ -1390,7 +2615,7 @@ impl BMWorld {
                 .build();
             let joint_handle =
                 self.impulse_joint_set
-                    .insert(player_body, item_body_handle, joint, true);
+                    .insert(hand_body, item_body_handle, joint, true);
 
             if let Some(player) = self.players.get_mut(&player_id) {
                 player.held_item = Some((item_id, joint_handle));
@@ -1398,6 +2623,7 @@ impl BMWorld {
             if let Some(item) = self.ground_items.get_mut(&item_id) {
                 item.held_by = Some(player_id);
                 item.hold_joint = Some(joint_handle);
+                item.owner_id = Some(player_id);
                 item.state = "held".into();
             }
             self.pending_events.push(SimEvent::ItemPickedUp {
@@ -1419,10 +2645,15 @@ impl BMWorld {
         if let Some((item_id, joint_handle)) = held {
             self.impulse_joint_set.remove(joint_handle, true);
 
-            if let Some(player) = self.players.get_mut(&player_id) {
+            let look_yaw = if let Some(player) = self.players.get_mut(&player_id) {
                 player.state = BMPlayerState::Throwing;
                 player.skill_cooldown = 0.3;
-            }
+                player.active_move = Some(CombatMove::Throw);
+                player.active_move_timer = 0.0;
+                player.last_look_yaw
+            } else {
+                0.0
+            };
 
             let torque_impulse = Vector3::new(
                 self.rng.gen_range(-3.0..3.0),
@@ -1447,8 +2678,17 @@ impl BMWorld {
                     .map(|b| *b.translation());
 
                 if let (Some(player_pos), Some(item_pos)) = (player_pos, item_pos) {
-                    let dir = if (item_pos - player_pos).magnitude() > 0.1 {
-                        (item_pos - player_pos).normalize()
+                    let delta = item_pos - player_pos;
+                    let dir = if item_pos.y < player_pos.y - 0.3 && look_yaw.abs() <= 1e-4 {
+                        if delta.magnitude() > 0.1 {
+                            delta.normalize()
+                        } else {
+                            Vector3::new(0.0, -1.0, 0.0)
+                        }
+                    } else if look_yaw.abs() > 1e-4 {
+                        forward_vec_from_yaw(look_yaw)
+                    } else if delta.magnitude() > 0.1 {
+                        delta.normalize()
                     } else {
                         Vector3::new(0.0, 0.0, 1.0)
                     };
@@ -1655,15 +2895,22 @@ impl BMWorld {
                 .ok_or(SimError::PlayerNotFound(player_id))?;
             if player.skill_cooldown > 0.0
                 || player.stun_timer > 0.0
+                || player.ko_remaining > 0.0
+                || player.freeze_timer > 0.0
+                || player.taser_timer > 0.0
                 || player.state == BMPlayerState::Eliminated
                 || player.state == BMPlayerState::Ghost
             {
                 return Ok(());
             }
-            (player.plushie_type.clone(), player.stamina >= 20.0)
+            (
+                player.plushie_type.clone(),
+                player.stamina >= 20.0,
+                player.team_id,
+            )
         };
 
-        let (ref plushie_type, has_stamina) = skill_info;
+        let (ref plushie_type, has_stamina, shooter_team) = skill_info;
         if !has_stamina {
             return Ok(());
         }
@@ -1671,6 +2918,7 @@ impl BMWorld {
         if let Some(player) = self.players.get_mut(&player_id) {
             player.stamina -= 20.0;
             player.skill_cooldown = 10.0;
+            player.active_clip_override = Some((ClipId::for_species_skill(plushie_type), 0.0));
         }
 
         let player_pos = *self
@@ -1693,6 +2941,7 @@ impl BMWorld {
                 **pid != player_id
                     && p.state != BMPlayerState::Eliminated
                     && p.state != BMPlayerState::Ghost
+                    && !(self.team_mode && shooter_team.is_some() && p.team_id == shooter_team)
             })
             .filter_map(|(pid, target)| {
                 self.rigid_body_set.get(target.body_handle).map(|t| {
@@ -1702,6 +2951,9 @@ impl BMWorld {
                 })
             })
             .collect();
+
+        let mut dizzy_hits: Vec<(Uuid, f32)> = Vec::new();
+        let look_dir = forward_vec_from_yaw(look_yaw);
 
         match plushie_type.as_str() {
             "bo" => {
@@ -1717,20 +2969,43 @@ impl BMWorld {
                             t.stun_timer = 0.8;
                             t.muscle_strength = 0.3;
                         }
+                        dizzy_hits.push((*pid, 28.0));
                     }
                 }
             }
             "miu" => {
                 if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
-                    let vel = body_mut.linvel();
-                    let speed_mult = 2.5;
-                    body_mut.set_linvel(
-                        Vector3::new(vel.x * speed_mult, vel.y, vel.z * speed_mult),
-                        true,
-                    );
+                    let vel = *body_mut.linvel();
+                    let horiz_sq = vel.x * vel.x + vel.z * vel.z;
+                    if horiz_sq > 0.25 {
+                        let speed_mult = 2.5;
+                        body_mut.set_linvel(
+                            Vector3::new(vel.x * speed_mult, vel.y, vel.z * speed_mult),
+                            true,
+                        );
+                    } else {
+                        body_mut.set_linvel(
+                            Vector3::new(look_dir.x * 10.0, vel.y, look_dir.z * 10.0),
+                            true,
+                        );
+                    }
                 }
                 if let Some(player) = self.players.get_mut(&player_id) {
                     player.stun_timer = 0.0;
+                }
+                for (pid, rig, tpos, dist) in &target_data {
+                    if *dist < 2.2 && *dist > 0.05 {
+                        let dir = (*tpos - player_pos) / *dist;
+                        if dir.dot(&look_dir) > 0.2 {
+                            apply_rig_impulse(
+                                rig,
+                                &mut self.rigid_body_set,
+                                (dir * 10.0 + Vector3::new(0.0, 2.0, 0.0)) * 0.45,
+                                0.3,
+                            );
+                            dizzy_hits.push((*pid, 18.0));
+                        }
+                    }
                 }
             }
             "mochi" => {
@@ -1741,17 +3016,17 @@ impl BMWorld {
                 }
                 let radius = 2.5;
                 let force = 15.0;
-                for (_pid, rig, tpos, dist) in &target_data {
+                for (pid, rig, tpos, dist) in &target_data {
                     if *dist < radius && *dist > 1e-4 {
                         let dir = (*tpos - player_pos).normalize();
                         apply_rig_impulse(rig, &mut self.rigid_body_set, dir * force * 0.55, 0.45);
+                        dizzy_hits.push((*pid, 22.0));
                     }
                 }
             }
             "bep" => {
                 let cone_range = 4.0;
                 let stun_duration = 1.5;
-                let look_dir = Vector3::new(look_yaw.sin(), 0.0, look_yaw.cos());
                 for (pid, _rig, tpos, dist) in &target_data {
                     if *dist < cone_range && *dist > 0.1 {
                         let dir = (*tpos - player_pos) / *dist;
@@ -1761,12 +3036,13 @@ impl BMWorld {
                                 t.stun_timer = stun_duration;
                                 t.muscle_strength = 0.3;
                             }
+                            dizzy_hits.push((*pid, 35.0));
                         }
                     }
                 }
             }
             "com" => {
-                let fetch_range = 5.0;
+                let fetch_range = 6.0;
                 let mut closest_item: Option<(Uuid, RigidBodyHandle, Vector3<f32>)> = None;
                 let mut closest_dist = fetch_range;
                 for (item_id, item) in &self.ground_items {
@@ -1786,7 +3062,8 @@ impl BMWorld {
                     if delta.magnitude() > 1e-4 {
                         let dir = delta.normalize();
                         if let Some(ib_mut) = self.rigid_body_set.get_mut(item_body) {
-                            ib_mut.apply_impulse(dir * 15.0, true);
+                            let mass = ib_mut.mass().max(0.1);
+                            ib_mut.apply_impulse(dir * (15.0 * mass), true);
                         }
                     }
                     if let Some(item) = self.ground_items.get_mut(&item_id) {
@@ -1795,7 +3072,7 @@ impl BMWorld {
                 }
             }
             "bong" => {
-                let grab_range = 3.5;
+                let grab_range = 4.0;
                 let pull_force = 12.0;
                 let mut closest: Option<(Uuid, RigHandles, Vector3<f32>, f32)> = None;
                 let mut closest_dist = grab_range;
@@ -1805,7 +3082,7 @@ impl BMWorld {
                         closest = Some((*pid, rig.clone(), *tpos, *dist));
                     }
                 }
-                if let Some((_target_id, rig, target_pos, _dist)) = closest {
+                if let Some((target_id, rig, target_pos, _dist)) = closest {
                     let delta = player_pos - target_pos;
                     if delta.magnitude() > 1e-4 {
                         let dir = delta.normalize();
@@ -1816,9 +3093,13 @@ impl BMWorld {
                             0.45,
                         );
                     }
+                    dizzy_hits.push((target_id, 18.0));
                 }
             }
             "hatde" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.dizzy = (p.dizzy - 30.0).max(0.0);
+                }
                 for i in 0..3 {
                     let angle = i as f32 * 2.0 * std::f32::consts::PI / 3.0;
                     let x = player_pos.x + angle.cos() * 1.5;
@@ -1826,16 +3107,17 @@ impl BMWorld {
                     let feather_id = self.next_deterministic_uuid();
                     self.spawn_ground_item(
                         feather_id,
-                        "giant_candy".into(),
+                        "small_candy".into(),
                         Vector3::new(x, player_pos.y + 1.0, z),
                     );
                 }
                 let radius = 3.0;
                 let force = 10.0;
-                for (_pid, rig, tpos, dist) in &target_data {
+                for (pid, rig, tpos, dist) in &target_data {
                     if *dist < radius && *dist > 0.1 {
                         let dir = (*tpos - player_pos) / *dist;
                         apply_rig_impulse(rig, &mut self.rigid_body_set, dir * force * 0.55, 0.45);
+                        dizzy_hits.push((*pid, 14.0));
                     }
                 }
             }
@@ -1857,6 +3139,7 @@ impl BMWorld {
                             t.stun_timer = 1.0;
                             t.muscle_strength = 0.0;
                         }
+                        dizzy_hits.push((*pid, 45.0));
                     }
                 }
                 if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
@@ -1866,6 +3149,10 @@ impl BMWorld {
                 }
             }
             _ => {}
+        }
+
+        for (pid, amt) in dizzy_hits {
+            self.add_player_dizzy(pid, amt);
         }
 
         Ok(())
@@ -1889,21 +3176,7 @@ impl BMWorld {
             .build();
         let body_handle = self.rigid_body_set.insert(body);
 
-        let collider = match item_type.as_str() {
-            "toy_hammer" => ColliderBuilder::cuboid(0.2, 0.5, 0.1),
-            "bomb" => ColliderBuilder::ball(0.3),
-            "banana" => ColliderBuilder::cuboid(0.15, 0.05, 0.4),
-            "water_balloon" => ColliderBuilder::ball(0.2),
-            "giant_candy" => ColliderBuilder::ball(0.4),
-            _ => ColliderBuilder::ball(0.2),
-        };
-
-        let collider = collider
-            .friction(0.4)
-            .restitution(0.6)
-            .density(0.5)
-            .collision_groups(item_collision_groups())
-            .build();
+        let collider = collider_for_item(&item_type);
         let collider_handle =
             self.collider_set
                 .insert_with_parent(collider, body_handle, &mut self.rigid_body_set);
@@ -1913,6 +3186,7 @@ impl BMWorld {
         } else {
             fuse_override
         };
+        let max_durability = default_durability_for_item(&item_type);
 
         self.ground_items.insert(
             item_id,
@@ -1925,6 +3199,13 @@ impl BMWorld {
                 hold_joint: None,
                 state,
                 fuse_timer,
+                durability: max_durability,
+                max_durability,
+                ammo_cooldown: 0.0,
+                owner_id: None,
+                is_projectile: false,
+                projectile_vel: None,
+                lifetime: None,
             },
         );
         self.pending_events.push(SimEvent::ItemSpawned {
@@ -1935,17 +3216,12 @@ impl BMWorld {
     }
 
     fn spawn_random_item(&mut self) {
-        const ITEM_TYPES: &[&str] = &[
-            "toy_hammer",
-            "bomb",
-            "banana",
-            "water_balloon",
-            "giant_candy",
-        ];
-        let idx = self.rng.gen_range(0..ITEM_TYPES.len());
-        let item_type = ITEM_TYPES[idx].to_string();
-        let x = self.rng.gen_range(-4.0..4.0);
-        let z = self.rng.gen_range(-3.0..3.0);
+        let idx = self.rng.gen_range(0..ALL_SPAWNABLE_WEAPONS.len());
+        let item_type = ALL_SPAWNABLE_WEAPONS[idx].to_string();
+        let half_x = (self.map_config.arena.half_extents[0] * 0.65).max(1.5);
+        let half_z = (self.map_config.arena.half_extents[2] * 0.65).max(1.5);
+        let x = self.rng.gen_range(-half_x..half_x);
+        let z = self.rng.gen_range(-half_z..half_z);
         let item_id = self.next_deterministic_uuid();
         self.spawn_ground_item(
             item_id,
@@ -1955,14 +3231,47 @@ impl BMWorld {
     }
 
     pub fn step(&mut self, inputs: Vec<ClientInput>) -> SimResult<()> {
+        let mut supplied_ids: Vec<Uuid> = Vec::with_capacity(inputs.len());
         for input in inputs {
+            supplied_ids.push(input.player_id);
             let _ = self.process_input(input.player_id, &input);
+        }
+
+        if self.phase == BMPhase::Scramble && !self.bot_difficulties.is_empty() {
+            let bot_inputs: Vec<ClientInput> = {
+                let ctx = BotEvalContext {
+                    tick: self.tick,
+                    mode: self.active_mode,
+                    team_mode: self.team_mode,
+                    arena: &self.map_config.arena,
+                    knockout_zone: self.knockout_zone.as_ref(),
+                    color_rush: &self.color_rush,
+                    candy_rush: &self.candy_rush,
+                    players: &self.players,
+                    ground_items: &self.ground_items,
+                    ghosts: &self.ghosts,
+                    rigid_body_set: &self.rigid_body_set,
+                };
+                self.bot_difficulties
+                    .iter()
+                    .filter(|(bot_id, _)| !supplied_ids.contains(bot_id))
+                    .enumerate()
+                    .filter_map(|(idx, (bot_id, diff))| {
+                        compute_bot_input(*bot_id, *diff, &ctx, idx as u32)
+                    })
+                    .collect()
+            };
+            for bot_input in bot_inputs {
+                let _ = self.process_input(bot_input.player_id, &bot_input);
+            }
         }
 
         let mash_players: Vec<Uuid> = self
             .players
             .iter()
-            .filter(|(_, p)| p.stun_timer > 0.0 && p.mash_accumulator > 3.0)
+            .filter(|(_, p)| {
+                p.ko_remaining <= 0.0 && p.stun_timer > 0.0 && p.mash_accumulator > 3.0
+            })
             .map(|(id, _)| *id)
             .collect();
 
@@ -1980,19 +3289,65 @@ impl BMWorld {
             if player.skill_cooldown > 0.0 {
                 player.skill_cooldown -= FIXED_TIMESTEP;
             }
-            if player.stun_timer > 0.0 {
-                player.stun_timer -= FIXED_TIMESTEP;
-                if player.stun_timer <= 0.0
-                    && matches!(
-                        player.state,
-                        BMPlayerState::Stunned | BMPlayerState::Tumbling | BMPlayerState::Ragdoll
-                    )
-                {
-                    player.recovery_start_muscle = player.muscle_strength;
+            if let Some(mv) = player.active_move {
+                if mv != CombatMove::ChargeWindup {
+                    player.active_move_timer += FIXED_TIMESTEP;
+                    if player.active_move_timer >= 0.45 {
+                        player.active_move = None;
+                        player.active_move_timer = 0.0;
+                    }
+                }
+            }
+            if let Some((clip, t)) = player.active_clip_override {
+                let next_t = t + FIXED_TIMESTEP;
+                if !clip.is_looping() && next_t >= get_clip(clip).duration_sec() {
+                    player.active_clip_override = None;
+                } else {
+                    player.active_clip_override = Some((clip, next_t));
+                }
+            }
+            if player.freeze_timer > 0.0 {
+                player.freeze_timer = (player.freeze_timer - FIXED_TIMESTEP).max(0.0);
+            }
+            if player.taser_timer > 0.0 {
+                player.taser_timer = (player.taser_timer - FIXED_TIMESTEP).max(0.0);
+            }
+
+            let was_ko = player.ko_remaining > 0.0;
+            if was_ko {
+                player.ko_remaining = (player.ko_remaining - FIXED_TIMESTEP).max(0.0);
+                player.stun_timer = player.ko_remaining;
+                player.muscle_strength = 0.0;
+                if player.ko_remaining <= 0.0 {
+                    player.dizzy = 0.0;
+                    player.recovery_start_muscle = 0.0;
                     player.state = BMPlayerState::Recovering;
                     player.recovery_timer = RECOVERY_DURATION_SECS;
                 }
+            } else {
+                if player.dizzy_decay_delay > 0.0 {
+                    player.dizzy_decay_delay -= FIXED_TIMESTEP;
+                } else if player.dizzy > 0.0 {
+                    player.dizzy = (player.dizzy - 8.0 * FIXED_TIMESTEP).max(0.0);
+                }
+
+                if player.stun_timer > 0.0 {
+                    player.stun_timer -= FIXED_TIMESTEP;
+                    if player.stun_timer <= 0.0
+                        && matches!(
+                            player.state,
+                            BMPlayerState::Stunned
+                                | BMPlayerState::Tumbling
+                                | BMPlayerState::Ragdoll
+                        )
+                    {
+                        player.recovery_start_muscle = player.muscle_strength;
+                        player.state = BMPlayerState::Recovering;
+                        player.recovery_timer = RECOVERY_DURATION_SECS;
+                    }
+                }
             }
+
             if player.recovery_timer > 0.0 {
                 player.recovery_timer -= FIXED_TIMESTEP;
                 if player.recovery_timer <= 0.0 {
@@ -2009,14 +3364,30 @@ impl BMWorld {
             }
         }
 
+        for item in self.ground_items.values_mut() {
+            if item.ammo_cooldown > 0.0 {
+                item.ammo_cooldown = (item.ammo_cooldown - FIXED_TIMESTEP).max(0.0);
+            }
+        }
+
         for mash_id in mash_players {
             let grabber_ids: Vec<Uuid> = self
                 .players
                 .iter()
-                .filter(|(_, p)| p.grab_target == Some(mash_id))
+                .filter(|(_, p)| {
+                    p.grab_target == Some(mash_id)
+                        || p.left_grab.as_ref().is_some_and(|g| {
+                            matches!(g.target, HandGrabTarget::PlayerLimb { player_id, .. } if player_id == mash_id)
+                        })
+                        || p.right_grab.as_ref().is_some_and(|g| {
+                            matches!(g.target, HandGrabTarget::PlayerLimb { player_id, .. } if player_id == mash_id)
+                        })
+                })
                 .map(|(id, _)| *id)
                 .collect();
             for grabber_id in &grabber_ids {
+                self.release_hand_grab(*grabber_id, true);
+                self.release_hand_grab(*grabber_id, false);
                 if let Some(grabber) = self.players.get_mut(grabber_id) {
                     if let Some(grab_joint) = grabber.grab_joint.take() {
                         self.impulse_joint_set.remove(grab_joint, true);
@@ -2072,10 +3443,24 @@ impl BMWorld {
             }
         }
 
-        for player in self.players.values_mut() {
+        for (pid, player) in self.players.iter_mut() {
             update_player_muscle_strength(player, FIXED_TIMESTEP);
 
-            if player.stun_timer > 0.0
+            if player.taser_timer > 0.0 {
+                let sign = if ((self.tick as u128 ^ pid.as_u128()) & 1) == 0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                if let Some(pelvis) = self.rigid_body_set.get_mut(player.rig.pelvis) {
+                    pelvis.apply_torque_impulse(Vector3::new(sign * 1.4, 0.0, -sign * 1.1), true);
+                }
+            }
+
+            if player.ko_remaining > 0.0
+                || player.freeze_timer > 0.0
+                || player.taser_timer > 0.0
+                || player.stun_timer > 0.0
                 || player.state == BMPlayerState::Eliminated
                 || player.state == BMPlayerState::Ghost
             {
@@ -2113,7 +3498,7 @@ impl BMWorld {
             }
         }
 
-        // Drive 12-bone Active Ragdoll PD motors + Pelvis/Chest upright stabilization.
+        // Drive 12-bone Active Ragdoll PD motors using clip pose library + Pelvis/Chest upright stabilization.
         for player in self.players.values() {
             if player.state == BMPlayerState::Eliminated || player.state == BMPlayerState::Ghost {
                 continue;
@@ -2124,7 +3509,7 @@ impl BMWorld {
                 .map(|b| Vector3::new(b.linvel().x, 0.0, b.linvel().z).magnitude())
                 .unwrap_or(0.0);
 
-            RigBuilder::drive_active_ragdoll(
+            RigBuilder::drive_active_ragdoll_with_context(
                 &player.rig,
                 &mut self.rigid_body_set,
                 &mut self.impulse_joint_set,
@@ -2136,8 +3521,16 @@ impl BMWorld {
                 player.anim_time,
                 player.last_look_yaw,
                 FIXED_TIMESTEP,
+                player.active_move,
+                player.active_move_timer,
+                player.active_clip_override,
+                player.ko_remaining,
+                player.left_grab.is_some(),
+                player.right_grab.is_some(),
             );
         }
+
+        self.check_overstretched_hand_grabs();
 
         self.physics_pipeline.step(
             &self.gravity,
@@ -2152,11 +3545,14 @@ impl BMWorld {
             &mut self.ccd_solver,
             Some(&mut self.query_pipeline),
             &self.physics_hooks,
-            &self.event_handler,
+            &self.contact_collector,
         );
 
+        self.process_contact_force_events();
+        self.update_hand_grabs_and_tethers();
         self.update_player_grounded_state();
         self.update_ledge_grab_state();
+        self.update_mode_logic();
         self.update_hazards();
         self.check_eliminations();
         self.update_phase();
@@ -2167,6 +3563,475 @@ impl BMWorld {
         }
 
         Ok(())
+    }
+
+    fn process_contact_force_events(&mut self) {
+        let contacts = self.contact_collector.drain_sorted();
+        if contacts.is_empty() {
+            return;
+        }
+
+        let mut collider_owner: BTreeMap<(u32, u32), (Uuid, usize)> = BTreeMap::new();
+        for (pid, player) in &self.players {
+            if player.state == BMPlayerState::Eliminated || player.state == BMPlayerState::Ghost {
+                continue;
+            }
+            for (idx, &ch) in player.rig.colliders.iter().enumerate() {
+                collider_owner.insert(ch.into_raw_parts(), (*pid, idx));
+            }
+        }
+
+        let mut dizzy_adds: BTreeMap<Uuid, f32> = BTreeMap::new();
+        for (c1, c2, impulse) in contacts {
+            if impulse < 2.4 {
+                continue;
+            }
+            let owner1 = collider_owner.get(&c1.into_raw_parts()).copied();
+            let owner2 = collider_owner.get(&c2.into_raw_parts()).copied();
+
+            let pairs = [(owner1, owner2), (owner2, owner1)];
+            for (victim, other) in pairs {
+                let Some((vid, bone_i)) = victim else {
+                    continue;
+                };
+                if other.is_some_and(|(oid, _)| oid == vid) {
+                    continue;
+                }
+                let mult = match bone_i {
+                    x if x == bone_idx::HEAD => 1.0,
+                    x if x == bone_idx::CHEST => 0.5,
+                    _ => continue,
+                };
+                let threshold = if other.is_some() { 2.4 } else { 4.8 };
+                if impulse <= threshold {
+                    continue;
+                }
+                let gain = ((impulse - threshold) * 6.0 * mult).clamp(1.5, 32.0);
+                let entry = dizzy_adds.entry(vid).or_insert(0.0);
+                *entry = (*entry + gain).min(55.0);
+            }
+        }
+
+        for (vid, amt) in dizzy_adds {
+            self.add_player_dizzy(vid, amt);
+        }
+    }
+
+    fn check_overstretched_hand_grabs(&mut self) {
+        let mut to_release: Vec<(Uuid, bool)> = Vec::new();
+        for (pid, player) in &self.players {
+            if player.state == BMPlayerState::Eliminated
+                || player.state == BMPlayerState::Ghost
+                || player.ko_remaining > 0.0
+            {
+                if player.left_grab.is_some() {
+                    to_release.push((*pid, true));
+                }
+                if player.right_grab.is_some() {
+                    to_release.push((*pid, false));
+                }
+                continue;
+            }
+            for (is_left, hand_opt) in [
+                (true, player.left_grab.as_ref()),
+                (false, player.right_grab.as_ref()),
+            ] {
+                let Some(hand) = hand_opt else {
+                    continue;
+                };
+                if self.impulse_joint_set.get(hand.joint_handle).is_none() {
+                    to_release.push((*pid, is_left));
+                    continue;
+                }
+                let hand_body = if is_left {
+                    player.rig.forearm_l
+                } else {
+                    player.rig.forearm_r
+                };
+                let target_body = match hand.target {
+                    HandGrabTarget::PlayerLimb { body_handle, .. }
+                    | HandGrabTarget::GroundItem { body_handle, .. }
+                    | HandGrabTarget::WallLedge { body_handle, .. } => body_handle,
+                };
+                if let (Some(hb), Some(tb)) = (
+                    self.rigid_body_set.get(hand_body),
+                    self.rigid_body_set.get(target_body),
+                ) {
+                    let dist = (*hb.translation() - *tb.translation()).magnitude();
+                    let stretch_force = (dist - 1.1).max(0.0) * 140.0;
+                    if dist > 2.8 || stretch_force > hand.break_force {
+                        to_release.push((*pid, is_left));
+                    }
+                }
+            }
+        }
+        for (pid, is_left) in to_release {
+            self.release_hand_grab(pid, is_left);
+        }
+    }
+
+    fn update_hand_grabs_and_tethers(&mut self) {
+        self.check_overstretched_hand_grabs();
+        let mut to_release: Vec<(Uuid, bool)> = Vec::new();
+        let mut carry_lifts: Vec<(RigidBodyHandle, f32)> = Vec::new();
+
+        for (pid, player) in &self.players {
+            if player.state == BMPlayerState::Eliminated
+                || player.state == BMPlayerState::Ghost
+                || player.ko_remaining > 0.0
+            {
+                if player.left_grab.is_some() {
+                    to_release.push((*pid, true));
+                }
+                if player.right_grab.is_some() {
+                    to_release.push((*pid, false));
+                }
+                continue;
+            }
+
+            let two_handed = player.left_grab.is_some() && player.right_grab.is_some();
+            for (is_left, hand_opt) in [
+                (true, player.left_grab.as_ref()),
+                (false, player.right_grab.as_ref()),
+            ] {
+                let Some(hand) = hand_opt else {
+                    continue;
+                };
+                if self.impulse_joint_set.get(hand.joint_handle).is_none() {
+                    to_release.push((*pid, is_left));
+                    continue;
+                }
+                let hand_body = if is_left {
+                    player.rig.forearm_l
+                } else {
+                    player.rig.forearm_r
+                };
+                let target_body = match hand.target {
+                    HandGrabTarget::PlayerLimb {
+                        player_id: tid,
+                        body_handle,
+                    } => {
+                        let invalid_target = self.players.get(&tid).is_none_or(|t| {
+                            t.state == BMPlayerState::Eliminated || t.state == BMPlayerState::Ghost
+                        });
+                        if invalid_target {
+                            to_release.push((*pid, is_left));
+                            continue;
+                        }
+                        if two_handed && is_left {
+                            carry_lifts.push((body_handle, 18.0));
+                        }
+                        body_handle
+                    }
+                    HandGrabTarget::GroundItem {
+                        item_id,
+                        body_handle,
+                    } => {
+                        if !self.ground_items.contains_key(&item_id) {
+                            to_release.push((*pid, is_left));
+                            continue;
+                        }
+                        if two_handed && is_left {
+                            carry_lifts.push((body_handle, 15.0));
+                        }
+                        body_handle
+                    }
+                    HandGrabTarget::WallLedge { body_handle, .. } => body_handle,
+                };
+
+                if let (Some(hb), Some(tb)) = (
+                    self.rigid_body_set.get(hand_body),
+                    self.rigid_body_set.get(target_body),
+                ) {
+                    let dist = (*hb.translation() - *tb.translation()).magnitude();
+                    let stretch_force = (dist - 1.1).max(0.0) * 140.0;
+                    if dist > 2.8 || stretch_force > hand.break_force {
+                        to_release.push((*pid, is_left));
+                    }
+                }
+            }
+        }
+
+        for (pid, is_left) in to_release {
+            self.release_hand_grab(pid, is_left);
+        }
+
+        for (bh, strength) in carry_lifts {
+            if let Some(b) = self.rigid_body_set.get_mut(bh) {
+                let mass = b.mass().max(0.2);
+                b.apply_impulse(
+                    Vector3::new(0.0, strength * mass * FIXED_TIMESTEP, 0.0),
+                    true,
+                );
+            }
+        }
+
+        // Update Plunger Crossbow tethers pulling victims toward shooters.
+        let mut active_pulls = std::mem::take(&mut self.tether_pulls);
+        let mut impulses: Vec<(RigidBodyHandle, Vector3<f32>)> = Vec::new();
+        active_pulls.retain_mut(|t| {
+            t.remaining -= FIXED_TIMESTEP;
+            if t.remaining <= 0.0 {
+                if let Some(jh) = t.joint_handle.take() {
+                    self.impulse_joint_set.remove(jh, true);
+                }
+                return false;
+            }
+            if let (Some(shooter), Some(target)) = (
+                self.players.get(&t.shooter_id),
+                self.players.get(&t.target_id),
+            ) {
+                if shooter.state == BMPlayerState::Eliminated
+                    || target.state == BMPlayerState::Eliminated
+                {
+                    return false;
+                }
+                if let (Some(sb), Some(tb)) = (
+                    self.rigid_body_set.get(shooter.body_handle),
+                    self.rigid_body_set.get(target.body_handle),
+                ) {
+                    let delta = *sb.translation() - *tb.translation();
+                    let dist = delta.magnitude();
+                    if dist > 1.0 && dist < 12.0 {
+                        let dir = delta / dist;
+                        impulses.push((target.rig.chest, dir * (22.0 * FIXED_TIMESTEP)));
+                        impulses.push((target.rig.pelvis, dir * (22.0 * FIXED_TIMESTEP)));
+                    }
+                }
+            }
+            true
+        });
+        for (bh, imp) in impulses {
+            if let Some(b) = self.rigid_body_set.get_mut(bh) {
+                b.apply_impulse(imp, true);
+            }
+        }
+        self.tether_pulls = active_pulls;
+    }
+
+    fn ensure_giant_candy_spawned(&mut self) {
+        if self.active_mode != BMGameMode::GummyCandyRush {
+            return;
+        }
+        let exists = self
+            .candy_rush
+            .giant_candy_id
+            .is_some_and(|id| self.ground_items.contains_key(&id));
+        if !exists {
+            let candy_id = self.next_deterministic_uuid();
+            self.candy_rush.giant_candy_id = Some(candy_id);
+            let pos = Vector3::new(0.0, self.map_config.arena.floor_y + 1.2, 0.0);
+            self.spawn_ground_item(candy_id, "giant_candy".into(), pos);
+        }
+    }
+
+    fn update_mode_logic(&mut self) {
+        if self.phase != BMPhase::Scramble {
+            return;
+        }
+
+        match self.active_mode {
+            BMGameMode::ColorRush => {
+                self.color_rush.cycle_timer += FIXED_TIMESTEP;
+                if !self.color_rush.is_dropped
+                    && self.color_rush.cycle_timer >= COLOR_RUSH_DROP_AT_SECS
+                {
+                    self.color_rush.is_dropped = true;
+                    let safe = self.color_rush.safe_color.clone().unwrap_or_default();
+                    for tile in self.color_rush.tiles.values_mut() {
+                        if tile.color != safe {
+                            tile.dropped = true;
+                            let dropped_pos = tile.origin + Vector3::new(0.0, -12.0, 0.0);
+                            if let Some(b) = self.rigid_body_set.get_mut(tile.body_handle) {
+                                b.set_next_kinematic_translation(dropped_pos);
+                                b.set_translation(dropped_pos, true);
+                            }
+                            if let Some(col) = self.collider_set.get_mut(tile.collider_handle) {
+                                col.set_collision_groups(InteractionGroups::none());
+                            }
+                        }
+                    }
+                }
+                if self.color_rush.cycle_timer >= COLOR_RUSH_CYCLE_SECS {
+                    self.assign_new_color_rush_round();
+                }
+            }
+            BMGameMode::GummyCandyRush => {
+                self.ensure_giant_candy_spawned();
+
+                let small_count = self
+                    .ground_items
+                    .values()
+                    .filter(|g| g.item_type == "small_candy")
+                    .count();
+                self.candy_rush.small_candy_timer -= FIXED_TIMESTEP;
+                if self.candy_rush.small_candy_timer <= 0.0 {
+                    self.candy_rush.small_candy_timer = 4.0;
+                    if small_count < 6 {
+                        let cid = self.next_deterministic_uuid();
+                        let hx = (self.map_config.arena.half_extents[0] * 0.45).max(1.0);
+                        let hz = (self.map_config.arena.half_extents[2] * 0.45).max(1.0);
+                        let x = self.rng.gen_range(-hx..hx);
+                        let z = self.rng.gen_range(-hz..hz);
+                        self.spawn_ground_item(
+                            cid,
+                            "small_candy".into(),
+                            Vector3::new(x, self.map_config.arena.floor_y + 1.5, z),
+                        );
+                    }
+                }
+
+                // Giant Candy cooperative haul & snapshot tracking
+                if let Some(giant_id) = self.candy_rush.giant_candy_id {
+                    let mut carriers: Vec<Uuid> = Vec::new();
+                    let mut haul_dir = Vector3::zeros();
+                    for (pid, p) in &self.players {
+                        if p.state == BMPlayerState::Eliminated || p.state == BMPlayerState::Ghost {
+                            continue;
+                        }
+                        let holds_giant = p.held_item.is_some_and(|(id, _)| id == giant_id)
+                            || p.left_grab.as_ref().is_some_and(|g| {
+                                matches!(g.target, HandGrabTarget::GroundItem { item_id, .. } if item_id == giant_id)
+                            })
+                            || p.right_grab.as_ref().is_some_and(|g| {
+                                matches!(g.target, HandGrabTarget::GroundItem { item_id, .. } if item_id == giant_id)
+                            });
+                        if holds_giant {
+                            carriers.push(*pid);
+                            haul_dir += forward_vec_from_yaw(p.last_look_yaw);
+                        }
+                    }
+
+                    let holder_count = carriers.len().min(u8::MAX as usize) as u8;
+                    if !carriers.is_empty() && haul_dir.magnitude_squared() > 1e-4 {
+                        let dir = haul_dir.normalize();
+                        // Single carrier moves heavy candy slowly; 2+ teammates haul at full speed!
+                        let haul_speed = if carriers.len() >= 2 { 8.5 } else { 3.5 };
+                        if let Some(g) = self.ground_items.get(&giant_id) {
+                            if let Some(gb) = self.rigid_body_set.get_mut(g.body_handle) {
+                                let mass = gb.mass().max(0.5);
+                                gb.apply_impulse(
+                                    dir * (haul_speed * mass * FIXED_TIMESTEP * 2.5),
+                                    true,
+                                );
+                            }
+                        }
+                    }
+
+                    let giant_pos = self
+                        .ground_items
+                        .get(&giant_id)
+                        .and_then(|g| self.rigid_body_set.get(g.body_handle))
+                        .map(|b| {
+                            let t = b.translation();
+                            [t.x, t.y, t.z]
+                        })
+                        .unwrap_or([0.0, self.map_config.arena.floor_y + 1.0, 0.0]);
+                    self.candy_rush.last_giant_candy_snapshot = Some(GiantCandySnapshot {
+                        position: giant_pos,
+                        carrier_ids: carriers.iter().map(|id| id.to_string()).collect(),
+                        holder_count,
+                    });
+                }
+
+                // Check candy delivery into Red (0) or Blue (1) baskets
+                let red_b = self.candy_rush.red_basket;
+                let blue_b = self.candy_rush.blue_basket;
+                let mut scored_candies: Vec<(Uuid, String, usize)> = Vec::new();
+                for (cid, item) in &self.ground_items {
+                    if item.item_type != "small_candy" && item.item_type != "giant_candy" {
+                        continue;
+                    }
+                    if let Some(cb) = self.rigid_body_set.get(item.body_handle) {
+                        let p = *cb.translation();
+                        let thresh = if item.item_type == "giant_candy" {
+                            1.9
+                        } else {
+                            1.5
+                        };
+                        let d_red = Vector3::new(p.x - red_b.x, 0.0, p.z - red_b.z).magnitude();
+                        let d_blue = Vector3::new(p.x - blue_b.x, 0.0, p.z - blue_b.z).magnitude();
+                        if d_red <= thresh {
+                            scored_candies.push((*cid, item.item_type.clone(), 0));
+                        } else if d_blue <= thresh {
+                            scored_candies.push((*cid, item.item_type.clone(), 1));
+                        }
+                    }
+                }
+
+                for (cid, kind, team_idx) in scored_candies {
+                    let pts = if kind == "giant_candy" { 3 } else { 1 };
+                    self.candy_rush.team_scores[team_idx] += pts;
+
+                    let holder_ids: Vec<Uuid> = self
+                        .players
+                        .iter()
+                        .filter(|(_, p)| {
+                            p.held_item.is_some_and(|(id, _)| id == cid)
+                                || p.left_grab.as_ref().is_some_and(|g| {
+                                    matches!(g.target, HandGrabTarget::GroundItem { item_id, .. } if item_id == cid)
+                                })
+                                || p.right_grab.as_ref().is_some_and(|g| {
+                                    matches!(g.target, HandGrabTarget::GroundItem { item_id, .. } if item_id == cid)
+                                })
+                        })
+                        .map(|(pid, _)| *pid)
+                        .collect();
+
+                    for pid in &holder_ids {
+                        self.release_hand_grab(*pid, true);
+                        self.release_hand_grab(*pid, false);
+                        if let Some(p) = self.players.get_mut(pid) {
+                            if let Some((held_id, jh)) = p.held_item {
+                                if held_id == cid {
+                                    p.held_item = None;
+                                    self.impulse_joint_set.remove(jh, true);
+                                }
+                            }
+                            if p.team_id == Some(team_idx as u8) {
+                                p.score += pts * 50;
+                            }
+                        }
+                    }
+
+                    if kind == "giant_candy" {
+                        if let Some(g) = self.ground_items.get(&cid) {
+                            if let Some(gb) = self.rigid_body_set.get_mut(g.body_handle) {
+                                gb.set_translation(
+                                    Vector3::new(0.0, self.map_config.arena.floor_y + 1.5, 0.0),
+                                    true,
+                                );
+                                gb.set_linvel(Vector3::zeros(), true);
+                                gb.set_angvel(Vector3::zeros(), true);
+                            }
+                        }
+                    } else if let Some(item) = self.ground_items.remove(&cid) {
+                        if let Some(jh) = item.hold_joint {
+                            self.impulse_joint_set.remove(jh, true);
+                        }
+                        self.rigid_body_set.remove(
+                            item.body_handle,
+                            &mut self.island_manager,
+                            &mut self.collider_set,
+                            &mut self.impulse_joint_set,
+                            &mut self.multibody_joint_set,
+                            true,
+                        );
+                    }
+                }
+            }
+            BMGameMode::PlushieKnockout | BMGameMode::PartyCup => {
+                if self.active_mode == BMGameMode::PlushieKnockout {
+                    self.knockout_zone = Some(compute_knockout_zone(
+                        self.map_id,
+                        self.map_config.arena.half_extents,
+                        self.map_config.arena.floor_y,
+                        self.round_duration,
+                        self.round_timer,
+                    ));
+                }
+            }
+        }
     }
 
     fn update_player_grounded_state(&mut self) {
@@ -2344,85 +4209,21 @@ impl BMWorld {
     }
 
     fn update_hazards(&mut self) {
-        let hazard_ids: Vec<Uuid> = self.hazards.keys().copied().collect();
-        for hazard_id in hazard_ids {
-            let Some(hazard) = self.hazards.get_mut(&hazard_id) else {
-                continue;
-            };
-            hazard.timer += FIXED_TIMESTEP;
-
-            match hazard.hazard_type.as_str() {
-                "steamer" => {
-                    let interval = hazard.params["steam_interval"].as_f64().unwrap_or(3.0) as f32;
-                    if hazard.timer >= interval {
-                        hazard.timer = 0.0;
-                        let force = hazard.params["steam_force"].as_f64().unwrap_or(15.0) as f32;
-                        let radius = hazard.params["radius"].as_f64().unwrap_or(2.0) as f32;
-                        let hazard_pos = hazard.position;
-
-                        let player_ids: Vec<Uuid> = self.players.keys().copied().collect();
-                        for player_id in player_ids {
-                            if let Some(target_player) = self.players.get(&player_id) {
-                                if target_player.state == BMPlayerState::Eliminated
-                                    || target_player.state == BMPlayerState::Ghost
-                                {
-                                    continue;
-                                }
-                                let rig = target_player.rig.clone();
-                                if let Some(target_body) = self.rigid_body_set.get(rig.pelvis) {
-                                    let dist = (target_body.translation() - hazard_pos).magnitude();
-                                    if dist < radius && dist > 0.1 {
-                                        let dir =
-                                            (target_body.translation() - hazard_pos).normalize();
-                                        let impulse =
-                                            dir * force + Vector3::new(0.0, force * 0.5, 0.0);
-                                        apply_rig_impulse(
-                                            &rig,
-                                            &mut self.rigid_body_set,
-                                            impulse * 0.55,
-                                            0.45,
-                                        );
-                                        if let Some(player_mut) = self.players.get_mut(&player_id) {
-                                            player_mut.state = BMPlayerState::Tumbling;
-                                            player_mut.stun_timer = 0.3;
-                                            player_mut.muscle_strength = 0.3;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                "moving_lid" => {
-                    if let Some(body_handle) = hazard.body_handle {
-                        let range = hazard.params["move_range"].as_f64().unwrap_or(2.0) as f32;
-                        let speed = hazard.params["move_speed"].as_f64().unwrap_or(1.0) as f32;
-                        let x = hazard.origin.x + (hazard.timer * speed).sin() * range;
-                        let z = hazard.origin.z + (hazard.timer * speed * 0.7).cos() * range;
-                        let next_pos = Vector3::new(x, hazard.origin.y, z);
-
-                        if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
-                            body_mut.set_next_kinematic_translation(next_pos);
-                        }
-                        hazard.position = next_pos;
-                    }
-                }
-                "tilt_platform" => {
-                    let angle = hazard.params["tilt_angle"].as_f64().unwrap_or(0.26) as f32;
-                    let period = hazard.params["tilt_period"].as_f64().unwrap_or(3.0) as f32;
-                    let tilt_x = (hazard.timer * 2.0 * std::f32::consts::PI / period).sin() * angle;
-                    let tilt_z =
-                        (hazard.timer * 2.0 * std::f32::consts::PI / period * 0.7).cos() * angle;
-                    let rotation = UnitQuaternion::from_euler_angles(tilt_x, 0.0, tilt_z);
-
-                    if let Some(body_handle) = hazard.body_handle.or(self.arena_floor_body) {
-                        if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
-                            body_mut.set_next_kinematic_rotation(rotation);
-                        }
-                    }
-                    hazard.rotation = rotation;
-                }
-                _ => {}
+        hazards::step_hazards(
+            &mut self.hazards,
+            &mut self.players,
+            &self.map_config.arena,
+            self.arena_floor_body,
+            &mut self.rigid_body_set,
+            &mut self.collider_set,
+        );
+        if let Some(zone) = &mut self.knockout_zone {
+            if let Some(wave) = self
+                .hazards
+                .values()
+                .find(|h| h.hazard_type == "wave_surge")
+            {
+                zone.water_level = zone.water_level.max(wave.position.y);
             }
         }
         self.update_ground_item_hazards();
@@ -2430,6 +4231,8 @@ impl BMWorld {
 
     fn update_ground_item_hazards(&mut self) {
         let mut to_consume: Vec<(Uuid, String, Vector3<f32>)> = Vec::new();
+        let mut expired_projectiles: Vec<Uuid> = Vec::new();
+        let mut bolt_hits: Vec<(Uuid, Option<Uuid>, Uuid, Vector3<f32>)> = Vec::new();
         let floor_y = self.map_config.arena.floor_y;
 
         let item_ids: Vec<Uuid> = self.ground_items.keys().copied().collect();
@@ -2449,6 +4252,13 @@ impl BMWorld {
                     continue;
                 }
             }
+            if let Some(life) = item.lifetime.as_mut() {
+                *life -= FIXED_TIMESTEP;
+                if *life <= 0.0 {
+                    expired_projectiles.push(item_id);
+                    continue;
+                }
+            }
 
             if item.held_by.is_some() {
                 continue;
@@ -2458,6 +4268,29 @@ impl BMWorld {
             };
             let item_pos = *item_body.translation();
             let is_thrown = item.state == "thrown";
+
+            if item.is_projectile && item.item_type == "plunger_bolt" {
+                let owner_team = item
+                    .owner_id
+                    .and_then(|oid| self.players.get(&oid))
+                    .and_then(|p| p.team_id);
+                for (pid, player) in &self.players {
+                    if Some(*pid) == item.owner_id
+                        || player.state == BMPlayerState::Eliminated
+                        || player.state == BMPlayerState::Ghost
+                        || (self.team_mode && owner_team.is_some() && player.team_id == owner_team)
+                    {
+                        continue;
+                    }
+                    if let Some(pb) = self.rigid_body_set.get(player.body_handle) {
+                        if (*pb.translation() - item_pos).magnitude() < 0.95 {
+                            bolt_hits.push((item_id, item.owner_id, *pid, item_pos));
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
 
             if item.item_type == "banana" {
                 for player in self.players.values() {
@@ -2503,6 +4336,49 @@ impl BMWorld {
             }
         }
 
+        for proj_id in expired_projectiles {
+            if let Some(item) = self.ground_items.remove(&proj_id) {
+                self.rigid_body_set.remove(
+                    item.body_handle,
+                    &mut self.island_manager,
+                    &mut self.collider_set,
+                    &mut self.impulse_joint_set,
+                    &mut self.multibody_joint_set,
+                    true,
+                );
+            }
+        }
+
+        for (bolt_id, shooter_opt, target_id, hit_pos) in bolt_hits {
+            if let Some(item) = self.ground_items.remove(&bolt_id) {
+                self.rigid_body_set.remove(
+                    item.body_handle,
+                    &mut self.island_manager,
+                    &mut self.collider_set,
+                    &mut self.impulse_joint_set,
+                    &mut self.multibody_joint_set,
+                    true,
+                );
+            }
+            self.pending_events.push(SimEvent::ItemUsed {
+                item_id: bolt_id,
+                item_type: "plunger_bolt".into(),
+                player_id: shooter_opt,
+                position: [hit_pos.x, hit_pos.y, hit_pos.z],
+            });
+            self.add_player_dizzy(target_id, 20.0);
+            if let Some(shooter_id) = shooter_opt {
+                if self.players.contains_key(&shooter_id) {
+                    self.tether_pulls.push(TetherPull {
+                        shooter_id,
+                        target_id,
+                        remaining: 1.2,
+                        joint_handle: None,
+                    });
+                }
+            }
+        }
+
         for (item_id, kind, origin) in to_consume {
             if let Some(item) = self.ground_items.remove(&item_id) {
                 if let Some(holder_id) = item.held_by {
@@ -2530,10 +4406,10 @@ impl BMWorld {
                 player_id: None,
                 position: [origin.x, origin.y, origin.z],
             });
-            let (radius, force, stun) = match kind.as_str() {
-                "bomb" => (3.2, 18.0, 0.9),
-                "water_balloon" => (2.4, 12.0, 0.55),
-                _ => (0.9, 6.5, 0.75),
+            let (radius, force, stun, dizzy) = match kind.as_str() {
+                "bomb" => (3.2, 18.0, 0.9, 48.0),
+                "water_balloon" => (2.4, 12.0, 0.55, 26.0),
+                _ => (0.9, 6.5, 0.75, 25.0),
             };
             let mut affected = Vec::new();
             for (pid, player) in &self.players {
@@ -2560,16 +4436,18 @@ impl BMWorld {
                 apply_rig_impulse(&rig, &mut self.rigid_body_set, impulse * 0.45, 0.8);
                 if let Some(p_mut) = self.players.get_mut(&pid) {
                     p_mut.state = BMPlayerState::Ragdoll;
-                    p_mut.stun_timer = stun;
+                    p_mut.stun_timer = p_mut.stun_timer.max(stun);
                     p_mut.upright_correction = 0.0;
                     p_mut.muscle_strength = 0.0;
                 }
+                self.add_player_dizzy(pid, dizzy);
             }
         }
     }
 
     fn check_eliminations(&mut self) {
         let mut eliminated = Vec::new();
+        let floor_y = self.map_config.arena.floor_y;
 
         for (player_id, target_player) in &self.players {
             if target_player.state == BMPlayerState::Eliminated
@@ -2579,7 +4457,24 @@ impl BMWorld {
             }
             if let Some(body) = self.rigid_body_set.get(target_player.body_handle) {
                 let pos = body.translation();
-                if pos.y < -10.0 || pos.magnitude() > 30.0 {
+                let out_of_bounds = pos.y < -10.0 || pos.magnitude() > 30.0;
+                let water_knockout = self.knockout_zone.as_ref().is_some_and(|zone| {
+                    zone.water_level > floor_y - 2.5 && pos.y < zone.water_level - 0.15
+                });
+                let ring_shrunk = self.knockout_zone.as_ref().is_some_and(|zone| {
+                    zone.max_x < self.map_config.arena.half_extents[0] - 0.35
+                        || zone.max_z < self.map_config.arena.half_extents[2] - 0.35
+                });
+                let ring_knockout = self.active_mode == BMGameMode::PlushieKnockout
+                    && ring_shrunk
+                    && self.knockout_zone.as_ref().is_some_and(|zone| {
+                        pos.y < floor_y - 1.5
+                            && (pos.x < zone.min_x - 1.0
+                                || pos.x > zone.max_x + 1.0
+                                || pos.z < zone.min_z - 1.0
+                                || pos.z > zone.max_z + 1.0)
+                    });
+                if out_of_bounds || water_knockout || ring_knockout {
                     eliminated.push(*player_id);
                 }
             }
@@ -2587,6 +4482,31 @@ impl BMWorld {
 
         let mut joints_to_remove: Vec<ImpulseJointHandle> = Vec::new();
         for player_id in &eliminated {
+            self.release_hand_grab(*player_id, true);
+            self.release_hand_grab(*player_id, false);
+            for other in self.players.values_mut() {
+                if other.grab_target == Some(*player_id) {
+                    other.grab_target = None;
+                    if let Some(jh) = other.grab_joint.take() {
+                        joints_to_remove.push(jh);
+                    }
+                }
+                if other.left_grab.as_ref().is_some_and(
+                    |g| matches!(g.target, HandGrabTarget::PlayerLimb { player_id: tid, .. } if tid == *player_id),
+                ) {
+                    if let Some(g) = other.left_grab.take() {
+                        joints_to_remove.push(g.joint_handle);
+                    }
+                }
+                if other.right_grab.as_ref().is_some_and(
+                    |g| matches!(g.target, HandGrabTarget::PlayerLimb { player_id: tid, .. } if tid == *player_id),
+                ) {
+                    if let Some(g) = other.right_grab.take() {
+                        joints_to_remove.push(g.joint_handle);
+                    }
+                }
+            }
+
             let ghost_id = self.next_deterministic_uuid();
             if let Some(player) = self.players.get_mut(player_id) {
                 if let Some((item_id, joint_handle)) = player.held_item.take() {
@@ -2601,6 +4521,7 @@ impl BMWorld {
                     joints_to_remove.push(joint_handle);
                 }
                 player.grab_target = None;
+                player.ko_remaining = 0.0;
                 player.state = BMPlayerState::Eliminated;
                 player.muscle_strength = 0.0;
                 player
@@ -2610,7 +4531,7 @@ impl BMWorld {
                 let ghost = GhostPhysics {
                     id: ghost_id,
                     player_id: *player_id,
-                    position: Vector3::new(0.0, self.map_config.arena.floor_y + 5.0, 0.0),
+                    position: Vector3::new(0.0, floor_y + 5.0, 0.0),
                     velocity: Vector3::zeros(),
                     haunt_cooldown: 0.0,
                 };
@@ -2631,6 +4552,11 @@ impl BMWorld {
                     let prev = self.phase;
                     self.phase = BMPhase::Scramble;
                     self.round_timer = self.round_duration;
+                    if self.active_mode == BMGameMode::ColorRush {
+                        self.assign_new_color_rush_round();
+                    } else if self.active_mode == BMGameMode::GummyCandyRush {
+                        self.ensure_giant_candy_spawned();
+                    }
                     self.pending_events.push(SimEvent::PhaseChange {
                         from: prev,
                         to: BMPhase::Scramble,
@@ -2639,40 +4565,84 @@ impl BMWorld {
                 }
             }
             BMPhase::Scramble => {
-                let alive_count = self
+                let alive_players: Vec<(Uuid, Option<u8>, u32)> = self
                     .players
-                    .values()
-                    .filter(|p| {
+                    .iter()
+                    .filter(|(_, p)| {
                         p.state != BMPlayerState::Eliminated && p.state != BMPlayerState::Ghost
                     })
-                    .count();
-                if alive_count <= 1 || self.round_timer <= 0.0 {
-                    let winner_id = if alive_count == 1 {
+                    .map(|(id, p)| (*id, p.team_id, p.score))
+                    .collect();
+                let alive_count = alive_players.len();
+
+                let distinct_total_teams: std::collections::BTreeSet<u8> =
+                    self.players.values().filter_map(|p| p.team_id).collect();
+                let use_team_rules = self.team_mode && distinct_total_teams.len() >= 2;
+                let alive_teams: std::collections::BTreeSet<u8> =
+                    alive_players.iter().filter_map(|(_, t, _)| *t).collect();
+
+                let round_ended = if self.active_mode == BMGameMode::GummyCandyRush {
+                    self.round_timer <= 0.0
+                        || self.candy_rush.team_scores[0] >= 15
+                        || self.candy_rush.team_scores[1] >= 15
+                } else if use_team_rules {
+                    alive_count <= 1 || alive_teams.len() <= 1 || self.round_timer <= 0.0
+                } else {
+                    alive_count <= 1 || self.round_timer <= 0.0
+                };
+
+                if round_ended {
+                    let winner_ids: Vec<Uuid> = if self.active_mode == BMGameMode::GummyCandyRush {
+                        let ts = self.candy_rush.team_scores;
+                        let win_team = if ts[0] > ts[1] {
+                            Some(0u8)
+                        } else if ts[1] > ts[0] {
+                            Some(1u8)
+                        } else {
+                            None
+                        };
+                        if let Some(wt) = win_team {
+                            self.players
+                                .iter()
+                                .filter(|(_, p)| p.team_id == Some(wt))
+                                .map(|(id, _)| *id)
+                                .collect()
+                        } else {
+                            self.players
+                                .iter()
+                                .max_by(|(id_a, a), (id_b, b)| {
+                                    a.score.cmp(&b.score).then(id_b.cmp(id_a))
+                                })
+                                .map(|(id, _)| vec![*id])
+                                .unwrap_or_default()
+                        }
+                    } else if use_team_rules && alive_teams.len() == 1 {
+                        let win_team = *alive_teams.iter().next().unwrap();
                         self.players
                             .iter()
-                            .find(|(_, p)| {
-                                p.state != BMPlayerState::Eliminated
-                                    && p.state != BMPlayerState::Ghost
-                            })
+                            .filter(|(_, p)| p.team_id == Some(win_team))
                             .map(|(id, _)| *id)
+                            .collect()
+                    } else if alive_count == 1 {
+                        vec![alive_players[0].0]
                     } else {
-                        self.players
+                        alive_players
                             .iter()
-                            .filter(|(_, p)| {
-                                p.state != BMPlayerState::Eliminated
-                                    && p.state != BMPlayerState::Ghost
-                            })
-                            .max_by(|(id_a, a), (id_b, b)| {
-                                a.score.cmp(&b.score).then(id_b.cmp(id_a))
-                            })
-                            .map(|(id, _)| *id)
+                            .max_by(|(id_a, _, sa), (id_b, _, sb)| sa.cmp(sb).then(id_b.cmp(id_a)))
+                            .map(|(id, _, _)| vec![*id])
+                            .unwrap_or_default()
                     };
-                    if let Some(winner_id) = winner_id {
-                        if let Some(winner) = self.players.get_mut(&winner_id) {
+
+                    for &wid in &winner_ids {
+                        if let Some(winner) = self.players.get_mut(&wid) {
                             winner.round_wins += 1;
                             winner.score += 100;
                         }
                     }
+                    let winner_id = winner_ids.first().copied();
+                    self.party_cup
+                        .record_round_result(&winner_ids, &self.players);
+
                     let prev = self.phase;
                     self.phase = BMPhase::RoundEnd;
                     self.round_timer = 3.0;
@@ -2714,6 +4684,16 @@ impl BMWorld {
                             round_number: self.round_number,
                         });
                     } else {
+                        if self.mode == BMGameMode::PartyCup {
+                            self.party_cup.stage_index += 1;
+                            let (next_mode, next_map) =
+                                PartyCupState::stage_mode_and_map(self.party_cup.stage_index);
+                            self.active_mode = next_mode;
+                            self.map_id = next_map;
+                            self.map_config = load_map_config(&next_map);
+                            self.base_floor_friction = self.map_config.arena.friction;
+                            self.rebuild_arena_for_active_mode();
+                        }
                         self.reset_round();
                         let prev = self.phase;
                         self.phase = BMPhase::Countdown;
@@ -2744,13 +4724,32 @@ impl BMWorld {
                 if let Some(joint_handle) = player.grab_joint.take() {
                     joints_to_remove.push(joint_handle);
                 }
+                if let Some(g) = player.left_grab.take() {
+                    joints_to_remove.push(g.joint_handle);
+                }
+                if let Some(g) = player.right_grab.take() {
+                    joints_to_remove.push(g.joint_handle);
+                }
                 player.grab_target = None;
+                player.prev_grab_left_held = false;
+                player.prev_grab_right_held = false;
+                player.prev_legacy_grab_held = false;
                 player.state = BMPlayerState::Idle;
                 player.stamina = player.max_stamina;
                 player.stun_timer = 0.0;
                 player.recovery_timer = 0.0;
                 player.recovery_start_muscle = 1.0;
                 player.muscle_strength = 1.0;
+                player.dizzy = 0.0;
+                player.ko_remaining = 0.0;
+                player.dizzy_decay_delay = 0.0;
+                player.slap_charge_time = 0.0;
+                player.slap_was_held = false;
+                player.active_move = None;
+                player.active_move_timer = 0.0;
+                player.active_clip_override = None;
+                player.freeze_timer = 0.0;
+                player.taser_timer = 0.0;
                 player.upright_correction = 1.0;
                 player.ledge_grab_state = LedgeGrabState::None;
                 player.ledge_contact_normal = None;
@@ -2782,6 +4781,12 @@ impl BMWorld {
             }
         }
 
+        for tether in self.tether_pulls.drain(..) {
+            if let Some(jh) = tether.joint_handle {
+                joints_to_remove.push(jh);
+            }
+        }
+
         for joint_handle in joints_to_remove {
             self.impulse_joint_set.remove(joint_handle, true);
         }
@@ -2799,6 +4804,10 @@ impl BMWorld {
 
         self.ghosts.clear();
         self.item_spawn_timer = 5.0;
+        self.candy_rush.giant_candy_id = None;
+        self.candy_rush.last_giant_candy_snapshot = None;
+        self.candy_rush.team_scores = [0, 0];
+        self.setup_mode_objects();
         self.query_pipeline.update(&self.collider_set);
     }
 
@@ -2881,15 +4890,39 @@ impl BMWorld {
             snap.muscle_strength,
             snap.look_yaw,
             snap.last_processed_input_seq,
-        )
+        )?;
+        if let Some(player) = self.players.get_mut(&snap.id) {
+            player.dizzy = snap.dizzy;
+            player.ko_remaining = snap.ko_remaining;
+            player.team_id = snap.team_id;
+            player.color = snap.color.clone();
+            if !snap.accessory.is_empty() {
+                player.accessory = snap.accessory.clone();
+            }
+            player.is_bot = snap.is_bot;
+        }
+        Ok(())
     }
 
     pub fn grab_part_label(&self, player_id: Uuid) -> Option<&'static str> {
         let player = self.players.get(&player_id)?;
-        let joint = self.impulse_joint_set.get(player.grab_joint?)?;
-        let target_id = player.grab_target?;
+        let (target_id, grabbed_body) = if let Some((tid, bh)) = player
+            .left_grab
+            .as_ref()
+            .or(player.right_grab.as_ref())
+            .and_then(|g| match g.target {
+                HandGrabTarget::PlayerLimb {
+                    player_id: tid,
+                    body_handle,
+                } => Some((tid, body_handle)),
+                _ => None,
+            }) {
+            (tid, bh)
+        } else {
+            let joint = self.impulse_joint_set.get(player.grab_joint?)?;
+            (player.grab_target?, joint.body2)
+        };
         let target = self.players.get(&target_id)?;
-        let grabbed_body = joint.body2;
         let rig = &target.rig;
         if grabbed_body == rig.head {
             Some("head")
@@ -2915,6 +4948,10 @@ impl BMWorld {
                 let pos = body.translation();
                 let rot = body.rotation();
                 let rig_poses = Some(RigBuilder::get_rig_poses(&player.rig, &self.rigid_body_set));
+                let held_item = player
+                    .held_item
+                    .as_ref()
+                    .and_then(|(id, _)| self.ground_items.get(id).map(|g| g.item_type.clone()));
                 let snapshot = PlayerSnapshot {
                     id: *player_id,
                     name: player.name.clone(),
@@ -2934,6 +4971,15 @@ impl BMWorld {
                     look_yaw: player.last_look_yaw,
                     last_processed_input_seq: player.last_processed_input_seq,
                     muscle_strength: player.muscle_strength,
+                    dizzy: player.dizzy,
+                    ko_remaining: player.ko_remaining,
+                    grab_left_active: player.left_grab.is_some(),
+                    grab_right_active: player.right_grab.is_some(),
+                    held_item,
+                    team_id: player.team_id,
+                    color: player.color.clone(),
+                    accessory: player.accessory.clone(),
+                    is_bot: player.is_bot,
                 };
                 players.insert(*player_id, snapshot);
             }
@@ -2998,9 +5044,33 @@ impl BMWorld {
             None
         };
 
+        let giant_candy = if self.active_mode == BMGameMode::GummyCandyRush {
+            self.candy_rush
+                .last_giant_candy_snapshot
+                .clone()
+                .or_else(|| {
+                    self.candy_rush.giant_candy_id.and_then(|gid| {
+                        self.ground_items.get(&gid).and_then(|g| {
+                            self.rigid_body_set.get(g.body_handle).map(|b| {
+                                let p = b.translation();
+                                GiantCandySnapshot {
+                                    position: [p.x, p.y, p.z],
+                                    carrier_ids: Vec::new(),
+                                    holder_count: 0,
+                                }
+                            })
+                        })
+                    })
+                })
+        } else {
+            None
+        };
+
         SimSnapshot {
             tick: self.tick,
             phase: self.phase,
+            mode: self.mode,
+            map_id: self.map_id,
             round_number: self.round_number,
             round_time_remaining: self.round_timer.max(0.0),
             players,
@@ -3009,6 +5079,19 @@ impl BMWorld {
             ghosts,
             podium,
             winner_id,
+            team_mode: self.team_mode,
+            safe_color: self.color_rush.safe_color.clone(),
+            safe_icon: self.color_rush.safe_icon.clone(),
+            tile_grid: self.color_rush.to_grid(),
+            giant_candy,
+            team_scores: self.candy_rush.team_scores,
+            knockout_zone: self.knockout_zone.clone(),
+            active_chaos_card: self.active_chaos_card.as_ref().map(|c| c.id.clone()),
+            party_cup_standings: if self.mode == BMGameMode::PartyCup {
+                self.party_cup.standings(&self.players)
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -3036,6 +5119,9 @@ impl BMWorld {
             arena_floor_body: self.arena_floor_body,
             tick: self.tick,
             phase: self.phase,
+            mode: self.mode,
+            active_mode: self.active_mode,
+            team_mode: self.team_mode,
             round_number: self.round_number,
             max_rounds: self.max_rounds,
             win_target: self.win_target,
@@ -3054,6 +5140,12 @@ impl BMWorld {
             base_floor_friction: self.base_floor_friction,
             saved_floor_friction: self.saved_floor_friction,
             next_player_slot: self.next_player_slot,
+            color_rush: self.color_rush.clone(),
+            candy_rush: self.candy_rush.clone(),
+            knockout_zone: self.knockout_zone.clone(),
+            party_cup: self.party_cup.clone(),
+            bot_difficulties: self.bot_difficulties.clone(),
+            tether_pulls: self.tether_pulls.clone(),
         };
         bincode::serialize(&snap).map_err(SimError::Serialization)
     }
@@ -3078,7 +5170,7 @@ impl BMWorld {
             ccd_solver: CCDSolver::new(),
             query_pipeline,
             physics_hooks: (),
-            event_handler: (),
+            contact_collector: DeterministicContactCollector::default(),
             rigid_body_set: snap.rigid_body_set,
             collider_set: snap.collider_set,
             players: snap.players,
@@ -3089,6 +5181,9 @@ impl BMWorld {
             arena_floor_body: snap.arena_floor_body,
             tick: snap.tick,
             phase: snap.phase,
+            mode: snap.mode,
+            active_mode: snap.active_mode,
+            team_mode: snap.team_mode,
             round_number: snap.round_number,
             max_rounds: snap.max_rounds,
             win_target: snap.win_target,
@@ -3105,6 +5200,12 @@ impl BMWorld {
             base_floor_friction: snap.base_floor_friction,
             saved_floor_friction: snap.saved_floor_friction,
             next_player_slot: snap.next_player_slot,
+            color_rush: snap.color_rush,
+            candy_rush: snap.candy_rush,
+            knockout_zone: snap.knockout_zone,
+            party_cup: snap.party_cup,
+            bot_difficulties: snap.bot_difficulties,
+            tether_pulls: snap.tether_pulls,
             pending_events: Vec::new(),
         })
     }
