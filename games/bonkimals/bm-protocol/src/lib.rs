@@ -3,6 +3,29 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod packet;
+pub use packet::{
+    decode_binary_packet, encode_binary_packet, BinaryPacket, BinaryPacketPayload,
+    CompactHazardSnapshot, CompactPlayerSnapshot, CompactRoomSnapshot, PackedQuat,
+    BINARY_PACKET_MAGIC, BINARY_PACKET_VERSION,
+};
+
+pub const RIG_BONE_COUNT: usize = 12;
+pub const RIG_BONE_NAMES: [&str; RIG_BONE_COUNT] = [
+    "pelvis",
+    "spine",
+    "chest",
+    "head",
+    "upper_arm_l",
+    "forearm_l",
+    "upper_arm_r",
+    "forearm_r",
+    "thigh_l",
+    "shin_l",
+    "thigh_r",
+    "shin_r",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, Default)]
 #[ts(
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
@@ -234,6 +257,8 @@ pub struct PlayerSnapshot {
     pub look_yaw: f32,
     #[serde(default)]
     pub last_processed_input_seq: u32,
+    #[serde(default)]
+    pub muscle_strength: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -352,6 +377,7 @@ pub enum ServerMessageType {
     SkillTriggered,
     ItemSpawned,
     ItemPickedUp,
+    ItemUsed,
     ItemDropped,
     GhostHaunt,
 }
@@ -435,6 +461,8 @@ pub enum ProtocolError {
     RoomNotFound,
     #[error("Invalid player state")]
     InvalidPlayerState,
+    #[error("Invalid binary packet header")]
+    InvalidPacketHeader,
     #[error("Serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
     #[error("Bincode error: {0}")]
@@ -512,6 +540,7 @@ mod tests {
             rig_poses,
             look_yaw: 1.25,
             last_processed_input_seq: 42,
+            muscle_strength: 1.0,
         }
     }
 
@@ -575,14 +604,7 @@ mod tests {
     #[test]
     fn player_snapshot_last_processed_input_seq_default_and_rig_poses_roundtrip() {
         let id = Uuid::from_u128(0xaaaa_bbbb_cccc_dddd_eeee_ffff_0000_1111);
-        let rig_poses = vec![
-            [0.0, 0.0, 0.0, 1.0],
-            [0.1, 0.2, 0.3, 0.9],
-            [-0.1, 0.25, 0.0, 0.96],
-            [0.0, 0.5, 0.0, 0.866],
-            [0.2, 0.0, -0.2, 0.959],
-            [-0.2, 0.0, 0.2, 0.959],
-        ];
+        let rig_poses = vec![[0.0, 0.0, 0.0, 1.0]; RIG_BONE_COUNT];
         let player = sample_player(id, Some(rig_poses.clone()));
 
         let mut json_value = serde_json::to_value(&player).expect("serialize PlayerSnapshot");
@@ -627,7 +649,10 @@ mod tests {
             max_rounds: 3,
             win_target: 2,
             round_time_remaining: 74.5,
-            players: vec![sample_player(p1, Some(vec![[0.0, 0.0, 0.0, 1.0]; 6]))],
+            players: vec![sample_player(
+                p1,
+                Some(vec![[0.0, 0.0, 0.0, 1.0]; RIG_BONE_COUNT]),
+            )],
             hazards: vec![HazardSnapshot {
                 id: h1,
                 hazard_type: "steamer".to_string(),
@@ -692,7 +717,7 @@ mod tests {
         assert_eq!(from_bin.players[0].last_processed_input_seq, 42);
         assert_eq!(
             from_bin.players[0].rig_poses.as_ref().map(Vec::len),
-            Some(6)
+            Some(RIG_BONE_COUNT)
         );
         assert_eq!(from_bin.ground_items[0].item_type, "toy_hammer");
         assert_eq!(from_bin.ghosts[0].id, ghost1);
@@ -774,6 +799,14 @@ mod tests {
             rendered.contains("last_processed_input_seq: number"),
             "PlayerSnapshot.last_processed_input_seq must be exported"
         );
+        assert!(
+            rendered.contains("muscle_strength: number"),
+            "PlayerSnapshot.muscle_strength must be exported"
+        );
+        assert!(
+            rendered.contains("\"item_used\""),
+            "ServerMessageType::ItemUsed must be exported"
+        );
 
         let target = Path::new(env!("CARGO_MANIFEST_DIR")).join(
             "../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts",
@@ -783,5 +816,105 @@ mod tests {
             let on_disk = std::fs::read_to_string(&target).expect("read protocol.generated.ts");
             assert_eq!(on_disk, rendered);
         }
+    }
+
+    #[test]
+    fn smallest_three_quat_pack_unpack_roundtrip() {
+        let samples: [[f32; 4]; 9] = [
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 0.0, 0.0, -1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.5, 0.5, 0.5, 0.5],
+            [-0.5, 0.5, -0.5, 0.5],
+            [0.12, -0.44, 0.67, 0.5855],
+            [-0.78, 0.21, -0.35, -0.4743],
+        ];
+        for raw in samples {
+            let len =
+                (raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2] + raw[3] * raw[3]).sqrt();
+            let norm = [raw[0] / len, raw[1] / len, raw[2] / len, raw[3] / len];
+            let packed = PackedQuat::pack(norm);
+            assert_eq!(std::mem::size_of_val(&packed), 4);
+            let unpacked = packed.unpack();
+            let dot = (norm[0] * unpacked[0]
+                + norm[1] * unpacked[1]
+                + norm[2] * unpacked[2]
+                + norm[3] * unpacked[3])
+                .abs();
+            assert!(
+                dot > 0.9999,
+                "smallest-three dot mismatch: norm={norm:?} unpacked={unpacked:?} dot={dot}"
+            );
+        }
+
+        // Parametric sweep across all 4 omitted-index quadrants.
+        for step in 0..200 {
+            let a = (step as f32 * 0.37).sin();
+            let b = (step as f32 * 0.71).cos();
+            let c = (step as f32 * 1.13).sin();
+            let d = (step as f32 * 1.49).cos();
+            let len = (a * a + b * b + c * c + d * d).sqrt().max(1e-4);
+            let q = [a / len, b / len, c / len, d / len];
+            let u = PackedQuat::pack(q).unpack();
+            let dot = (q[0] * u[0] + q[1] * u[1] + q[2] * u[2] + q[3] * u[3]).abs();
+            assert!(dot > 0.9999, "sweep dot={dot} q={q:?} u={u:?}");
+        }
+    }
+
+    #[test]
+    fn binary_packet_envelope_roundtrip_and_header_validation() {
+        let p1 = Uuid::from_u128(11);
+        let poses = vec![[0.1, -0.2, 0.3, 0.927_361_85]; RIG_BONE_COUNT];
+        let room = RoomSnapshot {
+            room_code: "BIN123".to_string(),
+            mode: BMGameMode::PlushieKnockout,
+            map_id: BMMapId::SteamingDimsumTable,
+            phase: BMPhase::Scramble,
+            tick: 420,
+            round_number: 1,
+            max_rounds: 3,
+            win_target: 2,
+            round_time_remaining: 95.0,
+            players: vec![sample_player(p1, Some(poses))],
+            hazards: vec![HazardSnapshot {
+                id: Uuid::from_u128(22),
+                hazard_type: "moving_lid".to_string(),
+                position: [1.0, 3.0, -0.5],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [2.0, 0.5, 2.0],
+                active: true,
+                params: serde_json::json!({ "move_range": 2.0 }),
+            }],
+            ground_items: vec![],
+            ghosts: vec![],
+            podium: vec![],
+            winner_id: None,
+        };
+
+        let compact = CompactRoomSnapshot::from_snapshot(&room);
+        let bytes = encode_binary_packet(&BinaryPacketPayload::Snapshot(compact))
+            .expect("encode snapshot packet");
+        let decoded = decode_binary_packet(&bytes).expect("decode snapshot packet");
+        assert_eq!(decoded.magic, BINARY_PACKET_MAGIC);
+        assert_eq!(decoded.version, BINARY_PACKET_VERSION);
+        match decoded.payload {
+            BinaryPacketPayload::Snapshot(c) => {
+                let restored = c.into_snapshot();
+                assert_eq!(restored.room_code, "BIN123");
+                assert_eq!(restored.players.len(), 1);
+                assert_eq!(
+                    restored.players[0].rig_poses.as_ref().map(Vec::len),
+                    Some(RIG_BONE_COUNT)
+                );
+                assert_eq!(restored.hazards[0].params["move_range"], 2.0);
+            }
+            other => panic!("unexpected payload: {other:?}"),
+        }
+
+        let mut bad_bytes = bytes;
+        bad_bytes[0] = b'X';
+        assert!(decode_binary_packet(&bad_bytes).is_err());
     }
 }

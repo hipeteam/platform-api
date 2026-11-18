@@ -1,0 +1,428 @@
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Json},
+    routing::{get, post},
+    Router,
+};
+use std::sync::Arc;
+use uuid::Uuid;
+
+use bm_protocol::RoomConfig;
+
+pub use crate::http_auth::{
+    bearer_bm_player_id, build_bm_state, create_ticket, get_match_result, json_err, map_room_error,
+    parse_game_mode, parse_map_id, session_player_id, AppState, CreateRoomQuery, CreateRoomV2Body,
+    JoinRoomQuery, LeaveQuery, PlayerInfoPublic, ReadyQuery, RoomInfo,
+};
+use crate::match_actor::spawn_room_actor;
+use crate::ws_handler::handle_socket;
+
+async fn create_room(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<CreateRoomQuery>,
+) -> impl IntoResponse {
+    let player_id = session_player_id(&headers, &state.auth_service).unwrap_or_else(Uuid::new_v4);
+    let is_guest = params.is_guest.unwrap_or(false);
+    match state.room_manager.create_room(
+        player_id,
+        params.player_name.unwrap_or_else(|| "Player".to_string()),
+        params.plushie_type.unwrap_or_else(|| "bo".to_string()),
+        Some(RoomConfig::default()),
+        is_guest,
+    ) {
+        Ok((room_code, _)) => match state
+            .auth_service
+            .issue_bm_room_token(player_id, &room_code, is_guest)
+        {
+            Ok((token, _)) => (
+                StatusCode::OK,
+                Json(serde_json::json!({ "room_code": room_code, "player_id": player_id, "token": token })),
+            )
+                .into_response(),
+            Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("Token error: {e}")),
+        },
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn create_room_v2(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<CreateRoomV2Body>,
+) -> impl IntoResponse {
+    let player_id = session_player_id(&headers, &state.auth_service).unwrap_or_else(Uuid::new_v4);
+    let mut config = RoomConfig::default();
+
+    if let Some(gt) = &body.game_type {
+        match parse_game_mode(gt) {
+            Some(mode) => config.mode = mode,
+            None => return json_err(StatusCode::BAD_REQUEST, &format!("Unknown game_type: {gt}")),
+        }
+    }
+    if let Some(mp) = body.max_players {
+        if !(2..=10).contains(&mp) {
+            return json_err(StatusCode::BAD_REQUEST, "max_players must be 2-10");
+        }
+        config.max_players = mp;
+    }
+    if let Some(wt) = body.win_target {
+        if !(1..=9).contains(&wt) {
+            return json_err(StatusCode::BAD_REQUEST, "win_target must be 1-9");
+        }
+        config.win_target = wt;
+    }
+    if let Some(map_str) = &body.map_id {
+        match parse_map_id(map_str) {
+            Some(map) => config.map_id = map,
+            None => {
+                return json_err(
+                    StatusCode::BAD_REQUEST,
+                    &format!("Unknown map_id: {map_str}"),
+                )
+            }
+        }
+    }
+
+    match state.room_manager.create_room(
+        player_id,
+        "Player".to_string(),
+        "bo".to_string(),
+        Some(config.clone()),
+        false,
+    ) {
+        Ok((room_code, _)) => {
+            let Ok((jwt, _)) = state
+                .auth_service
+                .issue_bm_room_token(player_id, &room_code, false)
+            else {
+                return json_err(StatusCode::INTERNAL_SERVER_ERROR, "Token error");
+            };
+            let room_id = state
+                .room_manager
+                .get_room(&room_code)
+                .map(|r| r.read().room_id.to_string())
+                .unwrap_or_default();
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "room_code": room_code,
+                    "room_id": room_id,
+                    "host_player_id": player_id.to_string(),
+                    "status": "lobby",
+                    "player_count": 1,
+                    "max_players": config.max_players,
+                    "game_type": body.game_type.unwrap_or_else(|| "plushie_knockout".to_string()),
+                    "token": jwt,
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => json_err(StatusCode::BAD_REQUEST, &e.to_string()),
+    }
+}
+
+async fn join_room(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+    headers: HeaderMap,
+    Query(params): Query<JoinRoomQuery>,
+) -> impl IntoResponse {
+    let player_id = session_player_id(&headers, &state.auth_service).unwrap_or_else(Uuid::new_v4);
+    let is_guest = params.is_guest.unwrap_or(false);
+    match state.room_manager.join_room(
+        &room_code,
+        player_id,
+        params.player_name.unwrap_or_else(|| "Player".to_string()),
+        params.plushie_type.unwrap_or_else(|| "bo".to_string()),
+        params.password,
+        is_guest,
+    ) {
+        Ok(()) => match state
+            .auth_service
+            .issue_bm_room_token(player_id, &room_code, is_guest)
+        {
+            Ok((token, _)) => {
+                state.room_manager.broadcast_room_state(&room_code);
+                (
+                    StatusCode::OK,
+                    Json(serde_json::json!({ "room_code": room_code, "player_id": player_id, "token": token })),
+                )
+                    .into_response()
+            }
+            Err(e) => json_err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Token error: {e}"),
+            ),
+        },
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn set_ready(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+    Query(params): Query<ReadyQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let player_id = match bearer_bm_player_id(&headers, &state.auth_service) {
+        Ok(id) => id,
+        Err((code, msg)) => return json_err(code, msg),
+    };
+    match state.room_manager.set_ready(player_id, params.ready) {
+        Ok(()) => {
+            state.room_manager.broadcast_room_state(&room_code);
+            match state
+                .room_manager
+                .get_room_info(&room_code, Some(player_id))
+            {
+                Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+                Err(_) => {
+                    (StatusCode::OK, Json(serde_json::json!({"success": true}))).into_response()
+                }
+            }
+        }
+        Err(e) => json_err(StatusCode::BAD_REQUEST, &e.to_string()),
+    }
+}
+
+async fn get_room(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+) -> impl IntoResponse {
+    let Some(room_arc) = state.room_manager.get_room(&room_code) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error": "Room not found"})),
+        )
+            .into_response();
+    };
+    let room = room_arc.read();
+    (
+        StatusCode::OK,
+        Json(RoomInfo {
+            room_code: room.code.clone(),
+            state: room.state,
+            config: room.config.clone(),
+            players: room.players.values().cloned().map(Into::into).collect(),
+            host_id: room.host_id,
+        }),
+    )
+        .into_response()
+}
+
+async fn list_rooms(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let rooms: Vec<RoomInfo> = state
+        .room_manager
+        .list_rooms()
+        .into_iter()
+        .filter_map(|code| state.room_manager.get_room(&code))
+        .map(|arc| {
+            let room = arc.read();
+            RoomInfo {
+                room_code: room.code.clone(),
+                state: room.state,
+                config: room.config.clone(),
+                players: room.players.values().cloned().map(Into::into).collect(),
+                host_id: room.host_id,
+            }
+        })
+        .collect();
+    (StatusCode::OK, Json(rooms)).into_response()
+}
+
+async fn leave_room(
+    State(state): State<Arc<AppState>>,
+    Path(_room_code): Path<String>,
+    headers: HeaderMap,
+    Query(params): Query<LeaveQuery>,
+) -> impl IntoResponse {
+    let player_id = if let Some(ref pid) = params.player_id {
+        match Uuid::parse_str(pid) {
+            Ok(id) => id,
+            Err(_) => return json_err(StatusCode::BAD_REQUEST, "Invalid player ID"),
+        }
+    } else {
+        match bearer_bm_player_id(&headers, &state.auth_service) {
+            Ok(id) => id,
+            Err((code, msg)) => return json_err(code, msg),
+        }
+    };
+    match state.room_manager.leave_room(player_id) {
+        Ok(code) => {
+            state.room_manager.broadcast_room_state(&code);
+            match state.room_manager.get_room_info(&code, Some(player_id)) {
+                Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+                Err(_) => {
+                    (StatusCode::OK, Json(serde_json::json!({"success": true}))).into_response()
+                }
+            }
+        }
+        Err(e) => map_room_error(e, "Invalid state transition"),
+    }
+}
+
+async fn start_match(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let player_id = match bearer_bm_player_id(&headers, &state.auth_service) {
+        Ok(id) => id,
+        Err((code, msg)) => return json_err(code, msg),
+    };
+    match state.room_manager.start_game(player_id) {
+        Ok(()) => {
+            spawn_room_actor(room_code.clone(), state.clone());
+            state.room_manager.broadcast_room_state(&room_code);
+            match state.room_manager.get_match_status(&room_code) {
+                Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+                Err(_) => {
+                    (StatusCode::OK, Json(serde_json::json!({"success": true}))).into_response()
+                }
+            }
+        }
+        Err(e) => map_room_error(e, "Invalid state transition"),
+    }
+}
+
+async fn rematch_room(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let player_id = match bearer_bm_player_id(&headers, &state.auth_service) {
+        Ok(id) => id,
+        Err((code, msg)) => return json_err(code, msg),
+    };
+    match state.room_manager.rematch(player_id) {
+        Ok(()) => {
+            spawn_room_actor(room_code.clone(), state.clone());
+            state.room_manager.broadcast_room_state(&room_code);
+            match state.room_manager.get_match_status(&room_code) {
+                Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+                Err(_) => {
+                    (StatusCode::OK, Json(serde_json::json!({"success": true}))).into_response()
+                }
+            }
+        }
+        Err(e) => map_room_error(e, "Match is not finished"),
+    }
+}
+
+async fn cancel_start_match(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let player_id = match bearer_bm_player_id(&headers, &state.auth_service) {
+        Ok(id) => id,
+        Err((code, msg)) => return json_err(code, msg),
+    };
+    match state.room_manager.cancel_start(player_id) {
+        Ok(()) => {
+            state.room_manager.broadcast_room_state(&room_code);
+            match state
+                .room_manager
+                .get_room_info(&room_code, Some(player_id))
+            {
+                Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+                Err(_) => {
+                    (StatusCode::OK, Json(serde_json::json!({"success": true}))).into_response()
+                }
+            }
+        }
+        Err(e) => map_room_error(e, "No countdown in progress"),
+    }
+}
+
+async fn get_match_status(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+) -> impl IntoResponse {
+    match state.room_manager.get_match_status(&room_code) {
+        Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+        Err(e) => map_room_error(e, "Invalid state transition"),
+    }
+}
+
+async fn reconnect_room(
+    State(state): State<Arc<AppState>>,
+    Path(room_code): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let player_id = match bearer_bm_player_id(&headers, &state.auth_service) {
+        Ok(id) => id,
+        Err((code, msg)) => return json_err(code, msg),
+    };
+    match state.room_manager.reconnect_member(&room_code, player_id) {
+        Ok(()) => {
+            state.room_manager.broadcast_room_state(&room_code);
+            match state.room_manager.get_match_status(&room_code) {
+                Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+                Err(_) => {
+                    (StatusCode::OK, Json(serde_json::json!({"success": true}))).into_response()
+                }
+            }
+        }
+        Err(e) => map_room_error(e, "Invalid state transition"),
+    }
+}
+
+pub fn build_bm_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/bonkimals/rooms", post(create_room).get(list_rooms))
+        .route("/api/bonkimals/rooms/v2", post(create_room_v2))
+        .route("/api/bonkimals/rooms/:code", get(get_room))
+        .route("/api/bonkimals/rooms/:code/join", post(join_room))
+        .route("/api/bonkimals/rooms/:code/ready", post(set_ready))
+        .route("/api/bonkimals/rooms/:code/leave", post(leave_room))
+        .route("/api/bonkimals/rooms/:code/start", post(start_match))
+        .route(
+            "/api/bonkimals/rooms/:code/start/cancel",
+            post(cancel_start_match),
+        )
+        .route("/api/bonkimals/rooms/:code/rematch", post(rematch_room))
+        .route("/api/bonkimals/rooms/:code/match", get(get_match_status))
+        .route(
+            "/api/bonkimals/rooms/:code/match/result",
+            get(get_match_result),
+        )
+        .route("/api/bonkimals/rooms/:code/reconnect", post(reconnect_room))
+        .route("/api/bonkimals/rooms/ticket", post(create_ticket))
+        .route("/api/bonkimals/ws/v2", get(handle_socket))
+        .with_state(state)
+}
+
+pub fn build_router(state: Arc<AppState>) -> Router {
+    build_bm_router(state)
+}
+
+pub fn spawn_background_tasks(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+        loop {
+            interval.tick().await;
+            for room_code in state.room_manager.list_rooms() {
+                let evicted = state.room_manager.evict_expired_disconnects(&room_code);
+                let migrated = state
+                    .room_manager
+                    .try_migrate_host(&room_code)
+                    .unwrap_or(false);
+                if !evicted.is_empty() || migrated {
+                    state.room_manager.broadcast_room_state(&room_code);
+                }
+            }
+            state.room_manager.cleanup_stale_rooms();
+        }
+    });
+}

@@ -1,0 +1,374 @@
+{
+  "format": "bm-pose-table-v1",
+  "endianness": "little",
+  "header": [
+    "frame_count:u32",
+    "fps:u32",
+    "bone_count:u32"
+  ],
+  "headerBytes": 12,
+  "quaternionOrder": "xyzw",
+  "quaternionType": "f32[4]",
+  "fps": 30,
+  "boneCount": 12,
+  "bones": [
+    "pelvis",
+    "spine",
+    "chest",
+    "head",
+    "upper_arm_l",
+    "forearm_l",
+    "upper_arm_r",
+    "forearm_r",
+    "thigh_l",
+    "shin_l",
+    "thigh_r",
+    "shin_r"
+  ],
+  "clips": {
+    "idle": {
+      "file": "idle.bin",
+      "frames": 60,
+      "fps": 30,
+      "durationSec": 2,
+      "loop": true,
+      "bytes": 11532
+    },
+    "idle_bored": {
+      "file": "idle_bored.bin",
+      "frames": 90,
+      "fps": 30,
+      "durationSec": 3,
+      "loop": true,
+      "bytes": 17292
+    },
+    "walk": {
+      "file": "walk.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": true,
+      "bytes": 4620
+    },
+    "run": {
+      "file": "run.bin",
+      "frames": 18,
+      "fps": 30,
+      "durationSec": 0.6,
+      "loop": true,
+      "bytes": 3468
+    },
+    "sprint": {
+      "file": "sprint.bin",
+      "frames": 14,
+      "fps": 30,
+      "durationSec": 0.4667,
+      "loop": true,
+      "bytes": 2700
+    },
+    "jump_start": {
+      "file": "jump_start.bin",
+      "frames": 10,
+      "fps": 30,
+      "durationSec": 0.3333,
+      "loop": false,
+      "bytes": 1932
+    },
+    "jump_air": {
+      "file": "jump_air.bin",
+      "frames": 20,
+      "fps": 30,
+      "durationSec": 0.6667,
+      "loop": true,
+      "bytes": 3852
+    },
+    "land": {
+      "file": "land.bin",
+      "frames": 12,
+      "fps": 30,
+      "durationSec": 0.4,
+      "loop": false,
+      "bytes": 2316
+    },
+    "punch_l": {
+      "file": "punch_l.bin",
+      "frames": 15,
+      "fps": 30,
+      "durationSec": 0.5,
+      "loop": false,
+      "bytes": 2892
+    },
+    "punch_r": {
+      "file": "punch_r.bin",
+      "frames": 15,
+      "fps": 30,
+      "durationSec": 0.5,
+      "loop": false,
+      "bytes": 2892
+    },
+    "charge_punch": {
+      "file": "charge_punch.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": false,
+      "bytes": 5772
+    },
+    "headbutt": {
+      "file": "headbutt.bin",
+      "frames": 18,
+      "fps": 30,
+      "durationSec": 0.6,
+      "loop": false,
+      "bytes": 3468
+    },
+    "kick": {
+      "file": "kick.bin",
+      "frames": 18,
+      "fps": 30,
+      "durationSec": 0.6,
+      "loop": false,
+      "bytes": 3468
+    },
+    "dropkick": {
+      "file": "dropkick.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "grab_reach_l": {
+      "file": "grab_reach_l.bin",
+      "frames": 16,
+      "fps": 30,
+      "durationSec": 0.5333,
+      "loop": true,
+      "bytes": 3084
+    },
+    "grab_reach_r": {
+      "file": "grab_reach_r.bin",
+      "frames": 16,
+      "fps": 30,
+      "durationSec": 0.5333,
+      "loop": true,
+      "bytes": 3084
+    },
+    "carry_overhead": {
+      "file": "carry_overhead.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": true,
+      "bytes": 4620
+    },
+    "throw": {
+      "file": "throw.bin",
+      "frames": 16,
+      "fps": 30,
+      "durationSec": 0.5333,
+      "loop": false,
+      "bytes": 3084
+    },
+    "hang": {
+      "file": "hang.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": true,
+      "bytes": 4620
+    },
+    "climb": {
+      "file": "climb.bin",
+      "frames": 22,
+      "fps": 30,
+      "durationSec": 0.7333,
+      "loop": false,
+      "bytes": 4236
+    },
+    "stunned_loop": {
+      "file": "stunned_loop.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": true,
+      "bytes": 4620
+    },
+    "ko_sleep": {
+      "file": "ko_sleep.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": true,
+      "bytes": 5772
+    },
+    "get_up_front": {
+      "file": "get_up_front.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "get_up_back": {
+      "file": "get_up_back.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "wake_up_other": {
+      "file": "wake_up_other.bin",
+      "frames": 20,
+      "fps": 30,
+      "durationSec": 0.6667,
+      "loop": false,
+      "bytes": 3852
+    },
+    "ghost_float": {
+      "file": "ghost_float.bin",
+      "frames": 36,
+      "fps": 30,
+      "durationSec": 1.2,
+      "loop": true,
+      "bytes": 6924
+    },
+    "celebrate_1": {
+      "file": "celebrate_1.bin",
+      "frames": 36,
+      "fps": 30,
+      "durationSec": 1.2,
+      "loop": true,
+      "bytes": 6924
+    },
+    "celebrate_2": {
+      "file": "celebrate_2.bin",
+      "frames": 36,
+      "fps": 30,
+      "durationSec": 1.2,
+      "loop": true,
+      "bytes": 6924
+    },
+    "celebrate_3": {
+      "file": "celebrate_3.bin",
+      "frames": 36,
+      "fps": 30,
+      "durationSec": 1.2,
+      "loop": true,
+      "bytes": 6924
+    },
+    "emote_1": {
+      "file": "emote_1.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": false,
+      "bytes": 5772
+    },
+    "emote_2": {
+      "file": "emote_2.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": true,
+      "bytes": 5772
+    },
+    "emote_3": {
+      "file": "emote_3.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": true,
+      "bytes": 5772
+    },
+    "emote_4": {
+      "file": "emote_4.bin",
+      "frames": 36,
+      "fps": 30,
+      "durationSec": 1.2,
+      "loop": false,
+      "bytes": 6924
+    },
+    "emote_5": {
+      "file": "emote_5.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": false,
+      "bytes": 5772
+    },
+    "emote_6": {
+      "file": "emote_6.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": false,
+      "bytes": 5772
+    },
+    "skill_bo": {
+      "file": "skill_bo.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_miu": {
+      "file": "skill_miu.bin",
+      "frames": 20,
+      "fps": 30,
+      "durationSec": 0.6667,
+      "loop": false,
+      "bytes": 3852
+    },
+    "skill_mochi": {
+      "file": "skill_mochi.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_bep": {
+      "file": "skill_bep.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_com": {
+      "file": "skill_com.bin",
+      "frames": 22,
+      "fps": 30,
+      "durationSec": 0.7333,
+      "loop": false,
+      "bytes": 4236
+    },
+    "skill_bong": {
+      "file": "skill_bong.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_hatde": {
+      "file": "skill_hatde.bin",
+      "frames": 30,
+      "fps": 30,
+      "durationSec": 1,
+      "loop": false,
+      "bytes": 5772
+    },
+    "skill_bu": {
+      "file": "skill_bu.bin",
+      "frames": 26,
+      "fps": 30,
+      "durationSec": 0.8667,
+      "loop": false,
+      "bytes": 5004
+    }
+  }
+}
