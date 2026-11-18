@@ -4,7 +4,7 @@
 //! Clients still simulate food and bots. Player death that other clients must
 //! honor, and the score receipt written to the career table, come from here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -22,6 +22,18 @@ pub const START_SCORE: i32 = 160;
 pub const MAX_SCORE_PER_SEC: i32 = 900;
 pub const KILL_BONUS: i32 = 250;
 pub const HEAD_ON_RATIO: f64 = 0.85;
+pub const RECEIPT_TTL_SECS: f64 = 600.0;
+pub const MAX_RECEIPTS: usize = 10_000;
+
+/// Normalize a skin identifier, defaulting empty input to `"gold"`.
+pub fn normalize_skin_id(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        "gold".to_string()
+    } else {
+        trimmed.chars().take(50).collect()
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct DeathReceipt {
@@ -30,7 +42,10 @@ pub struct DeathReceipt {
     pub score: i32,
     pub kills: i32,
     pub length: i32,
+    pub skin_id: String,
+    pub match_duration_seconds: i32,
     pub was_top1: bool,
+    pub issued_at: f64,
     pub used: bool,
 }
 
@@ -39,6 +54,7 @@ pub struct SlitherSession {
     pub player_id: String,
     pub name: String,
     pub skin_id: String,
+    pub skin_locked: bool,
     pub room_id: String,
     pub alive: bool,
     pub x: Option<f64>,
@@ -46,6 +62,7 @@ pub struct SlitherSession {
     pub segments: Vec<(f64, f64)>,
     pub score: i32,
     pub kills: i32,
+    pub match_start_clock: f64,
     pub last_at: Option<f64>,
     pub shield_until: f64,
 }
@@ -55,7 +72,8 @@ impl SlitherSession {
         Self {
             player_id: player_id.to_string(),
             name: name.to_string(),
-            skin_id: skin_id.to_string(),
+            skin_id: normalize_skin_id(skin_id),
+            skin_locked: false,
             room_id: room_id.to_string(),
             alive: true,
             x: None,
@@ -63,6 +81,7 @@ impl SlitherSession {
             segments: Vec::new(),
             score: START_SCORE,
             kills: 0,
+            match_start_clock: clock,
             last_at: Some(clock),
             shield_until: clock + SHIELD_SECONDS,
         }
@@ -165,7 +184,9 @@ pub fn resolve_head_on(attacker_score: i32, defender_score: i32) -> (bool, bool)
 pub struct SlitherAuthority {
     pub sessions: HashMap<String, SlitherSession>,
     pub receipts: HashMap<String, DeathReceipt>,
+    receipt_order: VecDeque<String>,
     start: Option<Instant>,
+    clock_offset_secs: f64,
 }
 
 impl SlitherAuthority {
@@ -173,24 +194,70 @@ impl SlitherAuthority {
         Self {
             sessions: HashMap::new(),
             receipts: HashMap::new(),
+            receipt_order: VecDeque::new(),
             start: Some(Instant::now()),
+            clock_offset_secs: 0.0,
         }
     }
 
     fn clock(&self) -> f64 {
-        self.start.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0)
+        self.start.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0) + self.clock_offset_secs
+    }
+
+    #[cfg(test)]
+    pub fn advance_clock(&mut self, secs: f64) {
+        self.clock_offset_secs += secs;
     }
 
     pub fn connect(&mut self, player_id: &str, name: &str, skin_id: &str, room_id: &str) {
+        self.connect_with_lock(player_id, name, skin_id, room_id, false);
+    }
+
+    pub fn connect_with_lock(
+        &mut self,
+        player_id: &str,
+        name: &str,
+        skin_id: &str,
+        room_id: &str,
+        skin_locked: bool,
+    ) {
         let now = self.clock();
-        self.sessions.insert(
-            player_id.to_string(),
-            SlitherSession::new(player_id, name, skin_id, room_id, now),
-        );
+        let mut session = SlitherSession::new(player_id, name, skin_id, room_id, now);
+        session.skin_locked = skin_locked;
+        self.sessions.insert(player_id.to_string(), session);
     }
 
     pub fn disconnect(&mut self, player_id: &str) {
         self.sessions.remove(player_id);
+    }
+
+    /// Evict expired receipts (older than `RECEIPT_TTL_SECS`) and cap the
+    /// receipt store to at most `MAX_RECEIPTS` entries (oldest first).
+    pub fn prune_receipts(&mut self) {
+        let now = self.clock();
+        while let Some(front) = self.receipt_order.front() {
+            let expired = match self.receipts.get(front) {
+                None => true,
+                Some(r) => (now - r.issued_at) > RECEIPT_TTL_SECS,
+            };
+            if expired {
+                if let Some(tok) = self.receipt_order.pop_front() {
+                    self.receipts.remove(&tok);
+                }
+            } else {
+                break;
+            }
+        }
+        if self.receipts.len() > self.receipt_order.len() {
+            self.receipts
+                .retain(|_, r| (now - r.issued_at) <= RECEIPT_TTL_SECS);
+        }
+        while self.receipts.len() > MAX_RECEIPTS {
+            let Some(oldest) = self.receipt_order.pop_front() else {
+                break;
+            };
+            self.receipts.remove(&oldest);
+        }
     }
 
     pub fn issue_receipt(
@@ -202,6 +269,38 @@ impl SlitherAuthority {
         length: usize,
         was_top1: bool,
     ) -> String {
+        self.issue_receipt_full(
+            player_id,
+            player_name,
+            score,
+            kills,
+            length,
+            "gold",
+            0,
+            was_top1,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn issue_receipt_full(
+        &mut self,
+        player_id: &str,
+        player_name: &str,
+        score: i32,
+        kills: i32,
+        length: usize,
+        skin_id: &str,
+        match_duration_seconds: i32,
+        was_top1: bool,
+    ) -> String {
+        self.prune_receipts();
+        while self.receipts.len() >= MAX_RECEIPTS {
+            let Some(oldest) = self.receipt_order.pop_front() else {
+                break;
+            };
+            self.receipts.remove(&oldest);
+        }
+        let now = self.clock();
         let token = Uuid::new_v4().simple().to_string();
         self.receipts.insert(
             token.clone(),
@@ -211,20 +310,25 @@ impl SlitherAuthority {
                 score: score.clamp(0, 500_000),
                 kills: kills.clamp(0, 500),
                 length: (length as i32).clamp(5, MAX_SEGMENTS as i32),
+                skin_id: normalize_skin_id(skin_id),
+                match_duration_seconds: match_duration_seconds.max(0),
                 was_top1,
+                issued_at: now,
                 used: false,
             },
         );
+        self.receipt_order.push_back(token.clone());
         token
     }
 
-    /// Returns the receipt if valid and unused, marking it used.
+    /// Returns the receipt if valid, unexpired, and unused, marking it used.
     pub fn take_receipt(
         &mut self,
         player_id: &str,
         player_name: &str,
         token: &str,
     ) -> Option<DeathReceipt> {
+        self.prune_receipts();
         let receipt = self.receipts.get(token)?;
         if receipt.used {
             return None;
@@ -238,7 +342,10 @@ impl SlitherAuthority {
     }
 
     pub fn has_receipt(&self, token: &str) -> bool {
-        self.receipts.contains_key(token)
+        let now = self.clock();
+        self.receipts
+            .get(token)
+            .is_some_and(|r| (now - r.issued_at) <= RECEIPT_TTL_SECS)
     }
 
     pub fn apply_snapshot(
@@ -274,6 +381,7 @@ impl SlitherAuthority {
             session.alive = true;
             session.kills = 0;
             session.score = START_SCORE;
+            session.match_start_clock = clock;
             session.shield_until = clock + SHIELD_SECONDS;
         } else if session.x.is_some() && session.y.is_some() && session.last_at.is_some() {
             let elapsed = (clock - session.last_at.unwrap()).max(0.0);
@@ -312,18 +420,25 @@ impl SlitherAuthority {
                 session.name = trimmed.chars().take(60).collect();
             }
         }
-        if let Some(skin) = data.get("skinId").and_then(Value::as_str) {
-            let trimmed = skin.trim();
-            if !trimmed.is_empty() {
-                session.skin_id = trimmed.chars().take(50).collect();
+        if !session.skin_locked {
+            if let Some(skin) = data.get("skinId").and_then(Value::as_str) {
+                let trimmed = skin.trim();
+                if !trimmed.is_empty() {
+                    session.skin_id = normalize_skin_id(trimmed);
+                }
             }
         }
 
         let mut events = Vec::new();
         if session.alive && clock >= session.shield_until && near_wall(x, y, WALL_MARGIN) {
-            if let Some(ev) =
-                self.confirm_owned(&mut session, "barrier_wall", "Rào Chắn Năng Lượng", "wall")
-            {
+            if let Some(ev) = self.confirm_owned(
+                &mut session,
+                "barrier_wall",
+                "Rào Chắn Năng Lượng",
+                "wall",
+                clock,
+                None,
+            ) {
                 events.push(ev);
             }
             self.sessions.insert(player_id.to_string(), session);
@@ -373,12 +488,19 @@ impl SlitherAuthority {
                     session.x = Some(px);
                     session.y = Some(py);
                 }
-                self.confirm_owned(&mut session, "barrier_wall", "Rào Chắn Năng Lượng", "wall")
+                self.confirm_owned(
+                    &mut session,
+                    "barrier_wall",
+                    "Rào Chắn Năng Lượng",
+                    "wall",
+                    clock,
+                    None,
+                )
             }
         } else if matches!(reason, "self" | "self_collision" | "bot") {
             let pid = session.player_id.clone();
             let name = session.name.clone();
-            self.confirm_owned(&mut session, &pid, &name, "self")
+            self.confirm_owned(&mut session, &pid, &name, "self", clock, None)
         } else {
             None
         };
@@ -441,21 +563,27 @@ impl SlitherAuthority {
                 attacker.score += KILL_BONUS;
             }
             if attacker_dies {
+                let def_peer = Some((defender.room_id.as_str(), defender.score, defender.alive));
                 if let Some(ev) = self.confirm_owned(
                     attacker,
                     &defender.player_id.clone(),
                     &defender.name.clone(),
                     "player",
+                    now,
+                    def_peer,
                 ) {
                     events.push(ev);
                 }
             }
             if defender_dies && defender.alive {
+                let atk_peer = Some((attacker.room_id.as_str(), attacker.score, attacker.alive));
                 if let Some(ev) = self.confirm_owned(
                     defender,
                     &attacker.player_id.clone(),
                     &attacker.name.clone(),
                     "player",
+                    now,
+                    atk_peer,
                 ) {
                     events.push(ev);
                 }
@@ -466,11 +594,14 @@ impl SlitherAuthority {
         if head_hits_body(ax, ay, &defender.segments) {
             defender.kills += 1;
             defender.score += KILL_BONUS;
+            let def_peer = Some((defender.room_id.as_str(), defender.score, defender.alive));
             if let Some(ev) = self.confirm_owned(
                 attacker,
                 &defender.player_id.clone(),
                 &defender.name.clone(),
                 "player",
+                now,
+                def_peer,
             ) {
                 events.push(ev);
             } else {
@@ -481,24 +612,54 @@ impl SlitherAuthority {
         events
     }
 
+    fn compute_was_top1(
+        &self,
+        room_id: &str,
+        victim_score: i32,
+        extra_peer: Option<(&str, i32, bool)>,
+    ) -> bool {
+        let mut max_other_score: Option<i32> = None;
+        for session in self.sessions.values() {
+            if session.alive && session.room_id == room_id {
+                max_other_score =
+                    Some(max_other_score.map_or(session.score, |m| m.max(session.score)));
+            }
+        }
+        if let Some((peer_room, peer_score, peer_alive)) = extra_peer {
+            if peer_alive && peer_room == room_id {
+                max_other_score = Some(max_other_score.map_or(peer_score, |m| m.max(peer_score)));
+            }
+        }
+        match max_other_score {
+            Some(best_peer) => victim_score > best_peer,
+            None => victim_score > START_SCORE,
+        }
+    }
+
     fn confirm_owned(
         &mut self,
         victim: &mut SlitherSession,
         killer_id: &str,
         killer_name: &str,
         reason: &str,
+        now: f64,
+        extra_peer: Option<(&str, i32, bool)>,
     ) -> Option<DeathEvent> {
         if !victim.alive || victim.x.is_none() || victim.y.is_none() {
             return None;
         }
+        let was_top1 = self.compute_was_top1(&victim.room_id, victim.score, extra_peer);
+        let duration_secs = (now - victim.match_start_clock).max(0.0).round() as i32;
         victim.alive = false;
-        let token = self.issue_receipt(
+        let token = self.issue_receipt_full(
             &victim.player_id,
             &victim.name,
             victim.score,
             victim.kills,
             victim.segments.len(),
-            false,
+            &victim.skin_id,
+            duration_secs,
+            was_top1,
         );
         Some(DeathEvent {
             victim_id: victim.player_id.clone(),
@@ -644,5 +805,86 @@ mod tests {
         // Shield is active (2.5s) so no death yet.
         assert!(events.is_empty());
         assert!(a.sessions.get("p1").unwrap().alive);
+    }
+
+    #[test]
+    fn death_receipt_records_real_skin_duration_and_top1_rank() {
+        let mut a = auth();
+        a.connect_with_lock("p1", "Alice", "neon_cyber", "room-a", true);
+        a.connect("p2", "Bob", "jade_dragon", "room-a");
+
+        a.advance_clock(3.0);
+        // Set initial positions & scores; try spoofing skinId on locked p1
+        let _ = a.apply_snapshot(
+            "p1",
+            &json!({ "x": 1000.0, "y": 1000.0, "score": 600, "skinId": "gold" }),
+            &["p2".into()],
+        );
+        let _ = a.apply_snapshot(
+            "p2",
+            &json!({ "x": 1500.0, "y": 1500.0, "score": 300 }),
+            &["p1".into()],
+        );
+
+        a.advance_clock(12.0);
+        // p2 hits wall while ranked #2 (p1 is alive with 600 > 300) -> was_top1 = false
+        let p2_events = a.apply_snapshot(
+            "p2",
+            &json!({ "x": 5.0, "y": 1500.0, "score": 300 }),
+            &["p1".into()],
+        );
+        assert_eq!(p2_events.len(), 1);
+        let r2 = a.take_receipt("p2", "Bob", &p2_events[0].receipt).unwrap();
+        assert_eq!(r2.skin_id, "jade_dragon");
+        assert!(!r2.was_top1);
+        assert!((14..=16).contains(&r2.match_duration_seconds));
+
+        // Put p3 alive in room-a with lower score (250) and let p1 die at 600 after +5s -> was_top1 = true
+        a.connect("p3", "Cara", "crimson", "room-a");
+        a.advance_clock(5.0);
+        let _ = a.apply_snapshot(
+            "p3",
+            &json!({ "x": 1800.0, "y": 1800.0, "score": 250 }),
+            &["p1".into()],
+        );
+        let p1_events = a.apply_snapshot(
+            "p1",
+            &json!({ "x": 5.0, "y": 1000.0, "score": 600, "skinId": "gold" }),
+            &["p3".into()],
+        );
+        assert_eq!(p1_events.len(), 1);
+        assert_eq!(p1_events[0].skin_id, "neon_cyber");
+        let r1 = a
+            .take_receipt("p1", "Alice", &p1_events[0].receipt)
+            .unwrap();
+        assert_eq!(r1.skin_id, "neon_cyber");
+        assert!(r1.was_top1);
+        assert!((19..=21).contains(&r1.match_duration_seconds));
+    }
+
+    #[test]
+    fn receipts_enforce_ttl_and_max_capacity() {
+        let mut a = auth();
+        let mut first_tokens = Vec::new();
+        for i in 0..(MAX_RECEIPTS + 250) {
+            let tok =
+                a.issue_receipt_full(&format!("p{i}"), "Player", 200, 1, 16, "neon", 10, false);
+            if i < 250 {
+                first_tokens.push(tok);
+            }
+        }
+        assert_eq!(a.receipts.len(), MAX_RECEIPTS);
+        for old_tok in &first_tokens {
+            assert!(!a.has_receipt(old_tok), "oldest receipts must be evicted");
+        }
+
+        let recent = a.issue_receipt_full("fresh", "Fresh", 500, 2, 20, "plasma", 30, true);
+        assert!(a.has_receipt(&recent));
+
+        // Advance past TTL (10 minutes)
+        a.advance_clock(RECEIPT_TTL_SECS + 5.0);
+        assert!(!a.has_receipt(&recent));
+        assert!(a.take_receipt("fresh", "Fresh", &recent).is_none());
+        assert!(a.receipts.is_empty(), "all expired receipts must be pruned");
     }
 }

@@ -244,11 +244,19 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         db_configured,
     );
     let anima = guard_db_router(
-        anima_arena::router(anima_arena::AnimaState::new(pool.clone())),
+        anima_arena::router(anima_arena::AnimaState::with_security(
+            pool.clone(),
+            state.auth_service.clone(),
+            state.cfg.cors_origins.clone(),
+        )),
         db_configured,
     );
     let slither = guard_db_router(
-        slither_arena::router(slither_arena::SlitherState::new(pool)),
+        slither_arena::router(slither_arena::SlitherState::with_security(
+            pool,
+            state.auth_service.clone(),
+            state.cfg.cors_origins.clone(),
+        )),
         db_configured,
     );
 

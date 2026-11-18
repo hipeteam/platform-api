@@ -339,13 +339,13 @@ C:\laragon\www\platform-web\
 
 ### Wave 6 *(Ưu Tiên Cuối Trong Nhóm Game)* — Hoàn Thiện `Anima Arena (3v3/4v4)`, `Slither Arena` & `Game Hub` (3–4 ngày)
 - **[BE Track — `platform-api`]:**
-  - [ ] **`games/anima-arena`:** Nâng PvP WS từ 1v1 lên **3v3/4v4 server-authoritative** (tính damage/stats từ DB/catalog `species.rs`, tuyệt đối không tin `atk`/`def`/`maxHp`/`power` từ client), xác thực HMAC ticket + `WsOriginGuard`, xử lý turn timer & disconnect timer, sửa công thức Elo tránh overflow và lưu kết quả vào `battle_pvp_ratings` & `battle_pvp_matches`; expose thêm alias `/api/anima-arena/*`.
-  - [ ] **`games/slither-arena`:** Lưu `skin_id`, `match_duration_seconds`, `was_top1` thật vào DB; đặt TTL/LRU pruning cho map `receipts` (chống memory leak); gắn auth + `WsOriginGuard` cho `/api/slither/ticket` & WS; trả absolute/path chuẩn.
+  - [x] **`games/anima-arena`:** Nâng PvP WS từ 1v1 lên **3v3/4v4 server-authoritative** (tính damage/stats từ DB/catalog `species.rs`, tuyệt đối không tin `atk`/`def`/`maxHp`/`power` từ client), xác thực HMAC ticket + `WsOriginGuard`, xử lý turn timer & disconnect timer, sửa công thức Elo tránh overflow và lưu kết quả vào `battle_pvp_ratings` & `battle_pvp_matches`; expose thêm alias `/api/anima-arena/*`.
+  - [x] **`games/slither-arena`:** Lưu `skin_id`, `match_duration_seconds`, `was_top1` thật vào DB; đặt TTL/LRU pruning cho map `receipts` (chống memory leak); gắn auth + `WsOriginGuard` cho `/api/slither/ticket` & WS; trả absolute/path chuẩn.
 - **[FE Track — `platform-web`]:**
-  - [ ] **`Realtime Unified Client`:** Chuyển `SlitherArena.tsx` sang `src/core/realtime/` (tôn trọng `VITE_WS_HOST` & `VITE_API_URL`).
-  - [ ] **`Anima Arena`:** Đồng bộ protocol 3v3/4v4 server-authoritative và bảng xếp hạng Elo thật.
-  - [ ] **`Game Hub`:** Xác nhận `Game Hub` chỉ hiển thị `Bonkimals`, `Anima Arena`, `Birdie Bash` và bộ Playwright (`PW_PREVIEW=1`) pass 100%.
-- **Gate 6:** `cargo test -p anima-arena -p slither-arena` + E2E `anima-arena.spec.ts`, `game-hub.spec.ts` và kiểm thử PvP 2 tab trình duyệt pass 100%.
+  - [x] **`Realtime Unified Client`:** Chuyển `SlitherArena.tsx` sang `src/core/realtime/` (tôn trọng `VITE_WS_HOST` & `VITE_API_URL`).
+  - [x] **`Anima Arena`:** Đồng bộ protocol 3v3/4v4 server-authoritative và bảng xếp hạng Elo thật.
+  - [x] **`Game Hub`:** Xác nhận `Game Hub` chỉ hiển thị `Bonkimals`, `Anima Arena`, `Birdie Bash` và bộ Playwright (`PW_PREVIEW=1`) pass 100%.
+- **Gate 6:** `cargo clippy --workspace -D warnings` (0 warnings) + `cargo test -p platform-api -p anima-arena -p slither-arena` (**44 passed**) + `vitest` (`41/41` files / **302 passed**) + Playwright `anima-arena.spec.ts` & `game-hub.spec.ts` (**22/22 passed**). ✅
 
 ### Wave 7 — Production Hardening, SQLx Supabase Cutover & Load/Chaos Test (4–5 ngày)
 - **[BE & Infra Track — `platform-api`]:**

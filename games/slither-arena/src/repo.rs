@@ -230,7 +230,7 @@ pub async fn submit_match(
     })
 }
 
-fn apply_achievements(
+pub(crate) fn apply_achievements(
     achievements: &mut Value,
     sub: &MatchSubmission,
     total_matches: i32,

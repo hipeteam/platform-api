@@ -1,6 +1,40 @@
 //! Embedded battle species catalog (mirrors `scripts/seed_battle_species.py`).
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+pub const MAX_PLAYER_LEVEL: i32 = 65;
+pub const TEMPLATE_MAX_LEVEL: i32 = 20;
+pub const MAX_SQUAD_SIZE: usize = 4;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillSpec {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub skill_type: String,
+    pub power: i32,
+    pub cd: i32,
+    pub heal_percent: i32,
+    pub shield_percent: i32,
+    pub is_aoe: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct CanonicalCreature {
+    pub species_id: String,
+    pub name: String,
+    pub element: String,
+    pub role: String,
+    pub level: i32,
+    pub evolution_tier: i32,
+    pub max_hp: i32,
+    pub attack: i32,
+    pub defense: i32,
+    pub speed: i32,
+    pub crit_rate: f64,
+    pub skills: Vec<SkillSpec>,
+}
 
 pub struct SpeciesSeed {
     pub id: &'static str,
@@ -301,6 +335,178 @@ pub fn species_seed() -> Vec<SpeciesSeed> {
     ]
 }
 
+/// Find a canonical species in the embedded catalog by ID (case-insensitive).
+pub fn find_species(species_id: &str) -> Option<SpeciesSeed> {
+    let needle = species_id.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return None;
+    }
+    species_seed()
+        .into_iter()
+        .find(|s| s.id.eq_ignore_ascii_case(&needle))
+}
+
+/// Map an arbitrary or unowned element string onto a capped starter template.
+pub fn starter_template_for_element(element: &str) -> SpeciesSeed {
+    let target_id = match element.trim().to_ascii_lowercase().as_str() {
+        "earth" => "moss_golem",
+        "lightning" => "storm_hawk",
+        "ice" | "water" => "frost_serpent",
+        "nature" => "bloom_guardian",
+        _ => "ember_wolf",
+    };
+    find_species(target_id).unwrap_or_else(|| species_seed().into_iter().next().unwrap())
+}
+
+/// Parse a catalog `skills` JSON array into typed [`SkillSpec`] entries.
+pub fn parse_skills(raw: &Value) -> Vec<SkillSpec> {
+    let mut out = Vec::new();
+    if let Some(items) = raw.as_array() {
+        for item in items {
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("basic")
+                .to_string();
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or(&id)
+                .to_string();
+            let skill_type = item
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("basic")
+                .to_string();
+            let power = item
+                .get("power")
+                .and_then(Value::as_i64)
+                .unwrap_or(45)
+                .clamp(0, 200) as i32;
+            let cd = item
+                .get("cd")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .clamp(0, 10) as i32;
+            let heal_percent = match id.as_str() {
+                "spring_dew_heal" => 35,
+                "sanctuary_rebirth" => 20,
+                _ => item
+                    .get("healPercent")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .clamp(0, 50) as i32,
+            };
+            let shield_percent = match id.as_str() {
+                "earthen_bastion" => 25,
+                _ => item
+                    .get("shieldPercent")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .clamp(0, 40) as i32,
+            };
+            let is_aoe = matches!(
+                id.as_str(),
+                "solar_howl" | "blizzard_wipeout" | "tempest_vortex" | "sanctuary_rebirth"
+            );
+            out.push(SkillSpec {
+                id,
+                name,
+                skill_type,
+                power,
+                cd,
+                heal_percent,
+                shield_percent,
+                is_aoe,
+            });
+        }
+    }
+    if out.is_empty() {
+        out.push(SkillSpec {
+            id: "basic".to_string(),
+            name: "Basic Strike".to_string(),
+            skill_type: "basic".to_string(),
+            power: 45,
+            cd: 0,
+            heal_percent: 0,
+            shield_percent: 0,
+            is_aoe: false,
+        });
+    }
+    out
+}
+
+/// Compute server-authoritative creature stats from a catalog [`SpeciesSeed`].
+pub fn compute_canonical_stats(
+    sp: &SpeciesSeed,
+    level: i32,
+    evolution_tier: i32,
+    is_db_owned: bool,
+) -> CanonicalCreature {
+    compute_canonical_stats_from_parts(
+        sp.id,
+        sp.name,
+        sp.element,
+        sp.role,
+        sp.base_hp,
+        sp.base_atk,
+        sp.base_def,
+        sp.base_spd,
+        sp.base_crit_rate,
+        &sp.skills,
+        level,
+        evolution_tier,
+        is_db_owned,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_canonical_stats_from_parts(
+    species_id: &str,
+    name: &str,
+    element: &str,
+    role: &str,
+    base_hp: i32,
+    base_atk: i32,
+    base_def: i32,
+    base_spd: i32,
+    base_crit_rate: f64,
+    skills_val: &Value,
+    level: i32,
+    evolution_tier: i32,
+    is_db_owned: bool,
+) -> CanonicalCreature {
+    let max_lvl = if is_db_owned {
+        MAX_PLAYER_LEVEL
+    } else {
+        TEMPLATE_MAX_LEVEL
+    };
+    let lvl = level.clamp(1, max_lvl);
+    let tier = if is_db_owned {
+        evolution_tier.clamp(1, 3)
+    } else {
+        1
+    };
+
+    let lvl_steps = lvl - 1;
+    let evo_steps = tier - 1;
+
+    CanonicalCreature {
+        species_id: species_id.to_string(),
+        name: name.to_string(),
+        element: element.to_ascii_lowercase(),
+        role: role.to_ascii_lowercase(),
+        level: lvl,
+        evolution_tier: tier,
+        max_hp: (base_hp + lvl_steps * 45 + evo_steps * 120).max(100),
+        attack: (base_atk + lvl_steps * 8 + evo_steps * 25).max(10),
+        defense: (base_def + lvl_steps * 6 + evo_steps * 20).max(5),
+        speed: (base_spd + lvl_steps * 3 + evo_steps * 10).max(10),
+        crit_rate: base_crit_rate.clamp(0.01, 0.5),
+        skills: parse_skills(skills_val),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,5 +524,15 @@ mod tests {
     fn species_ids_are_unique() {
         let ids: HashSet<&str> = species_seed().iter().map(|s| s.id).collect();
         assert_eq!(ids.len(), 15);
+    }
+
+    #[test]
+    fn template_level_and_stats_are_clamped() {
+        let sp = find_species("ember_wolf").unwrap();
+        let capped = compute_canonical_stats(&sp, 9999, 99, false);
+        assert_eq!(capped.level, TEMPLATE_MAX_LEVEL);
+        assert_eq!(capped.evolution_tier, 1);
+        assert_eq!(capped.attack, 92 + (TEMPLATE_MAX_LEVEL - 1) * 8);
+        assert_eq!(capped.max_hp, 520 + (TEMPLATE_MAX_LEVEL - 1) * 45);
     }
 }

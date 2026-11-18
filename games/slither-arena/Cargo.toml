@@ -18,6 +18,11 @@ chrono = { workspace = true, features = ["serde"] }
 uuid = { workspace = true, features = ["v4", "serde"] }
 sqlx = { workspace = true, features = ["macros"] }
 parking_lot = { workspace = true }
+core-auth = { path = "../../crates/core-auth" }
+core-common = { path = "../../crates/core-common" }
+
+[dev-dependencies]
+tower = { workspace = true }
 
 [lib]
 name = "slither_arena"

@@ -2,6 +2,7 @@
 
 use crate::species;
 use chrono::NaiveDateTime;
+use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -355,4 +356,239 @@ pub async fn list_profiles(
 /// Convenience: generate a fresh UUID string id.
 pub fn new_id() -> String {
     Uuid::new_v4().to_string()
+}
+
+/// Returns true when the lazy `PgPool` points to the sentinel unconfigured URL
+/// (`127.0.0.1:1`), allowing offline unit/router tests to skip TCP waits.
+pub fn is_unconfigured_pool(pool: &PgPool) -> bool {
+    let opts = pool.connect_options();
+    opts.get_host() == "127.0.0.1" && opts.get_port() == 1
+}
+
+// ---------------------------------------------------------------------------
+// PvP ratings, match history & leaderboard
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct PvpRatingRow {
+    pub guest_id: String,
+    pub rating: i32,
+    pub wins: i32,
+    pub losses: i32,
+    pub streak: i32,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct PvpLeaderboardRow {
+    pub guest_id: String,
+    pub display_name: String,
+    pub avatar_species_id: String,
+    pub rating: i32,
+    pub wins: i32,
+    pub losses: i32,
+    pub streak: i32,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct PvpMatchRow {
+    pub id: String,
+    pub room_id: String,
+    pub player_a_guest_id: String,
+    pub player_b_guest_id: String,
+    pub winner_guest_id: Option<String>,
+    pub status: String,
+    pub turns_total: i32,
+    pub rating_changes: Value,
+    pub combat_log: Value,
+    pub settled_at: NaiveDateTime,
+}
+
+pub async fn get_pvp_rating(
+    pool: &PgPool,
+    guest_id: &str,
+) -> Result<Option<PvpRatingRow>, sqlx::Error> {
+    sqlx::query_as::<_, PvpRatingRow>(
+        "SELECT guest_id, rating, wins, losses, streak, updated_at \
+         FROM battle_pvp_ratings WHERE guest_id = $1",
+    )
+    .bind(guest_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn list_pvp_leaderboard(
+    pool: &PgPool,
+    limit: i64,
+) -> Result<Vec<PvpLeaderboardRow>, sqlx::Error> {
+    sqlx::query_as::<_, PvpLeaderboardRow>(
+        "SELECT r.guest_id, \
+                COALESCE(p.display_name, r.guest_id) AS display_name, \
+                COALESCE(p.avatar_species_id, 'ember_wolf') AS avatar_species_id, \
+                r.rating, r.wins, r.losses, r.streak, r.updated_at \
+         FROM battle_pvp_ratings r \
+         LEFT JOIN social_player_profiles p ON p.guest_id = r.guest_id \
+         ORDER BY r.rating DESC, r.wins DESC, r.updated_at ASC \
+         LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn count_pvp_players(pool: &PgPool) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM battle_pvp_ratings")
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn list_pvp_matches(
+    pool: &PgPool,
+    guest_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<PvpMatchRow>, sqlx::Error> {
+    if let Some(gid) = guest_id.map(str::trim).filter(|s| !s.is_empty()) {
+        sqlx::query_as::<_, PvpMatchRow>(
+            "SELECT id, room_id, player_a_guest_id, player_b_guest_id, winner_guest_id, \
+                    status, turns_total, rating_changes, combat_log, settled_at \
+             FROM battle_pvp_matches \
+             WHERE player_a_guest_id = $1 OR player_b_guest_id = $1 \
+             ORDER BY settled_at DESC LIMIT $2",
+        )
+        .bind(gid)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+    } else {
+        sqlx::query_as::<_, PvpMatchRow>(
+            "SELECT id, room_id, player_a_guest_id, player_b_guest_id, winner_guest_id, \
+                    status, turns_total, rating_changes, combat_log, settled_at \
+             FROM battle_pvp_matches \
+             ORDER BY settled_at DESC LIMIT $1",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+    }
+}
+
+fn clamp_db_id(raw: &str, max_len: usize) -> String {
+    raw.trim().chars().take(max_len).collect()
+}
+
+async fn upsert_rating_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    guest_id: &str,
+    new_rating: i32,
+    won: bool,
+    lost: bool,
+) -> Result<PvpRatingRow, sqlx::Error> {
+    let wins_inc = if won { 1 } else { 0 };
+    let losses_inc = if lost { 1 } else { 0 };
+    let initial_streak = if won { 1 } else { 0 };
+    sqlx::query_as::<_, PvpRatingRow>(
+        "INSERT INTO battle_pvp_ratings (guest_id, rating, wins, losses, streak, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, NOW()) \
+         ON CONFLICT (guest_id) DO UPDATE SET \
+           rating = EXCLUDED.rating, \
+           wins = battle_pvp_ratings.wins + EXCLUDED.wins, \
+           losses = battle_pvp_ratings.losses + EXCLUDED.losses, \
+           streak = CASE \
+             WHEN EXCLUDED.wins > 0 THEN battle_pvp_ratings.streak + 1 \
+             WHEN EXCLUDED.losses > 0 THEN 0 \
+             ELSE battle_pvp_ratings.streak \
+           END, \
+           updated_at = NOW() \
+         RETURNING guest_id, rating, wins, losses, streak, updated_at",
+    )
+    .bind(guest_id)
+    .bind(new_rating)
+    .bind(wins_inc)
+    .bind(losses_inc)
+    .bind(initial_streak)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Atomically persist a settled PvP match into `battle_pvp_ratings` and `battle_pvp_matches`.
+#[allow(clippy::too_many_arguments)]
+pub async fn record_pvp_match_result(
+    pool: &PgPool,
+    match_id: &str,
+    room_id: &str,
+    player_a_guest_id: &str,
+    player_b_guest_id: &str,
+    winner_guest_id: Option<&str>,
+    status: &str,
+    turns_total: i32,
+    a_new_rating: i32,
+    b_new_rating: i32,
+    rating_changes: &Value,
+    combat_log: &Value,
+) -> Result<(Option<PvpRatingRow>, Option<PvpRatingRow>), sqlx::Error> {
+    let mid = clamp_db_id(match_id, 50);
+    let rid = clamp_db_id(room_id, 100);
+    let a_gid = clamp_db_id(player_a_guest_id, 64);
+    let b_gid = clamp_db_id(player_b_guest_id, 64);
+    let win_gid = winner_guest_id
+        .map(|w| clamp_db_id(w, 64))
+        .filter(|w| !w.is_empty());
+
+    let mut tx = pool.begin().await?;
+
+    let mut a_row = None;
+    let mut b_row = None;
+
+    if status != "ANNULLED" {
+        let a_won = win_gid.as_deref() == Some(a_gid.as_str()) && !a_gid.is_empty();
+        let b_won = win_gid.as_deref() == Some(b_gid.as_str()) && !b_gid.is_empty();
+        let is_draw = win_gid.is_none();
+
+        if !a_gid.is_empty() {
+            a_row = Some(
+                upsert_rating_tx(
+                    &mut tx,
+                    &a_gid,
+                    a_new_rating.clamp(0, 100_000),
+                    a_won,
+                    !is_draw && !a_won,
+                )
+                .await?,
+            );
+        }
+        if !b_gid.is_empty() && b_gid != a_gid {
+            b_row = Some(
+                upsert_rating_tx(
+                    &mut tx,
+                    &b_gid,
+                    b_new_rating.clamp(0, 100_000),
+                    b_won,
+                    !is_draw && !b_won,
+                )
+                .await?,
+            );
+        }
+    }
+
+    sqlx::query(
+        "INSERT INTO battle_pvp_matches \
+         (id, room_id, player_a_guest_id, player_b_guest_id, winner_guest_id, status, turns_total, rating_changes, combat_log, settled_at) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&mid)
+    .bind(&rid)
+    .bind(&a_gid)
+    .bind(&b_gid)
+    .bind(&win_gid)
+    .bind(clamp_db_id(status, 20))
+    .bind(turns_total.max(0))
+    .bind(rating_changes)
+    .bind(combat_log)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok((a_row, b_row))
 }

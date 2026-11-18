@@ -58,7 +58,7 @@ pub fn elemental_multiplier(attacker_elem: &str, defender_elem: &str) -> f64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn simulate_attack(
+fn simulate_attack_in_stage(
     attacker_name: &str,
     attacker_atk: i32,
     attacker_elem: &str,
@@ -68,14 +68,17 @@ fn simulate_attack(
     defender_elem: &str,
     skill_name: &str,
     skill_power: i32,
+    stage_id: &str,
 ) -> (i32, i32, bool, String) {
-    let (final_dmg, is_crit, elem_mult) = calc_damage(
+    let (base_dmg, is_crit, elem_mult) = calc_damage(
         attacker_atk,
         attacker_elem,
         defender_def,
         defender_elem,
         skill_power,
     );
+    let stage_mult = stage_modifier(stage_id).element_multiplier(attacker_elem);
+    let final_dmg = ((base_dmg as f64 * stage_mult).round() as i32).max(15);
     let new_hp = (defender_hp - final_dmg).max(0);
 
     let crit_text = if is_crit { " 💥 CRITICAL HIT!" } else { "" };
@@ -84,10 +87,186 @@ fn simulate_attack(
     } else {
         ""
     };
+    let stage_text = if stage_mult > 1.0 {
+        " [Stage Boost]"
+    } else {
+        ""
+    };
     let log = format!(
-        "{attacker_name} used [{skill_name}] dealing {final_dmg} damage to {defender_name}!{crit_text}{elem_text}"
+        "{attacker_name} used [{skill_name}] dealing {final_dmg} damage to {defender_name}!{crit_text}{elem_text}{stage_text}"
     );
     (final_dmg, new_hp, is_crit, log)
+}
+
+/// Arena modifier configuration keyed by `stage_id`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StageModifier {
+    pub stage_id: String,
+    pub boosted_elements: &'static [&'static str],
+    pub dampened_elements: &'static [&'static str],
+    pub element_boost_mult: f64,
+    pub element_dampen_mult: f64,
+    pub crit_bonus: f64,
+    pub speed_bonus_elements: &'static [&'static str],
+    pub speed_bonus: i32,
+    pub heal_mult: f64,
+}
+
+impl StageModifier {
+    pub fn element_multiplier(&self, element: &str) -> f64 {
+        let norm = element.trim().to_ascii_lowercase();
+        if self.boosted_elements.contains(&norm.as_str()) {
+            self.element_boost_mult
+        } else if self.dampened_elements.contains(&norm.as_str()) {
+            self.element_dampen_mult
+        } else {
+            1.0
+        }
+    }
+
+    pub fn effective_speed(&self, element: &str, base_speed: i32) -> i32 {
+        let norm = element.trim().to_ascii_lowercase();
+        if self.speed_bonus_elements.contains(&norm.as_str()) {
+            base_speed + self.speed_bonus
+        } else {
+            base_speed
+        }
+    }
+}
+
+/// Resolve deterministic arena modifiers from a `stage_id`.
+pub fn stage_modifier(stage_id: &str) -> StageModifier {
+    let norm = stage_id.trim().to_ascii_lowercase();
+    match norm.as_str() {
+        "volcano" | "volcanic_den" | "caldera" | "wild_zone_fire" => StageModifier {
+            stage_id: norm,
+            boosted_elements: &["fire", "earth"],
+            dampened_elements: &["ice", "nature"],
+            element_boost_mult: 1.15,
+            element_dampen_mult: 0.90,
+            crit_bonus: 0.0,
+            speed_bonus_elements: &[],
+            speed_bonus: 0,
+            heal_mult: 1.0,
+        },
+        "ocean" | "ice_cave" | "marsh" | "wild_zone_water" => StageModifier {
+            stage_id: norm,
+            boosted_elements: &["water", "ice"],
+            dampened_elements: &["fire"],
+            element_boost_mult: 1.15,
+            element_dampen_mult: 0.90,
+            crit_bonus: 0.0,
+            speed_bonus_elements: &[],
+            speed_bonus: 0,
+            heal_mult: 1.0,
+        },
+        "forest" | "ancient_ruins" | "meadow_glade" | "wild_zone_nature" => StageModifier {
+            stage_id: norm,
+            boosted_elements: &["nature", "earth"],
+            dampened_elements: &[],
+            element_boost_mult: 1.15,
+            element_dampen_mult: 1.0,
+            crit_bonus: 0.0,
+            speed_bonus_elements: &[],
+            speed_bonus: 0,
+            heal_mult: 1.15,
+        },
+        "void" | "eclipse" | "shadow_arena" | "wild_zone_dark" => StageModifier {
+            stage_id: norm,
+            boosted_elements: &["dark", "light"],
+            dampened_elements: &[],
+            element_boost_mult: 1.15,
+            element_dampen_mult: 1.0,
+            crit_bonus: 0.08,
+            speed_bonus_elements: &[],
+            speed_bonus: 0,
+            heal_mult: 1.0,
+        },
+        "sky_island" | "storm" | "storm_peak" | "wild_zone_lightning" => StageModifier {
+            stage_id: norm,
+            boosted_elements: &["lightning"],
+            dampened_elements: &["earth"],
+            element_boost_mult: 1.15,
+            element_dampen_mult: 0.90,
+            crit_bonus: 0.0,
+            speed_bonus_elements: &["lightning"],
+            speed_bonus: 10,
+            heal_mult: 1.0,
+        },
+        _ => StageModifier {
+            stage_id: if norm.is_empty() {
+                "wild_zone_1".to_string()
+            } else {
+                norm
+            },
+            boosted_elements: &[],
+            dampened_elements: &[],
+            element_boost_mult: 1.0,
+            element_dampen_mult: 1.0,
+            crit_bonus: 0.0,
+            speed_bonus_elements: &[],
+            speed_bonus: 0,
+            heal_mult: 1.0,
+        },
+    }
+}
+
+/// Deterministic damage breakdown returned by [`calc_damage_deterministic`].
+#[derive(Debug, Clone, Copy)]
+pub struct DamageBreakdown {
+    pub damage: i32,
+    pub is_crit: bool,
+    pub elemental_multiplier: f64,
+    pub stage_multiplier: f64,
+}
+
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = x;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+fn deterministic_unit_float(seed: u64) -> f64 {
+    let bits = splitmix64(seed) >> 11;
+    (bits as f64) / ((1u64 << 53) as f64)
+}
+
+/// Deterministic damage formula used by server-authoritative PvP (and seeded tests).
+#[allow(clippy::too_many_arguments)]
+pub fn calc_damage_deterministic(
+    attacker_atk: i32,
+    attacker_elem: &str,
+    attacker_crit_rate: f64,
+    defender_def: i32,
+    defender_elem: &str,
+    skill_power: i32,
+    stage_id: &str,
+    seed: u64,
+) -> DamageBreakdown {
+    let atk = attacker_atk.max(1) as f64;
+    let def = defender_def.max(0) as f64;
+    let power = skill_power.max(10) as f64;
+
+    let elem_mult = elemental_multiplier(attacker_elem, defender_elem);
+    let stage = stage_modifier(stage_id);
+    let stage_mult = stage.element_multiplier(attacker_elem);
+
+    let effective_crit = (attacker_crit_rate + stage.crit_bonus).clamp(0.0, 0.75);
+    let is_crit = deterministic_unit_float(seed) < effective_crit;
+    let crit_mult = if is_crit { 1.5 } else { 1.0 };
+
+    let variance = 0.95 + deterministic_unit_float(seed ^ 0xA5A5_5A5A_1234_5678) * 0.10;
+    let raw_dmg = (atk * (power / 50.0)) * (100.0 / (100.0 + def));
+    let damage = ((raw_dmg * elem_mult * stage_mult * crit_mult * variance).round() as i32).max(15);
+
+    DamageBreakdown {
+        damage,
+        is_crit,
+        elemental_multiplier: elem_mult,
+        stage_multiplier: stage_mult,
+    }
 }
 
 /// Compute a single hit's damage, crit flag, and elemental multiplier.
@@ -113,26 +292,31 @@ pub fn calc_damage(
     (final_dmg, is_crit, elem_mult)
 }
 
-/// Run a full turn-based PvE battle. Returns the outcome + combat log.
-pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> BattleOutcome {
+/// Run a full turn-based PvE battle in a given `stage_id`.
+pub fn simulate_full_pve_battle_in_stage(
+    player: &Combatant,
+    opponent: &Opponent,
+    stage_id: &str,
+) -> BattleOutcome {
     let mut p_hp = player.max_hp;
     let mut o_hp = opponent.hp;
     let p_elem = player.element.as_str();
+    let stage = stage_modifier(stage_id);
 
     let mut logs = vec![format!(
-        "⚔️ BATTLE START: {} ({}) vs {}!",
-        player.nickname, player.species_name, opponent.name
+        "⚔️ BATTLE START: {} ({}) vs {} [{}]!",
+        player.nickname, player.species_name, opponent.name, stage.stage_id
     )];
 
     let mut turn = 1;
     let max_turns = 12;
-    let player_first = player.speed >= 60;
+    let player_first = stage.effective_speed(p_elem, player.speed) >= 60;
 
     while p_hp > 0 && o_hp > 0 && turn <= max_turns {
         logs.push(format!("--- Turn {turn} ---"));
 
         if player_first {
-            let (_, new_hp, _, msg) = simulate_attack(
+            let (_, new_hp, _, msg) = simulate_attack_in_stage(
                 &player.nickname,
                 player.attack,
                 p_elem,
@@ -142,6 +326,7 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
                 &opponent.element,
                 "Elemental Assault",
                 60,
+                stage_id,
             );
             o_hp = new_hp;
             logs.push(msg);
@@ -150,7 +335,7 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
                 break;
             }
 
-            let (_, new_hp, _, msg) = simulate_attack(
+            let (_, new_hp, _, msg) = simulate_attack_in_stage(
                 &opponent.name,
                 opponent.attack,
                 &opponent.element,
@@ -160,6 +345,7 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
                 p_elem,
                 "Dark Slash",
                 50,
+                stage_id,
             );
             p_hp = new_hp;
             logs.push(msg);
@@ -168,7 +354,7 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
                 break;
             }
         } else {
-            let (_, new_hp, _, msg) = simulate_attack(
+            let (_, new_hp, _, msg) = simulate_attack_in_stage(
                 &opponent.name,
                 opponent.attack,
                 &opponent.element,
@@ -178,6 +364,7 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
                 p_elem,
                 "Ambush Strike",
                 50,
+                stage_id,
             );
             p_hp = new_hp;
             logs.push(msg);
@@ -186,7 +373,7 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
                 break;
             }
 
-            let (_, new_hp, _, msg) = simulate_attack(
+            let (_, new_hp, _, msg) = simulate_attack_in_stage(
                 &player.nickname,
                 player.attack,
                 p_elem,
@@ -196,6 +383,7 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
                 &opponent.element,
                 "Counter Flare",
                 60,
+                stage_id,
             );
             o_hp = new_hp;
             logs.push(msg);
@@ -218,6 +406,11 @@ pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> Batt
         coins,
         xp,
     }
+}
+
+/// Run a full turn-based PvE battle. Returns the outcome + combat log.
+pub fn simulate_full_pve_battle(player: &Combatant, opponent: &Opponent) -> BattleOutcome {
+    simulate_full_pve_battle_in_stage(player, opponent, "wild_zone_1")
 }
 
 /// Wild PvE opponents (mirrors the Python `wild_opponents` list).
@@ -284,5 +477,23 @@ mod tests {
         let opp = random_opponent();
         assert!(!opp.name.is_empty());
         assert!(opp.hp > 0 && opp.attack > 0);
+    }
+
+    #[test]
+    fn deterministic_damage_and_stage_modifiers_apply() {
+        let neutral = calc_damage_deterministic(92, "fire", 0.0, 48, "dark", 50, "wild_zone_1", 42);
+        let volcano = calc_damage_deterministic(92, "fire", 0.0, 48, "dark", 50, "volcano", 42);
+        let ocean = calc_damage_deterministic(92, "fire", 0.0, 48, "dark", 50, "ocean", 42);
+        assert_eq!(neutral.stage_multiplier, 1.0);
+        assert_eq!(volcano.stage_multiplier, 1.15);
+        assert_eq!(ocean.stage_multiplier, 0.90);
+        assert!(volcano.damage > neutral.damage);
+        assert!(neutral.damage > ocean.damage);
+
+        // Same seed produces identical result
+        let repeat = calc_damage_deterministic(92, "fire", 0.12, 48, "dark", 50, "volcano", 99);
+        let repeat2 = calc_damage_deterministic(92, "fire", 0.12, 48, "dark", 50, "volcano", 99);
+        assert_eq!(repeat.damage, repeat2.damage);
+        assert_eq!(repeat.is_crit, repeat2.is_crit);
     }
 }

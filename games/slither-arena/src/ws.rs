@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use axum::{
-    extract::{Path, Query, State, WebSocketUpgrade},
+    extract::{ws::rejection::WebSocketUpgradeRejection, Path, Query, State, WebSocketUpgrade},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -20,8 +20,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::unbounded_channel;
 
-use crate::authority::{DeathEvent, DeathReceipt, SlitherAuthority};
-use crate::repo;
+use crate::authority::{normalize_skin_id, DeathEvent, DeathReceipt, SlitherAuthority};
+use crate::security::{validate_slither_ticket, WsOriginGuard};
 use crate::SlitherState;
 
 const MAX_PLAYERS_PER_ROOM: usize = 16;
@@ -86,12 +86,13 @@ impl Hub {
         self.inner.lock().authority.has_receipt(token)
     }
 
-    fn register(
+    pub(crate) fn register_with_lock(
         &self,
         room_id: &str,
         player_id: &str,
         player_name: &str,
         skin_id: &str,
+        skin_locked: bool,
         tx: tokio::sync::mpsc::UnboundedSender<String>,
     ) -> (u64, usize) {
         let mut inner = self.inner.lock();
@@ -99,10 +100,15 @@ impl Hub {
         inner.next_conn += 1;
         inner
             .authority
-            .connect(player_id, player_name, skin_id, room_id);
+            .connect_with_lock(player_id, player_name, skin_id, room_id, skin_locked);
         let room = inner.rooms.entry(room_id.to_string()).or_default();
         room.insert(player_id.to_string(), (conn, tx));
         (conn, room.len())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn advance_clock(&self, secs: f64) {
+        self.inner.lock().authority.advance_clock(secs);
     }
 
     fn is_current(&self, room_id: &str, player_id: &str, conn: u64) -> bool {
@@ -144,7 +150,12 @@ impl Hub {
 
     /// Validate & apply a `SYNC_POSITION` snapshot. Broadcasts to peers when
     /// accepted. Returns any resulting death events for the caller to emit.
-    fn process_snapshot(&self, room_id: &str, player_id: &str, payload: &Value) -> Vec<DeathEvent> {
+    pub(crate) fn process_snapshot(
+        &self,
+        room_id: &str,
+        player_id: &str,
+        payload: &Value,
+    ) -> Vec<DeathEvent> {
         let mut inner = self.inner.lock();
         let others: Vec<String> = inner
             .rooms
@@ -163,10 +174,17 @@ impl Hub {
                 .authority
                 .session_score_kills(player_id)
                 .unwrap_or((0, 0));
+            let canonical_skin = inner
+                .authority
+                .sessions
+                .get(player_id)
+                .map(|s| s.skin_id.clone())
+                .unwrap_or_else(|| "gold".to_string());
             let mut data = payload.clone();
             data["id"] = json!(player_id);
             data["score"] = json!(score);
             data["kills"] = json!(kills);
+            data["skinId"] = json!(canonical_skin);
             let raw = json!({ "type": "SYNC_POSITION", "data": data }).to_string();
             if let Some(room) = inner.rooms.get_mut(room_id) {
                 room.retain(|pid, (_, tx)| {
@@ -233,44 +251,54 @@ pub struct WsParams {
 }
 
 /// `GET /api/slither/ws/{room_id}` — upgrade to WebSocket.
+///
+/// Protected by [`WsOriginGuard`] (`cors_origins` check) and signed HMAC ticket
+/// validation (allowing explicit guest `player_id` only when `ticket` is omitted).
 pub async fn handle_ws(
+    _origin_guard: WsOriginGuard,
     State(state): State<SlitherState>,
     Path(room_id): Path<String>,
     Query(params): Query<WsParams>,
-    ws: WebSocketUpgrade,
+    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let room_id = if room_id.trim().is_empty() {
+    let trimmed_room = room_id.trim();
+    let room_id = if trimmed_room.is_empty() {
         "default-arena".to_string()
     } else {
-        room_id
+        trimmed_room.to_string()
     };
 
-    // Resolve identity: ticket preferred, else frontend-supplied player_id.
-    let (pid, pname, pskin) = if let Some(ticket) = params.ticket.as_deref() {
-        match repo::consume_ticket(&state.pool, ticket).await {
-            Ok(Some(row)) => {
-                let name = params
-                    .player_name
-                    .clone()
-                    .unwrap_or_else(|| "Chiến Xà".to_string());
-                let skin = row.skin_id.unwrap_or_else(|| "gold".to_string());
-                (row.player_id, name, skin)
-            }
-            _ => {
-                return (
-                    StatusCode::FORBIDDEN,
-                    Json(json!({ "detail": "Invalid or expired ticket" })),
-                )
-                    .into_response();
+    let default_name = || {
+        params
+            .player_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(60).collect())
+            .unwrap_or_else(|| "Chiến Xà".to_string())
+    };
+
+    // Resolve identity: signed HMAC ticket enforced whenever supplied; explicit
+    // guest player_id allowed only when `ticket` is absent.
+    let (pid, pname, pskin, skin_locked) = if let Some(ticket) = params.ticket.as_deref() {
+        match validate_slither_ticket(&state.auth, ticket, &room_id) {
+            Ok(verified) => (verified.player_id, default_name(), verified.skin_id, true),
+            Err((status, msg)) => {
+                return (status, Json(json!({ "detail": msg }))).into_response();
             }
         }
-    } else if let Some(id) = params.player_id.clone() {
-        let name = params
-            .player_name
-            .clone()
-            .unwrap_or_else(|| "Chiến Xà".to_string());
-        let skin = params.skin_id.clone().unwrap_or_else(|| "gold".to_string());
-        (id, name, skin)
+    } else if let Some(id) = params
+        .player_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+    {
+        let skin = params
+            .skin_id
+            .as_deref()
+            .map(normalize_skin_id)
+            .unwrap_or_else(|| "gold".to_string());
+        (id.to_string(), default_name(), skin, false)
     } else {
         return (
             StatusCode::UNAUTHORIZED,
@@ -287,7 +315,14 @@ pub async fn handle_ws(
             .into_response();
     }
 
-    ws.on_upgrade(move |socket| handle_socket(socket, state, room_id, pid, pname, pskin))
+    let ws = match ws {
+        Ok(ws) => ws,
+        Err(rej) => return rej.into_response(),
+    };
+
+    ws.on_upgrade(move |socket| {
+        handle_socket(socket, state, room_id, pid, pname, pskin, skin_locked)
+    })
 }
 
 async fn handle_socket(
@@ -297,13 +332,15 @@ async fn handle_socket(
     pid: String,
     pname: String,
     pskin: String,
+    skin_locked: bool,
 ) {
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = unbounded_channel::<String>();
 
-    let (conn, count) = state
-        .hub
-        .register(&room_id, &pid, &pname, &pskin, tx.clone());
+    let (conn, count) =
+        state
+            .hub
+            .register_with_lock(&room_id, &pid, &pname, &pskin, skin_locked, tx.clone());
 
     let welcome = json!({
         "type": "ROOM_WELCOME",

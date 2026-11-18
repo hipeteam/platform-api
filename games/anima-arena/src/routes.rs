@@ -1,53 +1,105 @@
-//! Axum router for the Anima Arena / Battle Pet World API (`/api/battle-pets/*`).
+//! Axum router for the Anima Arena / Battle Pet World API (`/api/battle-pets/*` & `/api/anima-arena/*`).
 
 use crate::battle::{self, Combatant};
 use crate::repo::{self, CreatureSpeciesRow, Species};
+use crate::security::{sign_ws_ticket, HasCorsOrigins, ANIMA_TICKET_TTL_SECS};
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use base64::Engine;
-use hmac::{Hmac, Mac};
+use core_auth::{extract_session_token, AuthService};
+use core_common::EnvConfig;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::Sha256;
+use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
-use std::time::{SystemTime, UNIX_EPOCH};
-use uuid::Uuid;
+use std::sync::Arc;
 
 /// Shared Anima Arena state.
 #[derive(Clone)]
 pub struct AnimaState {
     pub pool: PgPool,
+    pub auth: Arc<AuthService>,
+    pub cors_origins: Vec<String>,
+    pub hub: crate::ws::Hub,
 }
 
 impl AnimaState {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        let cfg = EnvConfig::from_env();
+        let auth = Arc::new(AuthService::from_config(&cfg));
+        Self::with_security(pool, auth, cfg.cors_origins)
+    }
+
+    pub fn with_auth(pool: PgPool, auth: Arc<AuthService>) -> Self {
+        let cfg = EnvConfig::from_env();
+        Self::with_security(pool, auth, cfg.cors_origins)
+    }
+
+    pub fn with_security(pool: PgPool, auth: Arc<AuthService>, cors_origins: Vec<String>) -> Self {
+        let hub = crate::ws::Hub::with_pool(pool.clone());
+        Self {
+            pool,
+            auth,
+            cors_origins,
+            hub,
+        }
+    }
+
+    /// Construct a standalone state wrapping an existing [`crate::ws::Hub`]
+    /// (used by [`crate::ws::router`] for backward-compatible hub tests).
+    pub(crate) fn from_hub(hub: crate::ws::Hub) -> Self {
+        let cfg = EnvConfig::from_env();
+        let auth = Arc::new(AuthService::from_config(&cfg));
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://unconfigured:unconfigured@127.0.0.1:1/unconfigured")
+            .expect("valid lazy postgres URL");
+        Self {
+            pool,
+            auth,
+            cors_origins: cfg.cors_origins,
+            hub,
+        }
     }
 }
 
-/// Build the Anima Arena router (`/api/battle-pets/*`), including the realtime
-/// PvP WebSocket hub at `/api/battle-pets/ws/pvp/:room`.
+impl HasCorsOrigins for AnimaState {
+    fn cors_origins(&self) -> &[String] {
+        &self.cors_origins
+    }
+}
+
+/// Build the Anima Arena router, mounting all REST and realtime PvP WebSocket
+/// endpoints under both `/api/battle-pets/*` and `/api/anima-arena/*`.
 pub fn router(state: AnimaState) -> Router {
-    let ws_router = crate::ws::router(crate::ws::Hub::new());
-    Router::new()
-        .route("/api/battle-pets/starters", get(starters))
-        .route("/api/battle-pets/catalog", get(catalog))
-        .route("/api/battle-pets/my-creatures", get(my_creatures))
-        .route("/api/battle-pets/adopt-starter", post(adopt_starter))
-        .route("/api/battle-pets/train/:creature_id", post(train))
-        .route("/api/battle-pets/evolve/:creature_id", post(evolve))
-        .route("/api/battle-pets/battle/pve", post(pve_battle))
-        .route("/api/battle-pets/social/tamers", get(social_tamers))
-        .route("/api/battle-pets/social/interact", post(social_interact))
-        .route("/api/battle-pets/realtime/ticket", post(realtime_ticket))
-        .with_state(state)
-        .merge(ws_router)
+    let mut app = Router::new();
+    for prefix in ["/api/battle-pets", "/api/anima-arena"] {
+        app = app
+            .route(&format!("{prefix}/starters"), get(starters))
+            .route(&format!("{prefix}/catalog"), get(catalog))
+            .route(&format!("{prefix}/my-creatures"), get(my_creatures))
+            .route(&format!("{prefix}/adopt-starter"), post(adopt_starter))
+            .route(&format!("{prefix}/train/:creature_id"), post(train))
+            .route(&format!("{prefix}/evolve/:creature_id"), post(evolve))
+            .route(&format!("{prefix}/battle/pve"), post(pve_battle))
+            .route(&format!("{prefix}/social/tamers"), get(social_tamers))
+            .route(&format!("{prefix}/social/interact"), post(social_interact))
+            .route(&format!("{prefix}/leaderboard"), get(pvp_leaderboard))
+            .route(&format!("{prefix}/pvp/leaderboard"), get(pvp_leaderboard))
+            .route(&format!("{prefix}/pvp/profile"), get(pvp_profile))
+            .route(&format!("{prefix}/pvp/matches"), get(pvp_matches))
+            .route(&format!("{prefix}/realtime/ticket"), post(realtime_ticket))
+            .route(&format!("{prefix}/pvp/ticket"), post(realtime_ticket))
+            .route(
+                &format!("{prefix}/ws/pvp/:room"),
+                get(crate::ws::ws_upgrade),
+            );
+    }
+    app.with_state(state)
 }
 
 fn fail(status: StatusCode, message: impl Into<String>) -> Response {
@@ -476,7 +528,7 @@ async fn pve_battle(
         element: row.species_element.clone(),
         max_hp: row.max_hp,
     };
-    let outcome = battle::simulate_full_pve_battle(&combatant, &opponent);
+    let outcome = battle::simulate_full_pve_battle_in_stage(&combatant, &opponent, &body.stage_id);
 
     // Apply rewards & progression (single level-up check, matching Python).
     let xp = row.xp + outcome.xp;
@@ -534,7 +586,6 @@ async fn pve_battle(
         return db_error(err);
     }
 
-    let _ = body.stage_id;
     Json(BattleResultResponse {
         is_victory: outcome.is_victory,
         opponent_name: opponent.name,
@@ -674,68 +725,317 @@ async fn social_interact(
 }
 
 // ---------------------------------------------------------------------------
+// PvP Leaderboard & History
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize, Default)]
+struct LeaderboardQuery {
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+#[derive(Deserialize, Default)]
+struct MatchHistoryQuery {
+    #[serde(default)]
+    guest_id: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct LeaderboardEntryResponse {
+    rank: usize,
+    guest_id: String,
+    display_name: String,
+    avatar_species_id: String,
+    rating: i32,
+    wins: i32,
+    losses: i32,
+    streak: i32,
+    updated_at: chrono::NaiveDateTime,
+}
+
+#[derive(Serialize)]
+struct LeaderboardResponse {
+    total_players: i64,
+    entries: Vec<LeaderboardEntryResponse>,
+}
+
+async fn pvp_leaderboard(
+    State(state): State<AnimaState>,
+    Query(query): Query<LeaderboardQuery>,
+) -> Response {
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let rows = match repo::list_pvp_leaderboard(&state.pool, limit).await {
+        Ok(rows) => rows,
+        Err(err) => return db_error(err),
+    };
+    let total_players = match repo::count_pvp_players(&state.pool).await {
+        Ok(cnt) => cnt,
+        Err(err) => return db_error(err),
+    };
+    let entries = rows
+        .into_iter()
+        .enumerate()
+        .map(|(idx, r)| LeaderboardEntryResponse {
+            rank: idx + 1,
+            guest_id: r.guest_id,
+            display_name: r.display_name,
+            avatar_species_id: r.avatar_species_id,
+            rating: r.rating,
+            wins: r.wins,
+            losses: r.losses,
+            streak: r.streak,
+            updated_at: r.updated_at,
+        })
+        .collect();
+    Json(LeaderboardResponse {
+        total_players,
+        entries,
+    })
+    .into_response()
+}
+
+async fn pvp_profile(State(state): State<AnimaState>, Query(query): Query<GuestQuery>) -> Response {
+    let guest_id = query.guest_id.trim();
+    if guest_id.is_empty() {
+        return fail(StatusCode::BAD_REQUEST, "guest_id is required.");
+    }
+    match repo::get_pvp_rating(&state.pool, guest_id).await {
+        Ok(Some(row)) => Json(row).into_response(),
+        Ok(None) => Json(json!({
+            "guest_id": guest_id,
+            "rating": 1000,
+            "wins": 0,
+            "losses": 0,
+            "streak": 0,
+        }))
+        .into_response(),
+        Err(err) => db_error(err),
+    }
+}
+
+async fn pvp_matches(
+    State(state): State<AnimaState>,
+    Query(query): Query<MatchHistoryQuery>,
+) -> Response {
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    match repo::list_pvp_matches(&state.pool, query.guest_id.as_deref(), limit).await {
+        Ok(rows) => Json(rows).into_response(),
+        Err(err) => db_error(err),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Realtime ticket
 // ---------------------------------------------------------------------------
 
-fn hmac_sha256(secret: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("hmac accepts any key size");
-    mac.update(data);
-    mac.finalize().into_bytes().to_vec()
-}
-
-fn now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+fn append_ticket_query(base: &str, ticket: &str) -> String {
+    if base.contains("ticket=") {
+        base.to_string()
+    } else if base.contains('?') {
+        format!("{base}&ticket={ticket}")
+    } else {
+        format!("{base}?ticket={ticket}")
+    }
 }
 
 async fn realtime_ticket(
-    State(_state): State<AnimaState>,
+    State(state): State<AnimaState>,
+    headers: HeaderMap,
     Json(body): Json<RealtimeTicketRequest>,
 ) -> Response {
-    let app_env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
-    let secret = match std::env::var("TICKET_SECRET") {
-        Ok(s) if !s.is_empty() => s,
-        _ => {
-            if app_env.to_lowercase() == "production" {
-                return fail(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Realtime ticket signing is not configured. Set TICKET_SECRET in production.",
-                );
-            }
-            format!(
-                "dev-local-ticket-secret-{}{}",
-                Uuid::new_v4().simple(),
-                Uuid::new_v4().simple()
-            )
+    let guest_id = body.guest_id.trim().to_string();
+    if guest_id.is_empty() || guest_id.len() > 64 {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "guest_id must be 1..=64 characters.",
+        );
+    }
+
+    let raw_room = body.room_id.trim();
+    let room_id = if raw_room.is_empty() {
+        "lobby".to_string()
+    } else {
+        raw_room.to_string()
+    };
+    if room_id.len() > 64
+        || room_id
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '/' || c == '?')
+    {
+        return fail(StatusCode::BAD_REQUEST, "Invalid room_id.");
+    }
+
+    let auth_user_id = extract_session_token(&headers)
+        .and_then(|tok| state.auth.validate_session_token(&tok).ok())
+        .map(|claims| claims.sub);
+
+    let (ticket, expires_at) = match sign_ws_ticket(
+        &state.auth,
+        &guest_id,
+        &room_id,
+        auth_user_id.as_deref(),
+        ANIMA_TICKET_TTL_SECS,
+    ) {
+        Ok(pair) => pair,
+        Err(err) => {
+            return fail(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("Realtime ticket signing failed: {err}"),
+            );
         }
     };
 
-    let ws_url = std::env::var("REALTIME_WS_URL")
-        .unwrap_or_else(|_| "/api/battle-pets/ws/pvp/lobby".to_string());
-    let expires_at = now_millis() + 60_000;
-
-    let payload = json!({
-        "ticketId": Uuid::new_v4().to_string(),
-        "playerId": body.guest_id,
-        "roomId": body.room_id,
-        "expiresAt": expires_at,
-        "nonce": Uuid::new_v4().to_string(),
-    });
-    let raw_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
-    let engine = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let encoded_payload = engine.encode(raw_json.as_bytes());
-    let signature = hmac_sha256(secret.as_bytes(), encoded_payload.as_bytes());
-    let encoded_sig = engine.encode(&signature);
-    let ticket = format!("{encoded_payload}.{encoded_sig}");
+    let configured_ws = std::env::var("REALTIME_WS_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let base_ws_url = configured_ws.unwrap_or_else(|| format!("/api/battle-pets/ws/pvp/{room_id}"));
+    let ws_url = append_ticket_query(&base_ws_url, &ticket);
 
     Json(RealtimeTicketResponse {
         ticket,
         ws_url,
-        guest_id: body.guest_id,
-        room_id: body.room_id,
+        guest_id,
+        room_id,
         expires_at,
     })
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::{to_bytes, Body};
+    use axum::http::{header, Request};
+    use tower::ServiceExt;
+
+    fn test_state() -> AnimaState {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://unconfigured:unconfigured@127.0.0.1:1/unconfigured")
+            .expect("valid lazy URL");
+        let auth = Arc::new(AuthService::new(
+            "test-jwt-secret-that-is-32-bytes-minimum!!",
+            "test-ticket-secret-32-bytes-minimum!!",
+        ));
+        let cors = vec!["https://play.devnexus.example".to_string()];
+        AnimaState::with_security(pool, auth, cors)
+    }
+
+    #[tokio::test]
+    async fn realtime_ticket_is_verifiable_and_aliased_on_both_prefixes() {
+        let state = test_state();
+        let app = router(state.clone());
+
+        for path in [
+            "/api/battle-pets/realtime/ticket",
+            "/api/anima-arena/realtime/ticket",
+            "/api/battle-pets/pvp/ticket",
+            "/api/anima-arena/pvp/ticket",
+        ] {
+            let req = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"guest_id":"tamer-alpha","room_id":"arena-7"}"#,
+                ))
+                .expect("request");
+
+            let resp = app.clone().oneshot(req).await.expect("response");
+            assert_eq!(resp.status(), StatusCode::OK, "path={path}");
+
+            let bytes = to_bytes(resp.into_body(), 16 * 1024).await.expect("body");
+            let json: Value = serde_json::from_slice(&bytes).expect("json");
+            let ticket = json["ticket"].as_str().expect("ticket");
+            let ws_url = json["ws_url"].as_str().expect("ws_url");
+            assert!(
+                ws_url.contains("?ticket="),
+                "ws_url must embed query ticket for FE compatibility: {ws_url}"
+            );
+
+            let verified = crate::security::validate_ws_ticket(&state.auth, ticket, "arena-7")
+                .expect("signed ticket validates");
+            assert_eq!(verified.guest_id, "tamer-alpha");
+            assert_eq!(verified.room_id, "arena-7");
+        }
+    }
+
+    #[tokio::test]
+    async fn ws_upgrade_rejects_missing_tampered_wrong_room_ticket_and_bad_origin() {
+        let state = test_state();
+        let app = router(state.clone());
+        let (ticket, _) =
+            sign_ws_ticket(&state.auth, "tamer-1", "lobby", None, 60).expect("ticket");
+
+        // 1. Disallowed browser Origin -> 403
+        let bad_origin_req = Request::builder()
+            .uri(format!("/api/anima-arena/ws/pvp/lobby?ticket={ticket}"))
+            .header(header::ORIGIN, "https://evil.attacker.invalid")
+            .body(Body::empty())
+            .expect("req");
+        let resp = app.clone().oneshot(bad_origin_req).await.expect("resp");
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // 2. Missing ticket -> 401
+        let missing_req = Request::builder()
+            .uri("/api/battle-pets/ws/pvp/lobby")
+            .header(header::ORIGIN, "https://play.devnexus.example")
+            .body(Body::empty())
+            .expect("req");
+        let resp = app.clone().oneshot(missing_req).await.expect("resp");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+        // 3. Tampered signature -> 403
+        let mut tampered = ticket.clone();
+        let last = if tampered.ends_with('A') { 'B' } else { 'A' };
+        tampered.pop();
+        tampered.push(last);
+        let tampered_req = Request::builder()
+            .uri(format!("/api/anima-arena/ws/pvp/lobby?ticket={tampered}"))
+            .header(header::ORIGIN, "https://play.devnexus.example")
+            .body(Body::empty())
+            .expect("req");
+        let resp = app.clone().oneshot(tampered_req).await.expect("resp");
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // 4. Ticket scoped to "lobby" used on room "other" -> 403
+        let wrong_room_req = Request::builder()
+            .uri(format!("/api/anima-arena/ws/pvp/other?ticket={ticket}"))
+            .header(header::ORIGIN, "https://play.devnexus.example")
+            .body(Body::empty())
+            .expect("req");
+        let resp = app.clone().oneshot(wrong_room_req).await.expect("resp");
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // 5. Regular login JWT (without anima:ws scope) -> 403
+        let (login_jwt, _) = state
+            .auth
+            .issue_session_token("tamer-1", None, None, &[], &["user".to_string()])
+            .expect("jwt");
+        let jwt_req = Request::builder()
+            .uri(format!("/api/anima-arena/ws/pvp/lobby?ticket={login_jwt}"))
+            .header(header::ORIGIN, "https://play.devnexus.example")
+            .body(Body::empty())
+            .expect("req");
+        let resp = app.clone().oneshot(jwt_req).await.expect("resp");
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // 6. Valid ticket + allowed Origin reaches WebSocketUpgrade extractor (not 401/403)
+        let ok_req = Request::builder()
+            .uri(format!("/api/anima-arena/ws/pvp/lobby?ticket={ticket}"))
+            .header(header::ORIGIN, "https://play.devnexus.example")
+            .body(Body::empty())
+            .expect("req");
+        let resp = app.oneshot(ok_req).await.expect("resp");
+        assert!(
+            matches!(
+                resp.status(),
+                StatusCode::BAD_REQUEST | StatusCode::UPGRADE_REQUIRED
+            ),
+            "expected WS handshake requirement after passing auth, got {}",
+            resp.status()
+        );
+    }
 }

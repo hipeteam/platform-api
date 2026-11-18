@@ -9,8 +9,10 @@
 pub mod battle;
 pub mod repo;
 pub mod routes;
+pub mod security;
 pub mod species;
 pub mod ws;
 
 pub use routes::{router, AnimaState};
+pub use security::WsOriginGuard;
 pub use ws::Hub;
