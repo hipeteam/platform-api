@@ -1,10 +1,10 @@
 //! Slap variant tests.
 //!
 //! `BMWorld::do_slap` scales range, force and vertical launch by attack type:
-//!   * ground slap        -> range 1.8, force 12.0, no lift  -> Tumbling
-//!   * airborne dropkick  -> range 2.05, force 17.4, +2.6 up -> Ragdoll
+//!   * ground slap        -> range 1.8, force 12.0, +1.6 up -> Tumbling
+//!   * airborne dropkick  -> range 2.05, force 17.4, +2.8 up -> Ragdoll
 //!   * dash headbutt      -> same as airborne (state == Dashing)
-//!   * toy_hammer slam    -> range 2.5, force 19.8, +3.2 up -> Ragdoll (AoE)
+//!   * toy_hammer slam    -> range 2.5, force 19.8, +3.4 up -> Ragdoll (AoE)
 //!
 //! The `steamer` hazard sits at x=0 (radius 2.0), so all action is staged near
 //! x=3 to keep idle physics deterministic.
@@ -49,7 +49,7 @@ fn speed_xz(v: [f32; 3]) -> f32 {
 }
 
 #[test]
-fn ground_slap_tumbles_without_lift() {
+fn ground_slap_tumbles_with_small_lift() {
     let (mut world, a, b) = world_two(BASE, BASE + Vector3::new(0.0, 0.0, 3.0));
     advance(&mut world, 150); // settle on the floor -> is_grounded
 
@@ -67,8 +67,8 @@ fn ground_slap_tumbles_without_lift() {
         "ground slap (force 12) must not reach the Ragdoll threshold"
     );
     assert!(
-        b_snap.linear_velocity[1] < 0.5,
-        "ground slap applies no upward launch (vy={})",
+        b_snap.linear_velocity[1] > 0.5 && b_snap.linear_velocity[1] < 2.0,
+        "ground slap applies modest upward lift (+1.6 impulse) (vy={})",
         b_snap.linear_velocity[1]
     );
     assert!(
