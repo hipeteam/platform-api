@@ -1,7 +1,10 @@
 #!/bin/sh
 # Git pre-push hook: local Rust CI parity gate (mirrors .github/workflows/rust-ci.yml)
 
-echo "🦀 [Pre-push] Running Rust CI parity checks (fmt, clippy, test, wasm32 check)..."
+# Anti-lag guardrail: keep bounded CPU concurrency matching `.cargo/config.toml` & Master Plan §4.4.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"
+
+echo "🦀 [Pre-push] Running Rust CI parity checks (fmt, clippy, test, wasm32 check) (CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS})..."
 
 echo "1/4 cargo fmt --all -- --check"
 cargo fmt --all -- --check

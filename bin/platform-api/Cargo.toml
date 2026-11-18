@@ -6,12 +6,34 @@ license = { workspace = true }
 authors = { workspace = true }
 publish = false
 
+[lib]
+name = "platform_api"
+path = "src/lib.rs"
+
 [[bin]]
 name = "platform-api"
 path = "src/main.rs"
 
 [dependencies]
-bm-realtime = { path = "../../games/bonkimals/bm-realtime" }
+api-contracts = { path = "../../crates/api-contracts" }
 core-common = { path = "../../crates/core-common" }
+core-db = { path = "../../crates/core-db" }
+core-auth = { path = "../../crates/core-auth" }
+svc-ai-hub = { path = "../../crates/svc-ai-hub" }
+svc-agentflow = { path = "../../crates/svc-agentflow" }
+svc-love-lab = { path = "../../crates/svc-love-lab" }
+svc-versions = { path = "../../crates/svc-versions" }
+anima-arena = { path = "../../games/anima-arena" }
+slither-arena = { path = "../../games/slither-arena" }
+bm-realtime = { path = "../../games/bonkimals/bm-realtime" }
+axum = { workspace = true }
 tokio = { workspace = true }
+tower-http = { workspace = true, features = ["cors", "trace"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
 anyhow = "1.0"
+
+[dev-dependencies]
+tower = { workspace = true }

@@ -8,50 +8,37 @@ use axum::{
 use chrono::Utc;
 use futures::{SinkExt, StreamExt};
 use std::sync::Arc;
-use tracing::info;
 use uuid::Uuid;
 
-use crate::{
-    create_jwt_token, validate_jwt_token, LoginRateLimiter, PlayerInfo, RoomConfig, RoomManager,
-    RoomManagerConfig, RoomState,
-};
+use crate::{PlayerInfo, RoomConfig, RoomManager, RoomManagerConfig, RoomState};
 use bm_protocol::{
     ClientInput, ClientMessage, ClientMessageType, JoinRoomPayload, ServerMessage,
     ServerMessageType,
 };
-use core_auth::AuthService;
-use core_common::EnvConfig;
+use core_auth::{extract_session_token, hash_token_sha256, AuthService};
 use core_db::DbPool;
 
 #[derive(Clone)]
 pub struct AppState {
     pub room_manager: RoomManager,
-    pub jwt_secret: String,
     pub auth_service: Arc<AuthService>,
     pub db: Option<Arc<DbPool>>,
-    pub db_migrations_applied: bool,
-    /// Failed-login throttle shared across auth handlers (per client key).
-    pub login_limiter: Arc<LoginRateLimiter>,
-    /// Normalized `CORS_ORIGINS` allowlist, shared by the CORS layer and the
-    /// WebSocket `Origin` gate (migration plan §1.2).
+    /// Normalized `CORS_ORIGINS` allowlist, shared with the WebSocket `Origin` gate.
     pub cors_origins: Vec<String>,
 }
 
-/// Derive a stable client key for rate limiting from proxy headers.
-fn client_key(headers: &HeaderMap) -> String {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(|s| s.trim().to_string())
-        .or_else(|| {
-            headers
-                .get("x-real-ip")
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.trim().to_string())
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
+/// Construct shared state for the Bonkimals realtime router.
+pub fn build_bm_state(
+    auth_service: Arc<AuthService>,
+    db: Option<Arc<DbPool>>,
+    cors_origins: Vec<String>,
+) -> Arc<AppState> {
+    Arc::new(AppState {
+        room_manager: RoomManager::new(RoomManagerConfig::default()),
+        auth_service,
+        db,
+        cors_origins,
+    })
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -114,528 +101,15 @@ impl From<PlayerInfo> for PlayerInfoPublic {
     }
 }
 
-#[derive(Debug, serde::Deserialize)]
-struct LoginRequest {
-    username: String,
-    password: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct RegisterRequest {
-    username: String,
-    email: String,
-    display_name: String,
-    password: String,
-}
-
-#[derive(Debug, serde::Serialize)]
-struct PlayerResponse {
-    id: String,
-    username: String,
-    email: String,
-    display_name: String,
-    role: String,
-    is_active: bool,
-    starter_claimed: bool,
-    pet_count: i32,
-}
-
-#[derive(Debug, serde::Serialize)]
-struct LoginResponse {
-    token: String,
-    access_token: String,
-    token_type: String,
-    expires_in: i64,
-    user_id: String,
-    username: String,
-    email: String,
-    display_name: String,
-    role: String,
-    player: PlayerResponse,
-}
-
-/// Build the shared login/register/refresh payload.
-///
-/// Includes both `token` and `access_token` (plus a nested `player`) so the
-/// unified frontend auth flow (`/api/auth/login`, `/api/auth/register`,
-/// `/api/auth/refresh`) can consume any of them interchangeably.
-fn build_login_response(user: &core_db::User, token: String, expires_in: i64) -> LoginResponse {
-    LoginResponse {
-        token: token.clone(),
-        access_token: token,
-        token_type: "bearer".to_string(),
-        expires_in,
-        user_id: user.id.clone(),
-        username: user.username.clone(),
-        email: user.email.clone(),
-        display_name: user.display_name.clone(),
-        role: user.role.clone(),
-        player: PlayerResponse {
-            id: user.id.clone(),
-            username: user.username.clone(),
-            email: user.email.clone(),
-            display_name: user.display_name.clone(),
-            role: user.role.clone(),
-            is_active: user.is_active,
-            starter_claimed: user.starter_claimed,
-            pet_count: 0,
-        },
-    }
-}
-
-async fn health_check() -> impl IntoResponse {
-    (StatusCode::OK, Json(serde_json::json!({"status": "ok"})))
-}
-
-async fn ready_check(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let database_status = match state.db.as_deref() {
-        Some(db) => match db.health_check().await {
-            Ok(()) => "ok",
-            Err(error) => {
-                tracing::warn!("Readiness database check failed: {}", error);
-                "unavailable"
-            }
-        },
-        None => "not_configured",
-    };
-    let migrations_status = if state.db_migrations_applied {
-        "applied"
-    } else {
-        "unavailable"
-    };
-    let ready = database_status == "ok" && state.db_migrations_applied;
-    let status = if ready {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    };
-
-    (
-        status,
-        Json(serde_json::json!({
-            "status": if ready { "ready" } else { "not_ready" },
-            "checks": {
-                "database": database_status,
-                "migrations": migrations_status,
-            },
-        })),
-    )
-}
-
-async fn login(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Json(body): Json<LoginRequest>,
-) -> impl IntoResponse {
-    let client_key = client_key(&headers);
-    if let Some(retry_after) = state.login_limiter.check(&client_key) {
-        let mut resp = (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(serde_json::json!({"detail": "Too many login attempts"})),
-        )
-            .into_response();
-        if let Ok(value) = retry_after.to_string().parse() {
-            resp.headers_mut().insert("retry-after", value);
-        }
-        return resp;
-    }
-
-    let db = match &state.db {
-        Some(d) => d.clone(),
-        None => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({"detail": "Database not configured"})),
-            )
-                .into_response();
-        }
-    };
-
-    let identifier = body.username.trim();
-    if identifier.is_empty() || body.password.len() < 6 {
-        state.login_limiter.record_failure(&client_key);
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({"detail": "Invalid username or password"})),
-        )
-            .into_response();
-    }
-
-    let user = match db.find_user_by_identifier(identifier).await {
-        Ok(Some(u)) => u,
-        Ok(None) => {
-            state.login_limiter.record_failure(&client_key);
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"detail": "Invalid username or password"})),
-            )
-                .into_response();
-        }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"detail": format!("Database error: {}", e)})),
-            )
-                .into_response();
-        }
-    };
-
-    if !user.is_active {
-        state.login_limiter.record_failure(&client_key);
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({"detail": "Account is inactive"})),
-        )
-            .into_response();
-    }
-
-    if !core_auth::AuthService::verify_password(&body.password, &user.password_hash) {
-        state.login_limiter.record_failure(&client_key);
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({"detail": "Invalid username or password"})),
-        )
-            .into_response();
-    }
-
-    state.login_limiter.reset(&client_key);
-    let _ = db.update_last_login(&user.id).await;
-
-    let roles = vec![user.role.clone()];
-    let scopes: Vec<String> = Vec::new();
-
-    let (token, expires_in) = match state.auth_service.issue_session_token(
-        &user.id,
-        Some(&user.email),
-        Some(&user.display_name),
-        &roles,
-        &scopes,
-    ) {
-        Ok(t) => t,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"detail": format!("Token generation failed: {}", e)})),
-            )
-                .into_response();
-        }
-    };
-
-    (
-        StatusCode::OK,
-        Json(build_login_response(&user, token, expires_in)),
-    )
-        .into_response()
-}
-
-async fn register(
-    State(state): State<Arc<AppState>>,
-    Json(body): Json<RegisterRequest>,
-) -> impl IntoResponse {
-    let db = match &state.db {
-        Some(d) => d.clone(),
-        None => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({"detail": "Database not configured"})),
-            )
-                .into_response();
-        }
-    };
-
-    let username = body.username.trim().to_lowercase();
-    let email = body.email.trim().to_lowercase();
-    let display_name = body.display_name.trim();
-
-    if username.len() < 3 || username.len() > 32 {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({"detail": "Username must be 3-32 characters"})),
-        )
-            .into_response();
-    }
-    if email.len() < 5 || email.len() > 120 || !email.contains('@') {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({"detail": "Invalid email address"})),
-        )
-            .into_response();
-    }
-    if display_name.len() < 2 || display_name.len() > 48 {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({"detail": "Display name must be 2-48 characters"})),
-        )
-            .into_response();
-    }
-    if body.password.len() < 8 || body.password.len() > 128 {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({"detail": "Password must be 8-128 characters"})),
-        )
-            .into_response();
-    }
-
-    // Friendly 409 before hitting the DB unique constraint.
-    if db
-        .find_user_by_identifier(&username)
-        .await
-        .ok()
-        .flatten()
-        .is_some()
-    {
-        return (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({"detail": "Username already exists"})),
-        )
-            .into_response();
-    }
-    if db
-        .find_user_by_identifier(&email)
-        .await
-        .ok()
-        .flatten()
-        .is_some()
-    {
-        return (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({"detail": "Email already exists"})),
-        )
-            .into_response();
-    }
-
-    let id = Uuid::new_v4().to_string();
-    let password_hash = core_auth::hash_password(&body.password);
-    let user = match db
-        .create_user(
-            &id,
-            &username,
-            &email,
-            display_name,
-            &password_hash,
-            "member",
-        )
-        .await
-    {
-        Ok(u) => u,
-        Err(core_db::DbError::Conflict(msg)) => {
-            return (
-                StatusCode::CONFLICT,
-                Json(serde_json::json!({"detail": msg})),
-            )
-                .into_response();
-        }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"detail": format!("Database error: {}", e)})),
-            )
-                .into_response();
-        }
-    };
-
-    let roles = vec![user.role.clone()];
-    let (token, expires_in) = match state.auth_service.issue_session_token(
-        &user.id,
-        Some(&user.email),
-        Some(&user.display_name),
-        &roles,
-        &[],
-    ) {
-        Ok(t) => t,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"detail": format!("Token generation failed: {}", e)})),
-            )
-                .into_response();
-        }
-    };
-
-    (
-        StatusCode::CREATED,
-        Json(build_login_response(&user, token, expires_in)),
-    )
-        .into_response()
-}
-
-/// Refresh a session: validate the presented (Bearer) session token and issue a
-/// fresh one for the same user. Stateless — no server-side session store.
-async fn refresh_session(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "));
-
-    let token = match token {
-        Some(t) => t,
-        None => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"detail": "Not authenticated"})),
-            )
-                .into_response();
-        }
-    };
-
-    let claims = match state.auth_service.validate_session_token(token) {
-        Ok(c) => c,
-        Err(_) => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"detail": "Invalid or expired token"})),
-            )
-                .into_response();
-        }
-    };
-
-    let db = match &state.db {
-        Some(d) => d.clone(),
-        None => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({"detail": "Database not configured"})),
-            )
-                .into_response();
-        }
-    };
-
-    let user = match db.find_user_by_id(&claims.sub).await {
-        Ok(Some(u)) => u,
-        Ok(None) => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"detail": "User not found"})),
-            )
-                .into_response();
-        }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"detail": format!("Database error: {}", e)})),
-            )
-                .into_response();
-        }
-    };
-
-    let roles = vec![user.role.clone()];
-    let (new_token, expires_in) = match state.auth_service.issue_session_token(
-        &user.id,
-        Some(&user.email),
-        Some(&user.display_name),
-        &roles,
-        &[],
-    ) {
-        Ok(t) => t,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"detail": format!("Token generation failed: {}", e)})),
-            )
-                .into_response();
-        }
-    };
-
-    (
-        StatusCode::OK,
-        Json(build_login_response(&user, new_token, expires_in)),
-    )
-        .into_response()
-}
-
-/// Logout is stateless for the Rust backend (JWT); the client drops its token.
-async fn logout() -> impl IntoResponse {
-    StatusCode::NO_CONTENT
-}
-
-async fn me(State(state): State<Arc<AppState>>, headers: HeaderMap) -> impl IntoResponse {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .map(|s| s.to_string());
-
-    let token = match token {
-        Some(t) => t,
-        None => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"detail": "Not authenticated"})),
-            )
-                .into_response();
-        }
-    };
-
-    let claims = match state.auth_service.validate_session_token(&token) {
-        Ok(c) => c,
-        Err(_) => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"detail": "Invalid or expired token"})),
-            )
-                .into_response();
-        }
-    };
-
-    let db = match &state.db {
-        Some(d) => d.clone(),
-        None => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({"detail": "Database not configured"})),
-            )
-                .into_response();
-        }
-    };
-
-    let user = match db.find_user_by_id(&claims.sub).await {
-        Ok(Some(u)) => u,
-        Ok(None) => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(serde_json::json!({"detail": "User not found"})),
-            )
-                .into_response();
-        }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"detail": format!("Database error: {}", e)})),
-            )
-                .into_response();
-        }
-    };
-
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({
-            "id": user.id,
-            "username": user.username,
-            "email": user.email,
-            "display_name": user.display_name,
-            "role": user.role,
-            "is_active": user.is_active,
-            "starter_claimed": user.starter_claimed,
-        })),
-    )
-        .into_response()
-}
-
-/// Resolve the authenticated user's UUID from the session (Bearer) token.
+/// Resolve the authenticated user's UUID from the session (Bearer or Cookie) token.
 ///
 /// Using the session identity as the room `player_id` keeps create/join/ticket/
 /// WS-input consistent: the same UUID identifies the player across REST and the
 /// realtime socket. Falls back to a random UUID when unauthenticated (e.g. local
 /// guest flows) so the endpoints remain usable.
 fn session_player_id(headers: &HeaderMap, auth_service: &AuthService) -> Option<Uuid> {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))?;
-    let claims = auth_service.validate_session_token(token).ok()?;
+    let token = extract_session_token(headers)?;
+    let claims = auth_service.validate_session_token(&token).ok()?;
     Uuid::parse_str(&claims.sub).ok()
 }
 
@@ -658,14 +132,19 @@ async fn create_room(
         is_guest,
     ) {
         Ok((room_code, _)) => {
-            let token = create_jwt_token(
-                player_id,
-                &room_code,
-                is_guest,
-                state.jwt_secret.as_bytes(),
-                24,
-            )
-            .unwrap();
+            let (token, _) = match state
+                .auth_service
+                .issue_bm_room_token(player_id, &room_code, is_guest)
+            {
+                Ok(t) => t,
+                Err(e) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({"detail": format!("Token error: {}", e)})),
+                    )
+                        .into_response();
+                }
+            };
             (
                 StatusCode::OK,
                 Json(serde_json::json!({
@@ -767,14 +246,19 @@ async fn create_room_v2(
         is_guest,
     ) {
         Ok((room_code, _)) => {
-            let jwt = create_jwt_token(
-                player_id,
-                &room_code,
-                is_guest,
-                state.jwt_secret.as_bytes(),
-                24,
-            )
-            .unwrap();
+            let (jwt, _) = match state
+                .auth_service
+                .issue_bm_room_token(player_id, &room_code, is_guest)
+            {
+                Ok(t) => t,
+                Err(e) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({"detail": format!("Token error: {}", e)})),
+                    )
+                        .into_response();
+                }
+            };
             let room_id = state
                 .room_manager
                 .get_room(&room_code)
@@ -824,14 +308,19 @@ async fn join_room(
         is_guest,
     ) {
         Ok(()) => {
-            let token = create_jwt_token(
-                player_id,
-                &room_code,
-                is_guest,
-                state.jwt_secret.as_bytes(),
-                24,
-            )
-            .unwrap();
+            let (token, _) = match state
+                .auth_service
+                .issue_bm_room_token(player_id, &room_code, is_guest)
+            {
+                Ok(t) => t,
+                Err(e) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({"detail": format!("Token error: {}", e)})),
+                    )
+                        .into_response();
+                }
+            };
             state.room_manager.broadcast_room_state(&room_code);
             (
                 StatusCode::OK,
@@ -874,7 +363,7 @@ async fn set_ready(
         }
     };
 
-    let claims = match validate_jwt_token(&token, state.jwt_secret.as_bytes()) {
+    let claims = match state.auth_service.validate_bm_room_token(&token) {
         Ok(c) => c,
         Err(_) => {
             return (
@@ -992,13 +481,7 @@ async fn create_ticket(
     headers: HeaderMap,
     Json(body): Json<TicketRequest>,
 ) -> impl IntoResponse {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .map(|s| s.to_string());
-
-    let token = match token {
+    let token = match extract_session_token(&headers) {
         Some(t) => t,
         None => {
             return (
@@ -1030,6 +513,18 @@ async fn create_ticket(
                 .into_response();
         }
     };
+
+    if db
+        .is_session_revoked(&hash_token_sha256(&token))
+        .await
+        .unwrap_or(false)
+    {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"detail": "Session revoked or expired"})),
+        )
+            .into_response();
+    }
 
     let room_entry = match state.room_manager.get_room(&body.room_code) {
         Some(r) => r,
@@ -2108,16 +1603,9 @@ async fn tick_simulation(state: Arc<AppState>) {
     }
 }
 
-/// Build the Bonkimals/Bonkimals `Router` with all HTTP and WebSocket routes.
-pub fn build_router(state: Arc<AppState>) -> Router {
+/// Build the Bonkimals `Router` with only Bonkimals HTTP and WebSocket routes.
+pub fn build_bm_router(state: Arc<AppState>) -> Router {
     Router::new()
-        .route("/api/health", get(health_check))
-        .route("/api/ready", get(ready_check))
-        .route("/api/auth/login", post(login))
-        .route("/api/auth/register", post(register))
-        .route("/api/auth/refresh", post(refresh_session))
-        .route("/api/auth/logout", post(logout))
-        .route("/api/auth/me", get(me))
         .route("/api/bonkimals/rooms", post(create_room).get(list_rooms))
         .route("/api/bonkimals/rooms/v2", post(create_room_v2))
         .route("/api/bonkimals/rooms/:code", get(get_room))
@@ -2141,117 +1629,90 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-/// Construct shared state, spawn background tasks, and serve the unified router.
-pub async fn run() -> anyhow::Result<()> {
-    let cfg = EnvConfig::from_env();
-    let cors_origins = crate::cors::cors_origins_from_env();
-    info!("CORS allowlist: {}", cors_origins.join(", "));
+/// Alias for [`build_bm_router`].
+pub fn build_router(state: Arc<AppState>) -> Router {
+    build_bm_router(state)
+}
 
-    let auth_service = Arc::new(AuthService::from_env());
-
-    let (db, db_migrations_applied) = match &cfg.database_url {
-        Some(url) => match DbPool::new(url, cfg.db_max_connections).await {
-            Ok(pool) => {
-                info!("Database connected");
-                let migrations_applied = match pool.run_migrations().await {
-                    Ok(()) => {
-                        info!("Database migrations applied");
-                        true
-                    }
-                    Err(error) => {
-                        tracing::warn!("Database migration failed: {}", error);
-                        false
-                    }
-                };
-                (Some(Arc::new(pool)), migrations_applied)
-            }
-            Err(e) => {
-                tracing::warn!("Database connection failed: {}", e);
-                (None, false)
-            }
-        },
-        None => {
-            tracing::warn!("DATABASE_URL not set, auth endpoints will be unavailable");
-            (None, false)
-        }
-    };
-
-    let room_manager = RoomManager::new(RoomManagerConfig::default());
-
-    let state = Arc::new(AppState {
-        room_manager,
-        jwt_secret: cfg.jwt_secret.clone(),
-        auth_service,
-        db,
-        db_migrations_applied,
-        login_limiter: Arc::new(LoginRateLimiter::default()),
-        cors_origins: cors_origins.clone(),
-    });
-
+/// Spawn Bonkimals background simulation tick and stale-room cleanup tasks.
+pub fn spawn_background_tasks(state: Arc<AppState>) {
     let state_tick = state.clone();
     tokio::spawn(async move {
         tick_simulation(state_tick).await;
     });
 
-    let state_cleanup = state.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
         loop {
             interval.tick().await;
-            state_cleanup.room_manager.cleanup_stale_rooms();
-            for room_code in state_cleanup.room_manager.list_rooms() {
-                let _ = state_cleanup.room_manager.try_migrate_host(&room_code);
+            state.room_manager.cleanup_stale_rooms();
+            for room_code in state.room_manager.list_rooms() {
+                let _ = state.room_manager.try_migrate_host(&room_code);
             }
         }
     });
+}
 
-    let auth_for_admin = state.auth_service.clone();
-    let db_for_admin = state.db.clone();
-    let mut app = build_router(state);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
 
-    if let Some(db) = db_for_admin {
-        // OpenAI-compatible gateway (`/v1/*`) with DB-backed quota.
-        let ai_state = svc_ai_hub::gateway::AiHubState::from_env(db.pool().clone());
-        app = app.merge(svc_ai_hub::gateway::router(ai_state));
+    #[tokio::test]
+    async fn room_jwt_create_set_ready_and_leave_use_unified_auth_service() {
+        let auth = Arc::new(AuthService::new(
+            b"unified-room-jwt-secret-32-bytes!",
+            b"unified-ticket-secret-32-bytes!!",
+        ));
+        let state = build_bm_state(auth, None, vec!["http://localhost:3000".to_string()]);
+        let app = build_bm_router(state);
 
-        // AI Hub admin control plane (`/api/ai-hub/*`).
-        let ai_admin = svc_ai_hub::AiHubAdminState::new(db.pool().clone(), auth_for_admin.clone());
-        app = app.merge(svc_ai_hub::admin_router(ai_admin));
+        let create_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/bonkimals/rooms?player_name=Host")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_resp.status(), StatusCode::OK);
+        let create_bytes = axum::body::to_bytes(create_resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let create_json: serde_json::Value = serde_json::from_slice(&create_bytes).unwrap();
+        let room_code = create_json["room_code"].as_str().unwrap();
+        let token = create_json["token"].as_str().unwrap();
 
-        // AgentFlow orchestrator admin API (`/api/admin/agentflow/*`).
-        let af_state =
-            svc_agentflow::AgentFlowState::new(db.pool().clone(), auth_for_admin.clone());
-        app = app.merge(svc_agentflow::router(af_state));
+        let ready_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/bonkimals/rooms/{room_code}/ready?ready=true"))
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ready_resp.status(), StatusCode::OK);
 
-        // Love Lab Studio (`/api/love-lab/*`) + Anima Arena (`/api/battle-pets/*`).
-        let love_state = svc_love_lab::LoveLabState::new(db.clone(), auth_for_admin);
-        app = app.merge(svc_love_lab::router(love_state));
-
-        let anima_state = anima_arena::AnimaState::new(db.pool().clone());
-        app = app.merge(anima_arena::router(anima_state));
-
-        // Versions & changelog (`/api/versions/*`).
-        let versions_state = svc_versions::VersionsState::new(db.pool().clone());
-        app = app.merge(svc_versions::router(versions_state));
-
-        // Pet World (`/api/pet-world/*`).
-        let pet_world_state = pet_world::PetWorldState::new(db.pool().clone());
-        app = app.merge(pet_world::router(pet_world_state));
-
-        // Slither Arena (`/api/slither/*`).
-        let slither_state = slither_arena::SlitherState::new(db.pool().clone());
-        app = app.merge(slither_arena::router(slither_state));
-
-        info!("AI Hub gateway + admin, AgentFlow admin, Love Lab, Anima Arena, Versions, Pet World and Slither Arena mounted");
+        let leave_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/bonkimals/rooms/{room_code}/leave"))
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(leave_resp.status(), StatusCode::OK);
     }
-
-    // CORS is applied only once, after every `.merge()`, so the platform and
-    // game routers mounted above inherit the same allowlist (plan §1.2).
-    let app = crate::cors::apply(app, &cors_origins);
-
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.server_port)).await?;
-    info!("Server listening on {}", listener.local_addr()?);
-    axum::serve(listener, app).await?;
-
-    Ok(())
 }

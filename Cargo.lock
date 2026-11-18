@@ -60,6 +60,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "api-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -247,8 +256,6 @@ dependencies = [
 name = "bm-realtime"
 version = "0.1.0"
 dependencies = [
- "anima-arena",
- "anyhow",
  "axum",
  "bm-protocol",
  "bm-sim",
@@ -262,22 +269,15 @@ dependencies = [
  "hmac",
  "jsonwebtoken",
  "parking_lot",
- "pet-world",
  "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2",
- "slither-arena",
- "svc-agentflow",
- "svc-ai-hub",
- "svc-love-lab",
- "svc-versions",
  "thiserror 1.0.69",
  "tokio",
  "tower",
  "tower-http 0.5.2",
  "tracing",
- "tracing-subscriber",
  "uuid",
 ]
 
@@ -392,18 +392,26 @@ checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 name = "core-auth"
 version = "0.1.0"
 dependencies = [
+ "api-contracts",
+ "async-trait",
+ "axum",
  "base64 0.22.1",
  "chrono",
+ "core-common",
  "core-db",
  "hex",
  "hmac",
  "jsonwebtoken",
+ "parking_lot",
  "pbkdf2",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
  "thiserror 1.0.69",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -413,6 +421,8 @@ name = "core-common"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "subtle",
  "tracing",
  "tracing-subscriber",
 ]
@@ -422,6 +432,7 @@ name = "core-db"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "core-common",
  "serde",
  "serde_json",
  "sqlx",
@@ -1592,22 +1603,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
-name = "pet-world"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 1.0.69",
- "tokio",
- "tower",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1650,10 +1645,26 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "platform-api"
 version = "0.1.0"
 dependencies = [
+ "anima-arena",
  "anyhow",
+ "api-contracts",
+ "axum",
  "bm-realtime",
+ "core-auth",
  "core-common",
+ "core-db",
+ "serde",
+ "serde_json",
+ "slither-arena",
+ "sqlx",
+ "svc-agentflow",
+ "svc-ai-hub",
+ "svc-love-lab",
+ "svc-versions",
  "tokio",
+ "tower",
+ "tower-http 0.5.2",
+ "tracing",
 ]
 
 [[package]]

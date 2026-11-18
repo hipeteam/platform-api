@@ -42,40 +42,40 @@ pub struct MapConfig {
 pub fn load_map_config(map_id: &BMMapId) -> MapConfig {
     let json = match map_id {
         BMMapId::SteamingDimsumTable => {
-            include_str!("../../bm-realtime/maps/steaming_dimsum_table.json")
+            include_str!("../../maps/steaming_dimsum_table.json")
         }
         BMMapId::FloatingDuckyTub => {
-            include_str!("../../bm-realtime/maps/floating_ducky_tub.json")
+            include_str!("../../maps/floating_ducky_tub.json")
         }
         BMMapId::GummySpringBox => {
-            include_str!("../../bm-realtime/maps/gummy_spring_box.json")
+            include_str!("../../maps/gummy_spring_box.json")
         }
         BMMapId::TetCandyTray => {
-            include_str!("../../bm-realtime/maps/tet_candy_tray.json")
+            include_str!("../../maps/tet_candy_tray.json")
         }
         BMMapId::BobaMilkTeaFactory => {
-            include_str!("../../bm-realtime/maps/boba_milk_tea_factory.json")
+            include_str!("../../maps/boba_milk_tea_factory.json")
         }
         BMMapId::ToyTrainStation => {
-            include_str!("../../bm-realtime/maps/toy_train_station.json")
+            include_str!("../../maps/toy_train_station.json")
         }
         BMMapId::VelvetValley => {
-            include_str!("../../bm-realtime/maps/velvet_valley.json")
+            include_str!("../../maps/velvet_valley.json")
         }
         BMMapId::SweetCanyon => {
-            include_str!("../../bm-realtime/maps/sweet_canyon.json")
+            include_str!("../../maps/sweet_canyon.json")
         }
         BMMapId::MarshmallowMaze => {
-            include_str!("../../bm-realtime/maps/marshmallow_maze.json")
+            include_str!("../../maps/marshmallow_maze.json")
         }
         BMMapId::GummyPlains => {
-            include_str!("../../bm-realtime/maps/gummy_plains.json")
+            include_str!("../../maps/gummy_plains.json")
         }
         BMMapId::CottonPeaks => {
-            include_str!("../../bm-realtime/maps/cotton_peaks.json")
+            include_str!("../../maps/cotton_peaks.json")
         }
         BMMapId::BouncyArena => {
-            include_str!("../../bm-realtime/maps/bouncy_arena.json")
+            include_str!("../../maps/bouncy_arena.json")
         }
     };
     serde_json::from_str(json).unwrap_or_else(|_| MapConfig {
@@ -2032,6 +2032,7 @@ impl BMWorld {
                     is_eliminated: player.state == BMPlayerState::Eliminated,
                     rig_poses,
                     look_yaw: player.last_look_yaw,
+                    last_processed_input_seq: 0,
                 };
                 players.insert(*player_id, snapshot);
             }

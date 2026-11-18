@@ -1,8 +1,8 @@
 pub mod cors;
-pub mod rate_limit;
 pub mod server;
 
-pub use rate_limit::LoginRateLimiter;
+pub use core_auth::LoginRateLimiter;
+pub use server::{build_bm_router, build_bm_state, spawn_background_tasks, AppState};
 
 use bm_protocol::*;
 use bm_sim::Vector3;
@@ -326,8 +326,12 @@ impl RoomManager {
             }
         }
 
-        if room.players.is_empty() && room.host_id.is_none() && room.host_left_at.is_none() {
-            drop(room);
+        let should_remove_room =
+            room.players.is_empty() && room.host_id.is_none() && room.host_left_at.is_none();
+        drop(room);
+        drop(room_entry);
+
+        if should_remove_room {
             self.rooms.remove(&room_code);
         }
 
@@ -845,7 +849,7 @@ pub fn validate_guest_ticket(ticket: &str, secret: &[u8]) -> Option<(Uuid, Strin
     let result = mac.finalize();
     let expected_code = hex::encode(result.into_bytes());
 
-    if expected_code != provided_code {
+    if !core_auth::constant_time_eq(expected_code.as_bytes(), provided_code.as_bytes()) {
         return None;
     }
 

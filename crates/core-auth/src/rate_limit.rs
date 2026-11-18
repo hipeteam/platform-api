@@ -1,13 +1,7 @@
-//! In-memory failed-login throttling for the auth endpoints.
+//! In-memory failed-login and auth-action throttling.
 //!
-//! Mirrors the Python backend's brute-force protection
-//! (`FAILED_LOGIN_WINDOW_SECONDS = 300`, `FAILED_LOGIN_MAX_ATTEMPTS = 10`):
-//! after `max_failures` failed attempts within `window` for a client key, that
-//! key is blocked until the oldest failure ages out of the window.
-//!
-//! This is intentionally process-local (no DB round-trip) which is appropriate
-//! for the single-instance Render Free deployment; the sliding window resets on
-//! restart.
+//! Tracks failed attempts inside a sliding window per client key
+//! (`DEFAULT_MAX_FAILURES = 10`, `DEFAULT_WINDOW_SECONDS = 300`).
 
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -43,6 +37,8 @@ impl LoginRateLimiter {
     fn prune(&self, list: &mut Vec<Instant>, now: Instant) {
         if let Some(cutoff) = now.checked_sub(self.window) {
             list.retain(|at| *at > cutoff);
+        } else {
+            list.clear();
         }
     }
 
@@ -74,7 +70,7 @@ impl LoginRateLimiter {
         list.push(now);
     }
 
-    /// Clear the failure history for `key` (called after a successful login).
+    /// Clear the failure history for `key` (called after a successful attempt).
     pub fn reset(&self, key: &str) {
         self.attempts.lock().remove(key);
     }
@@ -119,7 +115,6 @@ mod tests {
     fn expired_failures_do_not_block() {
         let limiter = LoginRateLimiter::new(1, Duration::from_secs(0));
         limiter.record_failure("ip");
-        // Window is zero, so the failure is immediately outside the window.
         assert!(limiter.check("ip").is_none());
     }
 }

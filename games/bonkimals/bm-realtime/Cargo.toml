@@ -12,17 +12,9 @@ bm-sim = { path = "../bm-sim" }
 core-auth = { path = "../../../crates/core-auth" }
 core-common = { path = "../../../crates/core-common" }
 core-db = { path = "../../../crates/core-db" }
-svc-ai-hub = { path = "../../../crates/svc-ai-hub" }
-svc-agentflow = { path = "../../../crates/svc-agentflow" }
-svc-love-lab = { path = "../../../crates/svc-love-lab" }
-svc-versions = { path = "../../../crates/svc-versions" }
-anima-arena = { path = "../../anima-arena" }
-pet-world = { path = "../../pet-world" }
-slither-arena = { path = "../../slither-arena" }
 axum = { workspace = true, features = ["macros"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 tower-http = { workspace = true, features = ["cors"] }
 jsonwebtoken = { workspace = true }
 hmac = { workspace = true }
@@ -37,15 +29,10 @@ parking_lot = { workspace = true }
 dashmap = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
-anyhow = "1.0"
 
 [lib]
 name = "bm_realtime"
 path = "src/lib.rs"
-
-[[bin]]
-name = "bm-realtime"
-path = "src/main.rs"
 
 [dev-dependencies]
 tower = { workspace = true }

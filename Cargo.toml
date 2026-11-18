@@ -4,6 +4,7 @@ members = [
     "crates/core-common",
     "crates/core-db",
     "crates/core-auth",
+    "crates/api-contracts",
     "crates/svc-ai-hub",
     "crates/svc-agentflow",
     "crates/svc-love-lab",
@@ -12,7 +13,6 @@ members = [
     "games/bonkimals/bm-protocol",
     "games/bonkimals/bm-sim",
     "games/bonkimals/bm-realtime",
-    "games/pet-world",
     "games/slither-arena",
     "bin/platform-api",
 ]
@@ -68,6 +68,7 @@ console_error_panic_hook = { version = "0.1" }
 # Auth dependencies
 pbkdf2 = "0.12"
 base64 = "0.22"
+subtle = "2.6"
 
 [profile.release]
 opt-level = 3
@@ -76,6 +77,17 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Local anti-lag dev/test profiles (DO NOT revert to `debug = true` — Master Plan §4.4):
+# - `debug = 1` keeps full file:line panic stacktraces for workspace crates while cutting
+#   `.pdb` / DWARF debug bloat and Windows linker RAM/IO by ~60%.
+# - Stripping debug symbols on third-party dependencies (`rapier3d`, `nalgebra`, `sqlx`,
+#   `tokio`, `axum`) prevents multi-GB `target/debug` disk thrashing.
 [profile.dev]
 opt-level = 0
-debug = true
+debug = 1
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = 1

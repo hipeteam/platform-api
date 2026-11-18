@@ -1,11 +1,10 @@
-﻿use bitflags::bitflags;
+use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, Default)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
@@ -19,7 +18,6 @@ pub enum BMGameMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
@@ -40,7 +38,6 @@ pub enum BMMapId {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
@@ -61,7 +58,6 @@ pub enum BMActionType {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
@@ -85,7 +81,6 @@ pub enum BMPlayerState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
@@ -98,8 +93,7 @@ pub enum BMPhase {
 }
 
 bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    #[serde(transparent)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct BMInputFlags: u32 {
         const NONE = 0;
         const MOVE_LEFT = 1 << 0;
@@ -119,6 +113,57 @@ bitflags! {
     }
 }
 
+impl Serialize for BMInputFlags {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_u32(self.bits())
+    }
+}
+
+impl<'de> Deserialize<'de> for BMInputFlags {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        if !deserializer.is_human_readable() {
+            let bits = u32::deserialize(deserializer)?;
+            return Ok(Self::from_u32(bits));
+        }
+
+        struct FlagsVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for FlagsVisitor {
+            type Value = BMInputFlags;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a u32 bitmask or `|`-separated BMInputFlags string")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> std::result::Result<Self::Value, E> {
+                let bits = u32::try_from(v)
+                    .map_err(|_| E::custom(format!("BMInputFlags out of u32 range: {v}")))?;
+                Ok(BMInputFlags::from_u32(bits))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> std::result::Result<Self::Value, E> {
+                let bits = u32::try_from(v)
+                    .map_err(|_| E::custom(format!("BMInputFlags out of u32 range: {v}")))?;
+                Ok(BMInputFlags::from_u32(bits))
+            }
+
+            fn visit_str<E: serde::de::Error>(
+                self,
+                v: &str,
+            ) -> std::result::Result<Self::Value, E> {
+                bitflags::parser::from_str(v).map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_any(FlagsVisitor)
+    }
+}
+
 impl BMInputFlags {
     pub fn to_u32(self) -> u32 {
         self.bits()
@@ -131,7 +176,6 @@ impl BMInputFlags {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct ClientInput {
@@ -166,7 +210,6 @@ impl ClientInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct PlayerSnapshot {
@@ -185,15 +228,16 @@ pub struct PlayerSnapshot {
     pub round_wins: u32,
     pub is_host: bool,
     pub is_eliminated: bool,
-    #[ts(type = "Array<number> | undefined")]
+    #[ts(type = "Array<[number, number, number, number]> | undefined")]
     pub rig_poses: Option<Vec<[f32; 4]>>,
     #[serde(default)]
     pub look_yaw: f32,
+    #[serde(default)]
+    pub last_processed_input_seq: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct RoomSnapshot {
@@ -218,7 +262,6 @@ pub struct RoomSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct PodiumEntry {
@@ -235,7 +278,6 @@ pub struct PodiumEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct HazardSnapshot {
@@ -252,7 +294,6 @@ pub struct HazardSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct GroundItemSnapshot {
@@ -268,7 +309,6 @@ pub struct GroundItemSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct GhostSnapshot {
@@ -282,7 +322,6 @@ pub struct GhostSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct ServerMessage {
@@ -293,7 +332,6 @@ pub struct ServerMessage {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
@@ -320,7 +358,6 @@ pub enum ServerMessageType {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct ClientMessage {
@@ -331,7 +368,6 @@ pub struct ClientMessage {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 #[serde(rename_all = "snake_case")]
@@ -350,7 +386,6 @@ pub enum ClientMessageType {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct JoinRoomPayload {
@@ -362,7 +397,6 @@ pub struct JoinRoomPayload {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
-    export,
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
 )]
 pub struct RoomConfig {
@@ -408,3 +442,346 @@ pub enum ProtocolError {
 }
 
 pub type Result<T> = std::result::Result<T, ProtocolError>;
+
+/// Renders all `bm-protocol` TypeScript declarations into a single `.ts` file body.
+///
+/// Using a single combined emitter prevents `ts-rs`'s per-type `export` tests from
+/// racing and overwriting `protocol.generated.ts` with only a single type.
+pub fn render_protocol_ts() -> String {
+    let decls = [
+        BMGameMode::decl(),
+        BMMapId::decl(),
+        BMActionType::decl(),
+        BMPlayerState::decl(),
+        BMPhase::decl(),
+        ClientInput::decl(),
+        PlayerSnapshot::decl(),
+        RoomSnapshot::decl(),
+        PodiumEntry::decl(),
+        HazardSnapshot::decl(),
+        GroundItemSnapshot::decl(),
+        GhostSnapshot::decl(),
+        ServerMessage::decl(),
+        ServerMessageType::decl(),
+        ClientMessage::decl(),
+        ClientMessageType::decl(),
+        JoinRoomPayload::decl(),
+        RoomConfig::decl(),
+    ];
+
+    let mut out = String::from(
+        "// This file was generated by [ts-rs](https://github.com/Aleph-Alpha/ts-rs). Do not edit this file manually.\n\n",
+    );
+    for (idx, decl) in decls.iter().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        out.push_str("export ");
+        out.push_str(decl);
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn sample_player(id: Uuid, rig_poses: Option<Vec<[f32; 4]>>) -> PlayerSnapshot {
+        PlayerSnapshot {
+            id,
+            name: "Bơ".to_string(),
+            plushie_type: "bo".to_string(),
+            position: [1.5, 2.0, -3.25],
+            rotation: [
+                0.0,
+                std::f32::consts::FRAC_1_SQRT_2,
+                0.0,
+                std::f32::consts::FRAC_1_SQRT_2,
+            ],
+            linear_velocity: [0.5, 0.0, -0.25],
+            angular_velocity: [0.0, 1.2, 0.0],
+            state: BMPlayerState::Running,
+            stamina: 82.5,
+            max_stamina: 100.0,
+            score: 15,
+            round_wins: 1,
+            is_host: true,
+            is_eliminated: false,
+            rig_poses,
+            look_yaw: 1.25,
+            last_processed_input_seq: 42,
+        }
+    }
+
+    #[test]
+    fn bm_input_flags_bitmask_roundtrip() {
+        let combined =
+            BMInputFlags::MOVE_LEFT | BMInputFlags::JUMP | BMInputFlags::SLAP | BMInputFlags::HAUNT;
+        let bits = combined.to_u32();
+        assert_eq!(bits, (1 << 0) | (1 << 4) | (1 << 6) | (1 << 13));
+        assert_eq!(BMInputFlags::from_u32(bits), combined);
+
+        // Unknown high bits must be truncated cleanly rather than leaking invalid state.
+        let with_unknown = bits | (1 << 31);
+        assert_eq!(BMInputFlags::from_u32(with_unknown), combined);
+
+        // Numeric JSON encoding matches #[ts(type = "number")] and platform-web client payloads.
+        let json = serde_json::to_string(&combined).expect("serialize BMInputFlags");
+        assert_eq!(json, bits.to_string());
+        let decoded: BMInputFlags = serde_json::from_str(&json).expect("deserialize BMInputFlags");
+        assert_eq!(decoded, combined);
+
+        // String bitflags format and bincode u32 encoding also deserialize cleanly.
+        let from_text: BMInputFlags =
+            serde_json::from_str("\"MOVE_LEFT | JUMP | SLAP | HAUNT\"").expect("parse flag text");
+        assert_eq!(from_text, combined);
+        let bin = bincode::serialize(&combined).expect("bincode serialize BMInputFlags");
+        let from_bin: BMInputFlags =
+            bincode::deserialize(&bin).expect("bincode deserialize BMInputFlags");
+        assert_eq!(from_bin, combined);
+    }
+
+    #[test]
+    fn client_input_json_serialization_roundtrip() {
+        let player_id = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
+        let mut input = ClientInput::new(player_id, 17, 340);
+        input.flags = BMInputFlags::MOVE_FORWARD | BMInputFlags::DASH | BMInputFlags::GRAB;
+        input.move_x = -0.5;
+        input.move_z = 0.875;
+        input.look_yaw = 2.25;
+        input.look_pitch = -0.35;
+        input.timestamp_ms = 1_700_000_000_123;
+
+        let value = serde_json::to_value(&input).expect("serialize ClientInput");
+        assert_eq!(value["player_id"], player_id.to_string());
+        assert_eq!(value["sequence"], 17);
+        assert_eq!(value["tick"], 340);
+        assert_eq!(value["flags"], input.flags.to_u32());
+
+        let decoded: ClientInput = serde_json::from_value(value).expect("deserialize ClientInput");
+        assert_eq!(decoded.player_id, player_id);
+        assert_eq!(decoded.sequence, 17);
+        assert_eq!(decoded.tick, 340);
+        assert_eq!(decoded.flags, input.flags);
+        assert!((decoded.move_x - input.move_x).abs() < f32::EPSILON);
+        assert!((decoded.move_z - input.move_z).abs() < f32::EPSILON);
+        assert!((decoded.look_yaw - input.look_yaw).abs() < f32::EPSILON);
+        assert!((decoded.look_pitch - input.look_pitch).abs() < f32::EPSILON);
+        assert_eq!(decoded.timestamp_ms, input.timestamp_ms);
+    }
+
+    #[test]
+    fn player_snapshot_last_processed_input_seq_default_and_rig_poses_roundtrip() {
+        let id = Uuid::from_u128(0xaaaa_bbbb_cccc_dddd_eeee_ffff_0000_1111);
+        let rig_poses = vec![
+            [0.0, 0.0, 0.0, 1.0],
+            [0.1, 0.2, 0.3, 0.9],
+            [-0.1, 0.25, 0.0, 0.96],
+            [0.0, 0.5, 0.0, 0.866],
+            [0.2, 0.0, -0.2, 0.959],
+            [-0.2, 0.0, 0.2, 0.959],
+        ];
+        let player = sample_player(id, Some(rig_poses.clone()));
+
+        let mut json_value = serde_json::to_value(&player).expect("serialize PlayerSnapshot");
+        assert_eq!(json_value["last_processed_input_seq"], 42);
+        let roundtrip: PlayerSnapshot =
+            serde_json::from_value(json_value.clone()).expect("deserialize PlayerSnapshot");
+        assert_eq!(roundtrip.last_processed_input_seq, 42);
+        assert_eq!(roundtrip.rig_poses, Some(rig_poses));
+
+        // Omitting `last_processed_input_seq` and `look_yaw` must fall back to #[serde(default)].
+        let obj = json_value.as_object_mut().expect("JSON object");
+        obj.remove("last_processed_input_seq");
+        obj.remove("look_yaw");
+        let legacy: PlayerSnapshot =
+            serde_json::from_value(json_value).expect("deserialize legacy PlayerSnapshot");
+        assert_eq!(legacy.last_processed_input_seq, 0);
+        assert_eq!(legacy.look_yaw, 0.0);
+
+        // `rig_poses: None` must also survive JSON + bincode roundtrip cleanly.
+        let compact = sample_player(id, None);
+        let bytes = bincode::serialize(&compact).expect("bincode serialize PlayerSnapshot");
+        let decoded_bin: PlayerSnapshot =
+            bincode::deserialize(&bytes).expect("bincode deserialize PlayerSnapshot");
+        assert_eq!(decoded_bin.rig_poses, None);
+        assert_eq!(decoded_bin.last_processed_input_seq, 42);
+    }
+
+    #[test]
+    fn room_snapshot_json_and_bincode_roundtrip() {
+        let p1 = Uuid::from_u128(1);
+        let h1 = Uuid::from_u128(2);
+        let item1 = Uuid::from_u128(3);
+        let ghost1 = Uuid::from_u128(4);
+
+        let json_room = RoomSnapshot {
+            room_code: "BONK99".to_string(),
+            mode: BMGameMode::GummyCandyRush,
+            map_id: BMMapId::SteamingDimsumTable,
+            phase: BMPhase::Scramble,
+            tick: 1200,
+            round_number: 2,
+            max_rounds: 3,
+            win_target: 2,
+            round_time_remaining: 74.5,
+            players: vec![sample_player(p1, Some(vec![[0.0, 0.0, 0.0, 1.0]; 6]))],
+            hazards: vec![HazardSnapshot {
+                id: h1,
+                hazard_type: "steamer".to_string(),
+                position: [0.0, 0.5, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [2.0, 1.0, 2.0],
+                active: true,
+                params: serde_json::json!({ "radius": 2.0, "interval_ticks": 180 }),
+            }],
+            ground_items: vec![GroundItemSnapshot {
+                id: item1,
+                item_type: "toy_hammer".to_string(),
+                position: [1.0, 0.8, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                held_by: Some(p1),
+                state: "held".to_string(),
+            }],
+            ghosts: vec![GhostSnapshot {
+                id: ghost1,
+                player_id: p1,
+                position: [0.0, 3.0, 0.0],
+                haunt_cooldown: 4.5,
+            }],
+            podium: vec![PodiumEntry {
+                player_id: p1,
+                name: "Bơ".to_string(),
+                plushie_type: "bo".to_string(),
+                placement: 1,
+                round_wins: 1,
+                score: 15,
+                is_host: true,
+                is_eliminated: false,
+            }],
+            winner_id: Some(p1),
+        };
+
+        let json_str = serde_json::to_string(&json_room).expect("JSON serialize RoomSnapshot");
+        let from_json: RoomSnapshot =
+            serde_json::from_str(&json_str).expect("JSON deserialize RoomSnapshot");
+        assert_eq!(from_json.room_code, "BONK99");
+        assert_eq!(from_json.mode, BMGameMode::GummyCandyRush);
+        assert_eq!(from_json.map_id, BMMapId::SteamingDimsumTable);
+        assert_eq!(from_json.phase, BMPhase::Scramble);
+        assert_eq!(from_json.players.len(), 1);
+        assert_eq!(from_json.players[0].last_processed_input_seq, 42);
+        assert_eq!(from_json.hazards[0].params["radius"], 2.0);
+        assert_eq!(from_json.ground_items[0].held_by, Some(p1));
+        assert_eq!(from_json.ghosts[0].player_id, p1);
+        assert_eq!(from_json.podium[0].placement, 1);
+        assert_eq!(from_json.winner_id, Some(p1));
+
+        // Bincode is non-self-describing and does not support serde_json::Value (`HazardSnapshot.params`),
+        // so binary snapshot roundtrip validates snapshots without untyped JSON hazard params.
+        let mut binary_room = json_room;
+        binary_room.hazards.clear();
+        let bin_bytes = bincode::serialize(&binary_room).expect("bincode serialize RoomSnapshot");
+        let from_bin: RoomSnapshot =
+            bincode::deserialize(&bin_bytes).expect("bincode deserialize RoomSnapshot");
+        assert_eq!(from_bin.room_code, "BONK99");
+        assert_eq!(from_bin.tick, 1200);
+        assert_eq!(from_bin.players[0].id, p1);
+        assert_eq!(from_bin.players[0].last_processed_input_seq, 42);
+        assert_eq!(
+            from_bin.players[0].rig_poses.as_ref().map(Vec::len),
+            Some(6)
+        );
+        assert_eq!(from_bin.ground_items[0].item_type, "toy_hammer");
+        assert_eq!(from_bin.ghosts[0].id, ghost1);
+        assert_eq!(from_bin.winner_id, Some(p1));
+    }
+
+    #[test]
+    fn room_config_and_message_envelopes_roundtrip() {
+        let cfg = RoomConfig::default();
+        assert_eq!(cfg.mode, BMGameMode::PlushieKnockout);
+        assert_eq!(cfg.map_id, BMMapId::SteamingDimsumTable);
+        assert_eq!(cfg.max_players, 8);
+
+        let srv = ServerMessage {
+            message_type: ServerMessageType::GhostHaunt,
+            payload: serde_json::json!({ "force": 12.0 }),
+        };
+        let srv_json = serde_json::to_value(&srv).expect("serialize ServerMessage");
+        assert_eq!(srv_json["message_type"], "ghost_haunt");
+
+        let cli = ClientMessage {
+            message_type: ClientMessageType::JoinRoom,
+            payload: serde_json::to_value(JoinRoomPayload {
+                room_code: "ABCD12".to_string(),
+                player_name: "Miu".to_string(),
+                plushie_type: "miu".to_string(),
+                is_guest: false,
+            })
+            .expect("serialize JoinRoomPayload"),
+        };
+        let cli_json = serde_json::to_string(&cli).expect("serialize ClientMessage");
+        let cli_decoded: ClientMessage =
+            serde_json::from_str(&cli_json).expect("deserialize ClientMessage");
+        assert_eq!(cli_decoded.message_type, ClientMessageType::JoinRoom);
+        let join: JoinRoomPayload =
+            serde_json::from_value(cli_decoded.payload).expect("deserialize JoinRoomPayload");
+        assert_eq!(join.room_code, "ABCD12");
+    }
+
+    #[test]
+    fn ts_rs_export_consistency() {
+        let rendered = render_protocol_ts();
+
+        for expected_decl in [
+            "export type BMGameMode =",
+            "export type BMMapId =",
+            "export type BMActionType =",
+            "export type BMPlayerState =",
+            "export type BMPhase =",
+            "export type ClientInput =",
+            "export type PlayerSnapshot =",
+            "export type RoomSnapshot =",
+            "export type PodiumEntry =",
+            "export type HazardSnapshot =",
+            "export type GroundItemSnapshot =",
+            "export type GhostSnapshot =",
+            "export type ServerMessage =",
+            "export type ServerMessageType =",
+            "export type ClientMessage =",
+            "export type ClientMessageType =",
+            "export type JoinRoomPayload =",
+            "export type RoomConfig =",
+        ] {
+            assert!(
+                rendered.contains(expected_decl),
+                "missing TS export declaration: {expected_decl}"
+            );
+        }
+
+        assert!(
+            rendered.contains("rig_poses: Array<[number, number, number, number]> | undefined"),
+            "PlayerSnapshot.rig_poses must export as Array<[number, number, number, number]> | undefined\n{rendered}"
+        );
+        assert!(
+            !rendered.contains("Array<number> | undefined"),
+            "legacy broken Array<number> | undefined type must not appear"
+        );
+        assert!(
+            rendered.contains("last_processed_input_seq: number"),
+            "PlayerSnapshot.last_processed_input_seq must be exported"
+        );
+
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts",
+        );
+        if target.parent().is_some_and(Path::exists) {
+            std::fs::write(&target, &rendered).expect("write protocol.generated.ts");
+            let on_disk = std::fs::read_to_string(&target).expect("read protocol.generated.ts");
+            assert_eq!(on_disk, rendered);
+        }
+    }
+}

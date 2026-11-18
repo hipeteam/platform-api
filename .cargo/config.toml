@@ -1,0 +1,14 @@
+# Local developer ergonomics & anti-lag guardrails (see AGENTS.md §7 & Master Plan §4.4).
+# DO NOT delete or revert `jobs` to unbounded cores: on 12-thread / 16 GB RAM Windows
+# workstations, spawning 12 parallel `rustc` processes (`rapier3d`, `nalgebra`, `sqlx`,
+# `axum`, `tokio`) saturates 100% CPU and triggers pagefile swap stalls.
+# GitHub Actions CI overrides `build.jobs` via `CARGO_BUILD_JOBS` in `.github/workflows/rust-ci.yml`.
+
+[build]
+jobs = 6
+
+# Fast LLVM linker bundled inside the stable `x86_64-pc-windows-msvc` rustup toolchain:
+# cuts Windows dev/test `.exe` link times and `.pdb` disk I/O by 2x-4x vs MSVC `link.exe`.
+# Ignored automatically on Linux CI, Docker, macOS, and `wasm32-unknown-unknown`.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"

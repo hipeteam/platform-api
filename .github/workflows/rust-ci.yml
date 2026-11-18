@@ -8,6 +8,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Override `.cargo/config.toml` local `jobs = 6` to match 4-vCPU `ubuntu-latest` runners.
+  CARGO_BUILD_JOBS: 4
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}/platform-api
 

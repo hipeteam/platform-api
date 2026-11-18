@@ -14,8 +14,7 @@ use axum::{
 };
 use bm_realtime::{
     cors,
-    server::{build_router, AppState},
-    LoginRateLimiter, RoomManager, RoomManagerConfig,
+    server::{build_bm_router, build_bm_state, AppState},
 };
 use core_auth::AuthService;
 use std::sync::Arc;
@@ -26,21 +25,17 @@ const WILDCARD_ORIGIN: &str = "https://preview-42.vercel.app";
 const DENIED_ORIGIN: &str = "https://evil.example.com";
 
 fn test_state() -> Arc<AppState> {
-    Arc::new(AppState {
-        room_manager: RoomManager::new(RoomManagerConfig::default()),
-        jwt_secret: "test-jwt-secret".to_string(),
-        auth_service: Arc::new(AuthService::from_env()),
-        db: None,
-        db_migrations_applied: false,
-        login_limiter: Arc::new(LoginRateLimiter::default()),
-        cors_origins: cors::parse_allowed_origins("https://hippo.vercel.app,https://*.vercel.app"),
-    })
+    build_bm_state(
+        Arc::new(AuthService::from_env()),
+        None,
+        cors::parse_allowed_origins("https://hippo.vercel.app,https://*.vercel.app"),
+    )
 }
 
 fn app() -> Router {
     let state = test_state();
     let origins = state.cors_origins.clone();
-    cors::apply(build_router(state), &origins)
+    cors::apply(build_bm_router(state), &origins)
 }
 
 fn get_with_origin(path: &str, origin: &str) -> Request<Body> {
@@ -63,7 +58,7 @@ fn header_str(response: &Response, name: header::HeaderName) -> Option<String> {
 #[tokio::test]
 async fn allowlisted_origin_gets_credentialed_cors_headers() {
     let response = app()
-        .oneshot(get_with_origin("/api/health", ALLOWED_ORIGIN))
+        .oneshot(get_with_origin("/api/bonkimals/rooms", ALLOWED_ORIGIN))
         .await
         .expect("request reaches the router");
 
@@ -81,7 +76,7 @@ async fn allowlisted_origin_gets_credentialed_cors_headers() {
 #[tokio::test]
 async fn wildcard_origin_is_echoed_back() {
     let response = app()
-        .oneshot(get_with_origin("/api/health", WILDCARD_ORIGIN))
+        .oneshot(get_with_origin("/api/bonkimals/rooms", WILDCARD_ORIGIN))
         .await
         .expect("request reaches the router");
 
@@ -94,7 +89,7 @@ async fn wildcard_origin_is_echoed_back() {
 #[tokio::test]
 async fn unknown_origin_gets_no_cors_headers() {
     let response = app()
-        .oneshot(get_with_origin("/api/health", DENIED_ORIGIN))
+        .oneshot(get_with_origin("/api/bonkimals/rooms", DENIED_ORIGIN))
         .await
         .expect("request reaches the router");
 
@@ -111,7 +106,7 @@ async fn requests_without_origin_are_untouched() {
         .oneshot(
             Request::builder()
                 .method("GET")
-                .uri("/api/health")
+                .uri("/api/bonkimals/rooms")
                 .body(Body::empty())
                 .expect("valid request"),
         )
@@ -178,7 +173,7 @@ async fn merged_router_routes_also_get_cors_headers() {
     // Mirrors `server::run`, where platform/game routers are merged into the
     // Bonkimals router *before* the CORS layer is applied.
     let app = cors::apply(
-        build_router(state)
+        build_bm_router(state)
             .merge(Router::new().route("/api/cors-merged-probe", get(|| async { "ok" }))),
         &origins,
     );

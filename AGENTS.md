@@ -44,9 +44,8 @@ Verify these paths before editing and update this section if the repository diff
     - `maps/`: Shared JSON arena map definitions (`steaming_dimsum_table.json`, `floating_ducky_tub.json`, etc.).
   - `games/anima-arena/`: Anima Arena / Battle Pets PvP simulation and WebSocket crate (`/api/battle-pets/*`, `/api/anima-arena/*`).
   - `games/slither-arena/`: Slither Arena realtime simulation and WebSocket crate (`/api/slither/*`).
-  - `games/pet-world/`: Pet World domain crate (`/api/pet-world/*`).
 - `migrations/`: `sqlx` SQL migrations (replacing `alembic/`).
-- `docs/`: Architecture documents, audits, and migration plans (`BONKIMALS_RUST_MIGRATION_PLAN.md`).
+- `docs/`: Architecture documents, audits, and master execution plan (`PLATFORM_FULLSTACK_REFACTOR_AND_BONKIMALS_MASTER_PLAN.md`).
 
 ### 2.2 Legacy Python Layer (Being Strangled & Removed in Phase 10)
 - `app/`: Legacy FastAPI routes (`app/routes/`), services (`app/services/`), models (`app/models/`), and schemas (`app/schemas/`). Kept for API parity reference until all routes are cut over to `bin/platform-api` and `app/` is deleted.
@@ -65,6 +64,8 @@ All skills in `.agents/skills/` are formatted in universal Markdown (`SKILL.md`)
 - **Self-Improvement / Instincts (ECC):** `.agents/skills/continuous-learning/SKILL.md`
 - **Context & Token Efficiency:** `.agents/skills/token-optimization/SKILL.md`
 - **Backend Routes & Services:** `.agents/skills/fastapi-backend/SKILL.md`
+- **Pure Rust & Axum Architecture (Target Backend):** `.agents/skills/rust-axum-architecture/SKILL.md`
+- **Bonkimals 3D Asset & Active Ragdoll Pipeline:** `.agents/skills/bonkimals-3d-pipeline/SKILL.md`
 - **Database & Migrations:** `.agents/skills/sqlalchemy-database/SKILL.md`
 - **CORS, Headers, Auth, Env & Secret Safety:** `.agents/skills/security-auth/SKILL.md`
 - **Security Scanning (Semgrep / Schemathesis):** `.agents/skills/security-testing/SKILL.md`
@@ -83,7 +84,7 @@ All skills in `.agents/skills/` are formatted in universal Markdown (`SKILL.md`)
 ## 5. Data, Migration, and Security Rules
 
 - Preserve database compatibility across the transition (`sqlx` migrations in `migrations/`; Alembic in `alembic/` until Phase 10 cutover).
-- Do not delete a table, column, endpoint, or stored data merely because a frontend page was removed (except explicitly retired features like `Faction Survival Warfare` per the migration plan).
+- Do not delete a table, column, endpoint, or stored data merely because a frontend page was removed (except explicitly retired features like `Faction Survival Warfare` and `Pet World`, which are approved for full removal).
 - Keep secrets, credentials, tokens, account IDs, production URLs, and API keys out of source.
 - Do not print or log a complete `DATABASE_URL`, credentials, authorization headers, or service-account data.
 - `POST /api/auth/login` is the unified login endpoint; preserve its contract in `crates/core-auth`.
@@ -91,10 +92,9 @@ All skills in `.agents/skills/` are formatted in universal Markdown (`SKILL.md`)
 ## 6. Realtime & Game Simulation Boundary
 
 - `bin/platform-api` (Axum) serves all active HTTP and WebSocket endpoints in a single Rust process:
-  - Bonkimals / Bonkimals: `/api/bonkimals/*` and `/api/bonkimals/*` (`games/bonkimals/bm-realtime` + `bm-sim`).
+  - Bonkimals: `/api/bonkimals/*` (`games/bonkimals/bm-realtime` + `bm-sim`).
   - Anima Arena / Battle Pets: `/api/battle-pets/*` and `/api/anima-arena/*` (`games/anima-arena`).
   - Slither Arena: `/api/slither/*` (`games/slither-arena`).
-  - Pet World: `/api/pet-world/*` (`games/pet-world`).
 - WebSocket tickets use persisted, single-use ticket nonce validation (`bonkimals_ticket_nonces`).
 - Physics simulations (`bm-sim` with `rapier3d` `enhanced-determinism`) must remain deterministic across native server (`x86_64`/`aarch64`) and browser (`wasm32-unknown-unknown`).
 
@@ -110,6 +110,11 @@ All skills in `.agents/skills/` are formatted in universal Markdown (`SKILL.md`)
   - When modifying `games/bonkimals/bm-protocol` or `bm-sim`, regenerate TypeScript bindings / WASM artifacts into `../platform-web/` and run `npm run verify:ci` inside `../platform-web/` before committing/pushing.
 - **Git Hook Enforcement:**
   - `.githooks/pre-push` (mirrored to `.git/hooks/pre-push`) enforces Rust CI parity before push. Activate tracked hooks with `git config core.hooksPath .githooks`.
+- **Local Resource & Anti-Lag Guardrails (DO NOT REVERT):**
+  - Keep `.cargo/config.toml` (`[build] jobs = 6` and `[target.x86_64-pc-windows-msvc] linker = "rust-lld.exe"`; CI overrides via `CARGO_BUILD_JOBS: 4` in `.github/workflows/rust-ci.yml`).
+  - Keep `Cargo.toml` `[profile.dev]` (`debug = 1`), `[profile.dev.package."*"]` (`debug = false`), and `[profile.test]` (`debug = 1`) — never revert to `debug = true`, and never downgrade `[profile.release]` (`lto = "fat"`, `codegen-units = 1`, `strip = true`).
+  - Keep `.vscode/settings.json` (`rust-analyzer.cargo.targetDir: true`, `CARGO_BUILD_JOBS: "4"`) so IDE checks do not contend with terminal/`pre-push` builds.
+  - During parallel subagent edits (`Phase B`), run targeted `-p <crate>` checks (`cargo check -p <crate>`, `cargo test -p <crate>`); reserve full `--workspace` checks for sequential `Phase C` / `pre-push`.
 - **Completion Criteria:**
   - Rust crates, routes, protocol schemas (`ts-rs`), and DB queries agree with `platform-web`.
   - All Rust CI parity checks (`fmt`, `clippy -D warnings`, `cargo test --workspace`, `wasm32` check) pass locally before pushing (`git push --no-verify` is forbidden).
