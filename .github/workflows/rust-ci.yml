@@ -195,7 +195,7 @@ jobs:
             echo "::error::RENDER_DEPLOY_HOOK_URL must be configured for production deploys"
             exit 1
           fi
-          curl --fail --silent --show-error --output /dev/null \
+          curl --fail-with-body --silent --show-error \
             --get \
             --data-urlencode "imgURL=${REGISTRY}/${IMAGE_NAME}:sha-${GITHUB_SHA}" \
             "$RENDER_DEPLOY_HOOK_URL"
