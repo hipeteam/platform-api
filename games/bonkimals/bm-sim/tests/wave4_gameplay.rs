@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 fn advance_to_scramble(world: &mut BMWorld) {
     world.start_match().unwrap();
-    for _ in 0..190 {
+    for _ in 0..200 {
         world.step(vec![]).unwrap();
         if world.snapshot().phase == BMPhase::Scramble {
             return;

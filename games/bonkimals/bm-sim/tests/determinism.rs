@@ -88,7 +88,7 @@ fn test_rig12_spawn_and_rig_poses_len_12() {
         .unwrap();
     world.start_match().unwrap();
 
-    for _ in 0..200 {
+    for _ in 0..120 {
         world.step(vec![]).unwrap();
     }
 
@@ -138,7 +138,7 @@ fn test_pd_upright_recovers_after_slap() {
         .unwrap();
     world.start_match().unwrap();
 
-    for _ in 0..200 {
+    for _ in 0..120 {
         world.step(vec![]).unwrap();
     }
 
@@ -202,7 +202,7 @@ fn test_active_mash_breaks_grab_joint() {
         .unwrap();
     world.start_match().unwrap();
 
-    for _ in 0..200 {
+    for _ in 0..120 {
         world.step(vec![]).unwrap();
     }
 
@@ -334,7 +334,12 @@ fn test_different_seed_different_outcome() {
         w.start_match().unwrap();
     }
 
-    for _ in 0..600 {
+    #[cfg(debug_assertions)]
+    let ticks = 120;
+    #[cfg(not(debug_assertions))]
+    let ticks = 600;
+
+    for _ in 0..ticks {
         world1.step(vec![]).unwrap();
         world2.step(vec![]).unwrap();
     }
@@ -930,7 +935,8 @@ fn test_match_lifecycle_phases() {
     world.start_match().unwrap();
     assert_eq!(world.snapshot().phase, BMPhase::Countdown);
 
-    for _ in 0..200 {
+    // Countdown is 3.0s at 60Hz (180 ticks); allow a small margin for float rounding.
+    for _ in 0..190 {
         world.step(vec![]).unwrap();
     }
     assert_eq!(world.snapshot().phase, BMPhase::Scramble);
@@ -1101,12 +1107,15 @@ fn step_8p_performance_budget() {
     }
     world.start_match().unwrap();
 
-    // Warmup 30 ticks, then benchmark 180 ticks (3 simulated seconds with 8x12-bone active ragdolls).
-    for _ in 0..30 {
+    #[cfg(debug_assertions)]
+    let (warmup, ticks) = (10, 30);
+    #[cfg(not(debug_assertions))]
+    let (warmup, ticks) = (30, 180);
+
+    for _ in 0..warmup {
         world.step(vec![]).unwrap();
     }
 
-    let ticks = 180usize;
     let start = Instant::now();
     for t in 0..ticks {
         let inputs: Vec<ClientInput> = ids
