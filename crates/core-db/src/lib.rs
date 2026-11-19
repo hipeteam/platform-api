@@ -176,11 +176,14 @@ impl DbPool {
     /// that stale `_sqlx_migrations` row and re-run so the idempotent SQL is
     /// verified and recorded with the current checksum.
     pub async fn run_migrations(&self) -> DbResult<()> {
-        static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
-        let max_attempts = MIGRATOR.iter().count().saturating_add(1);
+        let mut migrator = sqlx::migrate!("../../migrations");
+        // Supabase Supavisor transaction pooler (:6543) does not preserve
+        // session-level advisory locks across transactions.
+        migrator.set_locking(false);
+        let max_attempts = migrator.iter().count().saturating_add(1);
 
         for _ in 0..max_attempts {
-            match MIGRATOR.run(&self.pool).await {
+            match migrator.run(&self.pool).await {
                 Ok(()) => return Ok(()),
                 Err(sqlx::migrate::MigrateError::VersionMismatch(version)) => {
                     tracing::warn!(
@@ -189,6 +192,7 @@ impl DbPool {
                     );
                     sqlx::query("DELETE FROM _sqlx_migrations WHERE version = $1")
                         .bind(version)
+                        .persistent(false)
                         .execute(&self.pool)
                         .await?;
                 }
@@ -196,7 +200,7 @@ impl DbPool {
             }
         }
 
-        MIGRATOR.run(&self.pool).await?;
+        migrator.run(&self.pool).await?;
         Ok(())
     }
 
