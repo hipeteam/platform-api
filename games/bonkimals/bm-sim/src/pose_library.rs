@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ragdoll::{bone_idx, PoseTargets, ELBOW_KNEE_MAX_RAD};
 
-pub const CLIP_COUNT: usize = 43;
+pub const CLIP_COUNT: usize = 49;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(usize)]
@@ -54,6 +54,12 @@ pub enum ClipId {
     SkillBong = 40,
     SkillHatde = 41,
     SkillBu = 42,
+    SkillBang = 43,
+    SkillSuong = 44,
+    SkillGai = 45,
+    SkillBot = 46,
+    SkillLi = 47,
+    SkillMai = 48,
 }
 
 impl ClipId {
@@ -101,6 +107,12 @@ impl ClipId {
         ClipId::SkillBong,
         ClipId::SkillHatde,
         ClipId::SkillBu,
+        ClipId::SkillBang,
+        ClipId::SkillSuong,
+        ClipId::SkillGai,
+        ClipId::SkillBot,
+        ClipId::SkillLi,
+        ClipId::SkillMai,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -148,6 +160,12 @@ impl ClipId {
             ClipId::SkillBong => "skill_bong",
             ClipId::SkillHatde => "skill_hatde",
             ClipId::SkillBu => "skill_bu",
+            ClipId::SkillBang => "skill_bang",
+            ClipId::SkillSuong => "skill_suong",
+            ClipId::SkillGai => "skill_gai",
+            ClipId::SkillBot => "skill_bot",
+            ClipId::SkillLi => "skill_li",
+            ClipId::SkillMai => "skill_mai",
         }
     }
 
@@ -165,6 +183,12 @@ impl ClipId {
             "bong" => ClipId::SkillBong,
             "hatde" => ClipId::SkillHatde,
             "bu" => ClipId::SkillBu,
+            "bang" => ClipId::SkillBang,
+            "suong" => ClipId::SkillSuong,
+            "gai" => ClipId::SkillGai,
+            "bot" => ClipId::SkillBot,
+            "li" => ClipId::SkillLi,
+            "mai" => ClipId::SkillMai,
             _ => ClipId::SkillBo,
         }
     }
@@ -440,6 +464,30 @@ fn load_all_clips() -> Vec<PoseClip> {
         (
             ClipId::SkillBu,
             include_bytes!("../../maps/anim/skill_bu.bin"),
+        ),
+        (
+            ClipId::SkillBang,
+            include_bytes!("../../maps/anim/skill_bang.bin"),
+        ),
+        (
+            ClipId::SkillSuong,
+            include_bytes!("../../maps/anim/skill_suong.bin"),
+        ),
+        (
+            ClipId::SkillGai,
+            include_bytes!("../../maps/anim/skill_gai.bin"),
+        ),
+        (
+            ClipId::SkillBot,
+            include_bytes!("../../maps/anim/skill_bot.bin"),
+        ),
+        (
+            ClipId::SkillLi,
+            include_bytes!("../../maps/anim/skill_li.bin"),
+        ),
+        (
+            ClipId::SkillMai,
+            include_bytes!("../../maps/anim/skill_mai.bin"),
         ),
     ];
     raw.into_iter()

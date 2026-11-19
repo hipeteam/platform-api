@@ -10,7 +10,10 @@ use crate::room_manager::RoomManager;
 use crate::room_types::{Room, RoomError, RoomResult, RoomState};
 use crate::simulation::RoomSimulation;
 
-const BOT_SPECIES: [&str; 8] = ["bo", "miu", "mochi", "bep", "com", "bong", "hatde", "bu"];
+const BOT_SPECIES: [&str; 14] = [
+    "bo", "miu", "mochi", "bep", "com", "bong", "hatde", "bu", "bang", "suong", "gai", "bot", "li",
+    "mai",
+];
 
 pub(crate) fn normalize_config_in_place(cfg: &mut RoomConfig) {
     cfg.max_rounds = cfg.max_rounds.clamp(1, 10);

@@ -369,6 +369,54 @@
       "durationSec": 0.8667,
       "loop": false,
       "bytes": 5004
+    },
+    "skill_bang": {
+      "file": "skill_bang.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_suong": {
+      "file": "skill_suong.bin",
+      "frames": 26,
+      "fps": 30,
+      "durationSec": 0.8667,
+      "loop": false,
+      "bytes": 5004
+    },
+    "skill_gai": {
+      "file": "skill_gai.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_bot": {
+      "file": "skill_bot.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_li": {
+      "file": "skill_li.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
+    },
+    "skill_mai": {
+      "file": "skill_mai.bin",
+      "frames": 24,
+      "fps": 30,
+      "durationSec": 0.8,
+      "loop": false,
+      "bytes": 4620
     }
   }
 }

@@ -3148,6 +3148,125 @@ impl BMWorld {
                     body_mut.set_linvel(vel, true);
                 }
             }
+            "bang" => {
+                if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
+                    let vel = *body_mut.linvel();
+                    body_mut.set_linvel(
+                        Vector3::new(look_dir.x * 9.0, vel.y, look_dir.z * 9.0),
+                        true,
+                    );
+                }
+                for (pid, rig, tpos, dist) in &target_data {
+                    if *dist < 3.5 && *dist > 0.1 {
+                        let dir = (*tpos - player_pos) / *dist;
+                        if dir.dot(&look_dir) >= 0.35 {
+                            apply_rig_impulse(
+                                rig,
+                                &mut self.rigid_body_set,
+                                (dir * 12.0 + Vector3::new(0.0, 2.0, 0.0)) * 0.45,
+                                0.35,
+                            );
+                            if let Some(target) = self.players.get_mut(pid) {
+                                target.state = BMPlayerState::Stunned;
+                                target.stun_timer = 0.5;
+                                target.muscle_strength = 0.3;
+                            }
+                            dizzy_hits.push((*pid, 12.0));
+                        }
+                    }
+                }
+            }
+            "suong" => {
+                for (pid, rig, tpos, dist) in &target_data {
+                    if *dist < 3.2 && *dist > 0.1 {
+                        let dir = (*tpos - player_pos) / *dist;
+                        apply_rig_impulse(
+                            rig,
+                            &mut self.rigid_body_set,
+                            (dir * 10.0 + Vector3::new(0.0, 3.0, 0.0)) * 0.45,
+                            0.35,
+                        );
+                        if let Some(target) = self.players.get_mut(pid) {
+                            target.state = BMPlayerState::Stunned;
+                            target.stun_timer = 0.45;
+                            target.muscle_strength = 0.3;
+                        }
+                        dizzy_hits.push((*pid, 15.0));
+                    }
+                }
+            }
+            "gai" => {
+                for (pid, rig, tpos, dist) in &target_data {
+                    if *dist < 2.4 && *dist > 0.1 {
+                        let dir = (*tpos - player_pos) / *dist;
+                        apply_rig_impulse(
+                            rig,
+                            &mut self.rigid_body_set,
+                            (dir * 15.0 + Vector3::new(0.0, 2.0, 0.0)) * 0.45,
+                            0.4,
+                        );
+                        dizzy_hits.push((*pid, 16.0));
+                    }
+                }
+            }
+            "bot" => {
+                for (pid, rig, tpos, dist) in &target_data {
+                    if *dist < 3.0 && *dist > 0.1 {
+                        let dir = (*tpos - player_pos) / *dist;
+                        apply_rig_impulse(
+                            rig,
+                            &mut self.rigid_body_set,
+                            (dir * 9.0 + Vector3::new(0.0, 7.0, 0.0)) * 0.45,
+                            0.35,
+                        );
+                        dizzy_hits.push((*pid, 10.0));
+                    }
+                }
+            }
+            "li" => {
+                if let Some(body_mut) = self.rigid_body_set.get_mut(body_handle) {
+                    let vel = *body_mut.linvel();
+                    body_mut.set_linvel(
+                        Vector3::new(look_dir.x * 10.0, vel.y, look_dir.z * 10.0),
+                        true,
+                    );
+                }
+                for (pid, rig, tpos, dist) in &target_data {
+                    if *dist < 3.0 && *dist > 0.1 {
+                        let dir = (*tpos - player_pos) / *dist;
+                        if dir.dot(&look_dir) >= 0.25 {
+                            apply_rig_impulse(
+                                rig,
+                                &mut self.rigid_body_set,
+                                (dir * 11.0 + Vector3::new(0.0, 3.0, 0.0)) * 0.45,
+                                0.35,
+                            );
+                            dizzy_hits.push((*pid, 14.0));
+                        }
+                    }
+                }
+            }
+            "mai" => {
+                for (pid, rig, tpos, dist) in &target_data {
+                    if *dist < 2.8 && *dist > 0.1 {
+                        let dir = (*tpos - player_pos) / *dist;
+                        if dir.dot(&look_dir) >= 0.1 {
+                            apply_rig_impulse(
+                                rig,
+                                &mut self.rigid_body_set,
+                                (dir * 14.0 + Vector3::new(0.0, 4.0, 0.0)) * 0.5,
+                                0.45,
+                            );
+                            if let Some(target) = self.players.get_mut(pid) {
+                                target.state = BMPlayerState::Stunned;
+                                target.stun_timer = 0.8;
+                                target.muscle_strength = 0.3;
+                            }
+                            dizzy_hits.push((*pid, 22.0));
+                        }
+                    }
+                }
+            }
             _ => {}
         }
 

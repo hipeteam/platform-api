@@ -19,8 +19,8 @@ fn advance_to_scramble(world: &mut BMWorld) {
 }
 
 #[test]
-fn test_pose_library_embeds_all_43_clips_30fps_12_bones() {
-    assert_eq!(ClipId::ALL.len(), 43);
+fn test_pose_library_embeds_all_49_clips_30fps_12_bones() {
+    assert_eq!(ClipId::ALL.len(), 49);
     for clip_id in ClipId::ALL {
         let clip = get_clip(clip_id);
         assert_eq!(clip.fps, 30, "clip {:?} must be 30fps", clip_id);
