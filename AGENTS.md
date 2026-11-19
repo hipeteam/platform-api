@@ -119,3 +119,10 @@ All skills in `.agents/skills/` are formatted in universal Markdown (`SKILL.md`)
   - Rust crates, routes, protocol schemas (`ts-rs`), and DB queries agree with `platform-web`.
   - All Rust CI parity checks (`fmt`, `clippy -D warnings`, `cargo test --workspace`, `wasm32` check) pass locally before pushing (`git push --no-verify` is forbidden).
   - No secret, internal panic/exception, raw SQL, or unsafe provider response is exposed.
+
+## 8. Conventions established (current session)
+
+- **Ticket signing without panics:** `core-auth::sign_ticket_payload` and `verify_and_consume_ticket` now propagate HMAC construction errors via `?` (`AuthError::TokenGeneration`) instead of `.expect()`/`.unwrap()` (Phase 1).
+- **`is_latest` conflict retry:** `svc-versions::create_version` retries specifically on the `uq_versions_product_single_latest` partial-unique conflict; a `(product_slug, version_number)` duplicate fails fast (Phase 1).
+- **No write on GET:** `svc-versions::latest_version` backfills `download_url` in memory only and never persists on a read path (Phase 1; locked in by regression test).
+- **Auth store matrix:** documented at `docs/AUTH_STORE_MATRIX.md` (which token/credential authorizes which route, backend + frontend) (Phase 7).

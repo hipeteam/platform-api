@@ -105,6 +105,17 @@ fn fail_store(err: StoreError) -> Response {
     }
 }
 
+/// Whether a uniqueness conflict is on the single-`is_latest` partial unique
+/// index (`uq_versions_product_single_latest`), which a clear-and-retry can
+/// resolve, as opposed to the `(product_slug, version_number)` unique index
+/// (a genuine duplicate that no amount of retrying can fix).
+fn is_single_latest_conflict(err: &StoreError) -> bool {
+    matches!(
+        err,
+        StoreError::Conflict(msg) if msg.contains("uq_versions_product_single_latest")
+    )
+}
+
 fn is_admin_role(role: &str) -> bool {
     matches!(
         role.to_ascii_lowercase().as_str(),
@@ -535,23 +546,12 @@ async fn latest_version(
         Err(e) => return fail_store(e),
     };
 
-    // Backfill download_url when missing.
+    // Backfill download_url in memory only; never write on a read path.
     let row = if row.download_url.is_none() {
         let url = build_download_url(&row.version_number, &slug);
-        match state
-            .store
-            .update(
-                row.id,
-                &VersionPatch {
-                    download_url: Some(url),
-                    ..Default::default()
-                },
-                None,
-            )
-            .await
-        {
-            Ok(Some(updated)) => updated,
-            _ => row,
+        VersionRow {
+            download_url: Some(url),
+            ..row
         }
     } else {
         row
@@ -724,12 +724,6 @@ async fn create_version(
         }
     }
 
-    if is_latest {
-        if let Err(e) = state.store.clear_latest(&product_slug, None).await {
-            return fail_store(e);
-        }
-    }
-
     let changelog_owned = body
         .changelog
         .as_deref()
@@ -737,7 +731,7 @@ async fn create_version(
         .unwrap_or_default();
 
     let new_version = OwnedVersionInput {
-        product_slug,
+        product_slug: product_slug.clone(),
         name: canonical_name,
         description: body.description,
         version_number,
@@ -746,15 +740,52 @@ async fn create_version(
         download_url: canonical_url,
     };
 
-    match state
-        .store
-        .insert_with_changelog(&new_version, &changelog_owned)
-        .await
-    {
-        Ok(row) => match load_full(&*state.store, row).await {
-            Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
-            Err(e) => fail_store(e),
-        },
+    let mut last_err = None;
+    let mut created = None;
+    let mut attempt = 0usize;
+    let max_attempts = 3;
+    while created.is_none() && attempt < max_attempts {
+        attempt += 1;
+        if is_latest {
+            if let Err(e) = state.store.clear_latest(&product_slug, None).await {
+                return fail_store(e);
+            }
+        }
+        match state
+            .store
+            .insert_with_changelog(&new_version, &changelog_owned)
+            .await
+        {
+            Ok(row) => created = Some(row),
+            Err(e) => {
+                // Only the single-`is_latest` partial-unique index conflict
+                // (`uq_versions_product_single_latest`) can be resolved by
+                // clearing the previous latest and retrying: a concurrent
+                // transaction may have claimed `is_latest` between
+                // `clear_latest` and this insert. A `(product_slug,
+                // version_number)` duplicate is a real conflict that no amount
+                // of retrying can fix, so fail fast.
+                let retryable =
+                    matches!(e, StoreError::Conflict(_)) && is_single_latest_conflict(&e);
+                if retryable {
+                    last_err = Some(e);
+                    continue;
+                }
+                return fail_store(e);
+            }
+        }
+    }
+    let row = match created {
+        Some(r) => r,
+        None => {
+            return fail_store(
+                last_err.unwrap_or_else(|| StoreError::Conflict("insert failed".into())),
+            )
+        }
+    };
+
+    match load_full(&*state.store, row).await {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
         Err(e) => fail_store(e),
     }
 }
@@ -1533,5 +1564,72 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn is_single_latest_conflict_detects_partial_unique_index() {
+        use repo::StoreError;
+        let latest = StoreError::Conflict(
+            "duplicate key value violates unique constraint \"uq_versions_product_single_latest\""
+                .to_string(),
+        );
+        let version = StoreError::Conflict(
+            "duplicate key value violates unique constraint \"uq_versions_product_version_number\""
+                .to_string(),
+        );
+        let db = StoreError::Db(sqlx::Error::RowNotFound);
+        assert!(is_single_latest_conflict(&latest));
+        assert!(!is_single_latest_conflict(&version));
+        assert!(!is_single_latest_conflict(&db));
+    }
+
+    #[tokio::test]
+    async fn latest_get_backfills_download_url_in_memory_only() {
+        let store = Arc::new(InMemoryVersionsStore::default());
+        let auth = test_auth();
+        let app = test_app(store.clone(), Some(auth.clone()));
+
+        // Seed a latest row with no download_url (simulating a legacy row).
+        {
+            let mut guard = store.inner.lock().unwrap();
+            let id = guard.next_id;
+            guard.next_id += 1;
+            guard.versions.push(VersionRow {
+                id,
+                product_slug: "backlog2redmine".to_string(),
+                name: "B2R v1.0.0".to_string(),
+                description: None,
+                version_number: "1.0.0".to_string(),
+                is_latest: true,
+                release_date: None,
+                download_url: None,
+                created_at: Utc::now(),
+                updated_at: None,
+            });
+        }
+
+        let (status, latest) = send_json(
+            &app,
+            "GET",
+            "/api/versions/latest?product=b2r",
+            None,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            latest["download_url"],
+            "https://github.com/conghiep1997/b2r/releases/download/v1.0.0/Backlog2Redmine-v1.0.0.zip"
+        );
+
+        // No write on GET: the persisted row still has no download_url.
+        let guard = store.inner.lock().unwrap();
+        let row = guard
+            .versions
+            .iter()
+            .find(|v| v.product_slug == "backlog2redmine" && v.version_number == "1.0.0")
+            .unwrap();
+        assert_eq!(row.download_url, None);
     }
 }
