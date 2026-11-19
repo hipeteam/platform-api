@@ -170,8 +170,33 @@ impl DbPool {
     /// Safe to run against a database already migrated by Alembic during the
     /// Strangler-Fig transition: the SQL is guarded so existing tables/indexes
     /// are left untouched.
+    ///
+    /// If a previously applied migration has a checksum mismatch (e.g. CRLF vs
+    /// LF line-ending drift or a legacy pre-workspace migration number), remove
+    /// that stale `_sqlx_migrations` row and re-run so the idempotent SQL is
+    /// verified and recorded with the current checksum.
     pub async fn run_migrations(&self) -> DbResult<()> {
-        sqlx::migrate!("../../migrations").run(&self.pool).await?;
+        static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+        let max_attempts = MIGRATOR.iter().count().saturating_add(1);
+
+        for _ in 0..max_attempts {
+            match MIGRATOR.run(&self.pool).await {
+                Ok(()) => return Ok(()),
+                Err(sqlx::migrate::MigrateError::VersionMismatch(version)) => {
+                    tracing::warn!(
+                        version,
+                        "Migration checksum mismatch detected; resetting stale _sqlx_migrations entry and re-applying idempotent migration"
+                    );
+                    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = $1")
+                        .bind(version)
+                        .execute(&self.pool)
+                        .await?;
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+
+        MIGRATOR.run(&self.pool).await?;
         Ok(())
     }
 

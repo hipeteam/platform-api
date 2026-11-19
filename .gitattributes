@@ -1,0 +1,2 @@
+# Keep SQL migrations on LF so sqlx SHA-384 checksums match across Windows and Linux/Docker.
+*.sql text eol=lf
