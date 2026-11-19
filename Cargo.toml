@@ -89,5 +89,11 @@ debug = 1
 [profile.dev.package."*"]
 debug = false
 
+[profile.dev.package.rapier3d]
+opt-level = 2
+
+[profile.dev.package.nalgebra]
+opt-level = 2
+
 [profile.test]
 debug = 1
