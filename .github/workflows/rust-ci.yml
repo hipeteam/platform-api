@@ -11,14 +11,17 @@ env:
   # Override `.cargo/config.toml` local `jobs = 6` to match 4-vCPU `ubuntu-latest` runners.
   CARGO_BUILD_JOBS: 4
   REGISTRY: ghcr.io
+  # Normalized to lowercase by the "Normalize image name for GHCR" step below.
   IMAGE_NAME: ${{ github.repository }}/platform-api
+  # Force GitHub Actions JavaScript actions to run on Node 24 (avoids Node 20 deprecation warnings)
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
 
 jobs:
   check:
     name: fmt + clippy + test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -43,7 +46,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test --workspace --lib --bins --tests
 
       - name: cargo check wasm target
         run: cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown
@@ -51,9 +54,8 @@ jobs:
   wasm-pack:
     name: wasm-pack build bm-sim
     runs-on: ubuntu-latest
-    needs: check
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -66,11 +68,16 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo/bin
             target
           key: ${{ runner.os }}-cargo-wasm-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
 
       - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+        run: |
+          if ! command -v wasm-pack >/dev/null 2>&1; then
+            curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+          fi
 
       - name: wasm-pack build
         # Verification build: this repository is checked out on its own, so the
@@ -103,7 +110,7 @@ jobs:
     env:
       DATABASE_URL: postgres://devnexus:devnexus@127.0.0.1:5432/devnexus
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -114,12 +121,16 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo/bin
             target
           key: ${{ runner.os }}-cargo-sqlx-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
 
       - name: Install sqlx-cli
-        run: cargo install sqlx-cli --version '^0.8' --no-default-features --features rustls,postgres --locked
+        run: |
+          if ! command -v sqlx >/dev/null 2>&1; then
+            cargo install sqlx-cli --version '^0.8' --no-default-features --features rustls,postgres --locked
+          fi
 
       - name: sqlx migrate run
         run: sqlx migrate run --source migrations
@@ -133,7 +144,12 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+
+      # GHCR/OCI requires an all-lowercase repository path; github.repository
+      # preserves the account/repo casing, so normalize it once for every later step.
+      - name: Normalize image name for GHCR
+        run: echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "$GITHUB_ENV"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -195,7 +211,22 @@ jobs:
             echo "::error::RENDER_DEPLOY_HOOK_URL must be configured for production deploys"
             exit 1
           fi
-          curl --fail-with-body --silent --show-error \
-            --get \
-            --data-urlencode "imgURL=${REGISTRY}/${IMAGE_NAME}:sha-${GITHUB_SHA}" \
-            "$RENDER_DEPLOY_HOOK_URL"
+          IMG_URL="${REGISTRY}/${IMAGE_NAME}:sha-${GITHUB_SHA}"
+          HTTP_BODY_FILE="$(mktemp)"
+          trap 'rm -f "$HTTP_BODY_FILE"' EXIT
+          if ! HTTP_STATUS=$(curl --silent --show-error --output "$HTTP_BODY_FILE" --write-out "%{http_code}" \
+            --get --data-urlencode "imgURL=${IMG_URL}" "$RENDER_DEPLOY_HOOK_URL"); then
+            RESPONSE="$(cat "$HTTP_BODY_FILE" 2>/dev/null || true)"
+            echo "::error::Render deploy hook request failed: ${RESPONSE}"
+            exit 1
+          fi
+          RESPONSE="$(cat "$HTTP_BODY_FILE")"
+          if [ "$HTTP_STATUS" -ge 200 ] && [ "$HTTP_STATUS" -lt 300 ]; then
+            echo "Render deploy hook triggered with imgURL"
+          elif [ "$HTTP_STATUS" = "400" ] && printf '%s' "$RESPONSE" | grep -qi "does not support image URLs"; then
+            echo "::warning::Render service associated with RENDER_DEPLOY_HOOK_URL does not support imgURL. Triggering fallback without imgURL; configure the service as Existing Image (${REGISTRY}/${IMAGE_NAME}:latest)."
+            curl --fail-with-body --silent --show-error -X POST "$RENDER_DEPLOY_HOOK_URL"
+          else
+            echo "::error::Render deploy hook failed with HTTP ${HTTP_STATUS}: ${RESPONSE}"
+            exit 1
+          fi

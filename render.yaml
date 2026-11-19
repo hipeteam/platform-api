@@ -12,7 +12,7 @@ services:
     name: dev-tool-platform-backend
     runtime: image
     image:
-      url: ghcr.io/hipeteam/platform-api/platform-api:latest
+      url: ghcr.io/conghiep1997/platform-api/platform-api:latest
       creds:
         fromRegistryCreds:
           name: ghcr-platform-api
