@@ -365,13 +365,13 @@ impl AuthService {
             .ok()
     }
 
-    fn sign_ticket_payload(&self, payload_json: &str) -> String {
+    fn sign_ticket_payload(&self, payload_json: &str) -> AuthResult<String> {
         let body = Self::b64url_encode(payload_json.as_bytes());
-        let mut mac =
-            HmacSha256::new_from_slice(&self.ticket_secret).expect("HMAC can take key of any size");
+        let mut mac = HmacSha256::new_from_slice(&self.ticket_secret)
+            .map_err(|e| AuthError::TokenGeneration(e.to_string()))?;
         mac.update(body.as_bytes());
         let sig = mac.finalize().into_bytes();
-        format!("{}.{}", body, Self::b64url_encode(&sig))
+        Ok(format!("{}.{}", body, Self::b64url_encode(&sig)))
     }
 
     pub async fn issue_ticket(
@@ -401,7 +401,7 @@ impl AuthService {
         });
 
         let payload_json = serde_json::to_string(&payload)?;
-        let token = self.sign_ticket_payload(&payload_json);
+        let token = self.sign_ticket_payload(&payload_json)?;
 
         db.issue_ticket(&nonce, room_id, subject_id, expires_at)
             .await?;
@@ -423,8 +423,8 @@ impl AuthService {
         let body = parts[0];
         let sig_part = parts[1];
 
-        let mut mac =
-            HmacSha256::new_from_slice(&self.ticket_secret).expect("HMAC can take key of any size");
+        let mut mac = HmacSha256::new_from_slice(&self.ticket_secret)
+            .map_err(|e| AuthError::TokenGeneration(e.to_string()))?;
         mac.update(body.as_bytes());
         let expected_sig = mac.finalize().into_bytes();
 
@@ -684,7 +684,7 @@ mod tests {
         let svc = test_auth_service();
         let payload = serde_json::json!({"sub": "u1", "roomId": "r1", "roomCode": "ABC"});
         let payload_json = serde_json::to_string(&payload).unwrap();
-        let token = svc.sign_ticket_payload(&payload_json);
+        let token = svc.sign_ticket_payload(&payload_json).unwrap();
         let parts: Vec<&str> = token.splitn(2, '.').collect();
         assert_eq!(parts.len(), 2, "token must have body.signature");
 

@@ -1,4 +1,4 @@
-﻿-- 0014_rls_and_index_hardening.sql
+-- 0014_rls_and_index_hardening.sql
 -- Wave 7 Supabase hardening:
 --   (a) enable RLS on all public tables (deny-all for anon/authenticated; owner/sqlx unaffected)
 --   (b) add 6 missing foreign-key indexes (Supabase Performance Advisor)
