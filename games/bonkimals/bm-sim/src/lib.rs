@@ -1740,7 +1740,7 @@ impl BMWorld {
                 return;
             }
             player.dizzy = (player.dizzy + amount).clamp(0.0, 100.0);
-            player.dizzy_decay_delay = 1.1;
+            player.dizzy_decay_delay = 0.65;
             if player.dizzy >= 100.0 {
                 became_ko = true;
             }
@@ -1751,7 +1751,7 @@ impl BMWorld {
     }
 
     fn enter_ko_sleep(&mut self, player_id: Uuid) {
-        let ko_duration = self.rng.gen_range(3.0..=5.0);
+        let ko_duration = self.rng.gen_range(1.4..=2.2);
         self.release_hand_grab(player_id, true);
         self.release_hand_grab(player_id, false);
         let dropped_item = self

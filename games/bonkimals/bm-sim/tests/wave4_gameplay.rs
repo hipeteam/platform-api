@@ -289,8 +289,8 @@ fn test_all_7_combat_moves_and_ally_wake_up() {
     team_world.apply_contact_dizzy(ally2, 100.0).unwrap();
     let ko_initial = team_world.snapshot().players[&ally2].ko_remaining;
     assert!(
-        ko_initial >= 3.0,
-        "KO sleep should last 3-5s (got {ko_initial})"
+        (1.4..=2.2).contains(&ko_initial),
+        "KO sleep should last 1.4-2.2s (got {ko_initial})"
     );
     assert_eq!(team_world.snapshot().players[&ally2].muscle_strength, 0.0);
 
@@ -424,7 +424,7 @@ fn test_contact_force_dizzy_to_ko_sleep_and_recovery() {
     world.step(vec![]).unwrap();
     let ko_snap = world.snapshot();
     let bp = &ko_snap.players[&b];
-    assert!(bp.ko_remaining >= 2.8 && bp.ko_remaining <= 5.0);
+    assert!(bp.ko_remaining >= 1.2 && bp.ko_remaining <= 2.2);
     assert_eq!(bp.muscle_strength, 0.0);
 
     // After KO sleep finishes (>5s = 320 ticks) + recovery (0.8s = 48 ticks), B wakes cleanly
