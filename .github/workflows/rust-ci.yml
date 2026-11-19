@@ -20,6 +20,9 @@ jobs:
   check:
     name: fmt + clippy + test
     runs-on: ubuntu-latest
+    env:
+      # Use lld only for native Linux targets (leaves wasm32-unknown-unknown untouched).
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@v6
 
@@ -29,15 +32,13 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
 
-      - name: Cache cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+      - name: Install lld & cargo-nextest
+        uses: taiki-e/install-action@nextest
+      - name: Install lld linker
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends lld
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
 
       - name: cargo fmt
         run: cargo fmt --all -- --check
@@ -45,8 +46,8 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: cargo test
-        run: cargo test --workspace --lib --bins --tests
+      - name: cargo nextest
+        run: cargo nextest run --workspace --lib --bins --tests
 
       - name: cargo check wasm target
         run: cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown
