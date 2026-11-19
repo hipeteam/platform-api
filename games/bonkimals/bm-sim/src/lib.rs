@@ -970,6 +970,12 @@ impl BMWorld {
             muscle_strength: 1.0,
             dizzy: 0.0,
             ko_remaining: 0.0,
+            ko_count: 0,
+            invuln_timer: 0.0,
+            is_blocking: false,
+            roll_timer: 0.0,
+            roll_cooldown: 0.0,
+            last_attacker_id: None,
             dizzy_decay_delay: 0.0,
             slap_charge_time: 0.0,
             slap_was_held: false,
@@ -1105,6 +1111,12 @@ impl BMWorld {
             player.round_wins = 0;
             player.dizzy = 0.0;
             player.ko_remaining = 0.0;
+            player.ko_count = 0;
+            player.invuln_timer = 0.0;
+            player.is_blocking = false;
+            player.roll_timer = 0.0;
+            player.roll_cooldown = 0.0;
+            player.last_attacker_id = None;
         }
         self.party_cup = PartyCupState::default();
         self.candy_rush.team_scores = [0, 0];
@@ -1417,7 +1429,30 @@ impl BMWorld {
             .unwrap_or(false);
 
         if !is_hanging {
-            let current_speed = if input.flags.contains(BMInputFlags::DASH) {
+            // Block (guard) & Roll dodge
+            let wants_block = input.flags.contains(BMInputFlags::BLOCK);
+            let mut is_rolling = false;
+            if let Some(player) = self.players.get_mut(&player_id) {
+                if input.flags.contains(BMInputFlags::ROLL)
+                    && player.roll_cooldown <= 0.0
+                    && player.stamina >= STAMINA_ROLL_COST
+                {
+                    player.stamina -= STAMINA_ROLL_COST;
+                    player.roll_timer = ROLL_IFRAME_SECS;
+                    player.invuln_timer = player.invuln_timer.max(ROLL_IFRAME_SECS);
+                    player.roll_cooldown = ROLL_COOLDOWN_SECS;
+                    player.is_blocking = false;
+                    player.state = BMPlayerState::Dashing;
+                }
+                is_rolling = player.roll_timer > 0.0;
+                player.is_blocking = !is_rolling && wants_block && player.stamina > 0.0;
+            }
+
+            let current_speed = if is_rolling {
+                ROLL_SPEED
+            } else if self.players.get(&player_id).is_some_and(|p| p.is_blocking) {
+                MOVE_SPEED * 0.45
+            } else if input.flags.contains(BMInputFlags::DASH) {
                 if let Some(player) = self.players.get_mut(&player_id) {
                     if player.stamina >= STAMINA_DASH_COST && player.dash_cooldown <= 0.0 {
                         player.stamina -= STAMINA_DASH_COST;
@@ -1728,6 +1763,10 @@ impl BMWorld {
     }
 
     fn add_player_dizzy(&mut self, player_id: Uuid, amount: f32) {
+        self.add_player_dizzy_from(player_id, amount, None);
+    }
+
+    fn add_player_dizzy_from(&mut self, player_id: Uuid, amount: f32, attacker_id: Option<Uuid>) {
         if amount <= 0.0 {
             return;
         }
@@ -1736,11 +1775,28 @@ impl BMWorld {
             if player.state == BMPlayerState::Eliminated
                 || player.state == BMPlayerState::Ghost
                 || player.ko_remaining > 0.0
+                || player.invuln_timer > 0.0
             {
                 return;
             }
-            player.dizzy = (player.dizzy + amount).clamp(0.0, 100.0);
-            player.dizzy_decay_delay = 0.65;
+            if let Some(aid) = attacker_id {
+                player.last_attacker_id = Some(aid);
+            }
+            let effective_amount = if player.is_blocking {
+                let block_stamina_cost = amount * 0.5;
+                player.stamina = (player.stamina - block_stamina_cost).max(0.0);
+                if player.stamina <= 0.0 {
+                    // Guard break!
+                    player.is_blocking = false;
+                    player.stun_timer = player.stun_timer.max(0.6);
+                    player.state = BMPlayerState::Stunned;
+                }
+                amount * 0.30
+            } else {
+                amount
+            };
+            player.dizzy = (player.dizzy + effective_amount).clamp(0.0, 100.0);
+            player.dizzy_decay_delay = 1.0;
             if player.dizzy >= 100.0 {
                 became_ko = true;
             }
@@ -1751,7 +1807,22 @@ impl BMWorld {
     }
 
     fn enter_ko_sleep(&mut self, player_id: Uuid) {
-        let ko_duration = self.rng.gen_range(1.4..=2.2);
+        let (ko_duration, attacker_id) = {
+            if let Some(p) = self.players.get_mut(&player_id) {
+                p.ko_count = p.ko_count.saturating_add(1);
+                let dur = (3.0 + (p.ko_count.saturating_sub(1) as f32) * 0.8).clamp(3.0, 5.0);
+                (dur, p.last_attacker_id)
+            } else {
+                (3.0, None)
+            }
+        };
+        if let Some(aid) = attacker_id {
+            if aid != player_id {
+                if let Some(attacker) = self.players.get_mut(&aid) {
+                    attacker.score = attacker.score.saturating_add(3);
+                }
+            }
+        }
         self.release_hand_grab(player_id, true);
         self.release_hand_grab(player_id, false);
         let dropped_item = self
@@ -1770,6 +1841,7 @@ impl BMWorld {
             player.dizzy = 100.0;
             player.ko_remaining = ko_duration;
             player.stun_timer = ko_duration;
+            player.is_blocking = false;
             player.muscle_strength = 0.0;
             player.upright_correction = 0.0;
             player.state = BMPlayerState::Ragdoll;
@@ -1840,6 +1912,16 @@ impl BMWorld {
         }
 
         if let Some(p) = self.players.get_mut(&attacker_id) {
+            let stamina_cost = match mv {
+                CombatMove::ChargedPunch => STAMINA_CHARGED_PUNCH_COST,
+                CombatMove::Dropkick => STAMINA_DROPKICK_COST,
+                CombatMove::Headbutt => STAMINA_HEADBUTT_COST,
+                CombatMove::Kick => STAMINA_KICK_COST,
+                _ => 0.0,
+            };
+            if stamina_cost > 0.0 {
+                p.stamina = (p.stamina - stamina_cost).max(0.0);
+            }
             p.last_slap_time = SLAP_COOLDOWN;
             p.active_move = Some(mv);
             p.active_move_timer = 0.0;
@@ -1895,6 +1977,14 @@ impl BMWorld {
 
         let hit_any = !targets.is_empty();
         for (target_id, rig, force_dir) in targets {
+            let (is_invuln, is_blocking) = self
+                .players
+                .get(&target_id)
+                .map(|p| (p.invuln_timer > 0.0, p.is_blocking))
+                .unwrap_or((false, false));
+            if is_invuln {
+                continue;
+            }
             let mut impulse = if pull_force > 0.0 {
                 -force_dir * pull_force + Vector3::new(0.0, lift_y, 0.0)
             } else {
@@ -1903,28 +1993,33 @@ impl BMWorld {
             if mv == CombatMove::Kick {
                 impulse *= 0.85;
             }
+            if is_blocking {
+                impulse *= 0.30;
+            }
             apply_rig_impulse(&rig, &mut self.rigid_body_set, impulse * 0.45, 0.8);
-            if mv == CombatMove::Kick {
+            if mv == CombatMove::Kick && !is_blocking {
                 for leg in [rig.shin_l, rig.shin_r] {
                     if let Some(lb) = self.rigid_body_set.get_mut(leg) {
                         lb.apply_impulse(force_dir * 3.5, true);
                     }
                 }
             }
-            if let Some(target_player_mut) = self.players.get_mut(&target_id) {
-                if target_player_mut.ko_remaining <= 0.0 {
-                    target_player_mut.state = if force > 15.0 {
-                        BMPlayerState::Ragdoll
-                    } else {
-                        BMPlayerState::Tumbling
-                    };
-                    target_player_mut.stun_timer = if force > 15.0 { 0.75 } else { 0.6 };
-                    target_player_mut.upright_correction = 0.0;
-                    target_player_mut.muscle_strength =
-                        default_target_muscle_strength(target_player_mut.state);
+            if !is_blocking {
+                if let Some(target_player_mut) = self.players.get_mut(&target_id) {
+                    if target_player_mut.ko_remaining <= 0.0 {
+                        target_player_mut.state = if force > 15.0 {
+                            BMPlayerState::Ragdoll
+                        } else {
+                            BMPlayerState::Tumbling
+                        };
+                        target_player_mut.stun_timer = if force > 15.0 { 0.75 } else { 0.6 };
+                        target_player_mut.upright_correction = 0.0;
+                        target_player_mut.muscle_strength =
+                            default_target_muscle_strength(target_player_mut.state);
+                    }
                 }
             }
-            self.add_player_dizzy(target_id, dizzy_gain);
+            self.add_player_dizzy_from(target_id, dizzy_gain, Some(attacker_id));
         }
 
         if hit_any {
@@ -2915,9 +3010,14 @@ impl BMWorld {
             return Ok(());
         }
 
+        let skill_cd = match plushie_type.as_str() {
+            "bu" | "bo" => 16.0,
+            "mai" | "suong" | "bang" => 14.0,
+            _ => 12.0,
+        };
         if let Some(player) = self.players.get_mut(&player_id) {
             player.stamina -= 20.0;
-            player.skill_cooldown = 10.0;
+            player.skill_cooldown = skill_cd;
             player.active_clip_override = Some((ClipId::for_species_skill(plushie_type), 0.0));
         }
 
@@ -2941,6 +3041,7 @@ impl BMWorld {
                 **pid != player_id
                     && p.state != BMPlayerState::Eliminated
                     && p.state != BMPlayerState::Ghost
+                    && p.invuln_timer <= 0.0
                     && !(self.team_mode && shooter_team.is_some() && p.team_id == shooter_team)
             })
             .filter_map(|(pid, target)| {
@@ -3271,7 +3372,7 @@ impl BMWorld {
         }
 
         for (pid, amt) in dizzy_hits {
-            self.add_player_dizzy(pid, amt);
+            self.add_player_dizzy_from(pid, amt.min(40.0), Some(player_id));
         }
 
         Ok(())
@@ -3405,6 +3506,15 @@ impl BMWorld {
             if player.dash_cooldown > 0.0 {
                 player.dash_cooldown -= FIXED_TIMESTEP;
             }
+            if player.roll_cooldown > 0.0 {
+                player.roll_cooldown = (player.roll_cooldown - FIXED_TIMESTEP).max(0.0);
+            }
+            if player.roll_timer > 0.0 {
+                player.roll_timer = (player.roll_timer - FIXED_TIMESTEP).max(0.0);
+            }
+            if player.invuln_timer > 0.0 {
+                player.invuln_timer = (player.invuln_timer - FIXED_TIMESTEP).max(0.0);
+            }
             if player.skill_cooldown > 0.0 {
                 player.skill_cooldown -= FIXED_TIMESTEP;
             }
@@ -3438,7 +3548,8 @@ impl BMWorld {
                 player.stun_timer = player.ko_remaining;
                 player.muscle_strength = 0.0;
                 if player.ko_remaining <= 0.0 {
-                    player.dizzy = 0.0;
+                    player.dizzy = KO_WAKEUP_DIZZY;
+                    player.invuln_timer = KO_WAKEUP_INVULN_SECS;
                     player.recovery_start_muscle = 0.0;
                     player.state = BMPlayerState::Recovering;
                     player.recovery_timer = RECOVERY_DURATION_SECS;
@@ -3477,7 +3588,15 @@ impl BMWorld {
             if player.mash_accumulator > 0.0 {
                 player.mash_accumulator = (player.mash_accumulator - 2.0 * FIXED_TIMESTEP).max(0.0);
             }
-            if player.stamina < player.max_stamina {
+            if player.is_blocking {
+                player.stamina =
+                    (player.stamina - STAMINA_BLOCK_DRAIN_PER_SEC * FIXED_TIMESTEP).max(0.0);
+                if player.stamina <= 0.0 {
+                    player.is_blocking = false;
+                    player.stun_timer = player.stun_timer.max(0.6);
+                    player.state = BMPlayerState::Stunned;
+                }
+            } else if player.stamina < player.max_stamina {
                 player.stamina =
                     (player.stamina + STAMINA_REGEN_RATE * FIXED_TIMESTEP).min(player.max_stamina);
             }

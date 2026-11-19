@@ -10,6 +10,17 @@ pub const PLAYER_CAPSULE_HALF_HEIGHT: f32 = 1.0;
 pub const MAX_STAMINA: f32 = 100.0;
 pub const STAMINA_REGEN_RATE: f32 = 15.0;
 pub const STAMINA_DASH_COST: f32 = 30.0;
+pub const STAMINA_KICK_COST: f32 = 10.0;
+pub const STAMINA_HEADBUTT_COST: f32 = 15.0;
+pub const STAMINA_CHARGED_PUNCH_COST: f32 = 20.0;
+pub const STAMINA_DROPKICK_COST: f32 = 25.0;
+pub const STAMINA_ROLL_COST: f32 = 15.0;
+pub const STAMINA_BLOCK_DRAIN_PER_SEC: f32 = 18.0;
+pub const KO_WAKEUP_DIZZY: f32 = 40.0;
+pub const KO_WAKEUP_INVULN_SECS: f32 = 1.5;
+pub const ROLL_IFRAME_SECS: f32 = 0.3;
+pub const ROLL_COOLDOWN_SECS: f32 = 0.8;
+pub const ROLL_SPEED: f32 = 13.0;
 pub const MOVE_SPEED: f32 = 6.0;
 pub const DASH_SPEED: f32 = 18.0;
 pub const JUMP_IMPULSE: f32 = 8.0;
@@ -336,6 +347,12 @@ pub struct PlayerPhysics {
     pub muscle_strength: f32,
     pub dizzy: f32,
     pub ko_remaining: f32,
+    pub ko_count: u32,
+    pub invuln_timer: f32,
+    pub is_blocking: bool,
+    pub roll_timer: f32,
+    pub roll_cooldown: f32,
+    pub last_attacker_id: Option<Uuid>,
     pub dizzy_decay_delay: f32,
     pub slap_charge_time: f32,
     pub slap_was_held: bool,

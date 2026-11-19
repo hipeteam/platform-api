@@ -216,11 +216,13 @@ pub fn compute_knockout_zone(
     let dur = round_duration.max(1.0);
     let elapsed_ratio = ((dur - round_time_remaining) / dur).clamp(0.0, 1.0);
 
-    // Shrink begins smoothly after 40% of round time (or final 30s).
-    let shrink_t = if round_time_remaining <= 30.0 && dur > 30.0 {
-        ((30.0 - round_time_remaining) / 30.0).clamp(0.0, 1.0)
+    // Sudden Death: shrink begins smoothly after 60s elapsed (final 30s of a 90s round,
+    // or final 1/3 for shorter rounds).
+    let sudden_death_window = (dur - 60.0).max(dur / 3.0).min(dur);
+    let shrink_t = if round_time_remaining <= sudden_death_window {
+        ((sudden_death_window - round_time_remaining) / sudden_death_window).clamp(0.0, 1.0)
     } else {
-        ((elapsed_ratio - 0.4) / 0.6).clamp(0.0, 1.0)
+        0.0
     };
 
     let min_half_x = (half_extents[0] * 0.38).max(2.2);

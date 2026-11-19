@@ -289,8 +289,8 @@ fn test_all_7_combat_moves_and_ally_wake_up() {
     team_world.apply_contact_dizzy(ally2, 100.0).unwrap();
     let ko_initial = team_world.snapshot().players[&ally2].ko_remaining;
     assert!(
-        (1.4..=2.2).contains(&ko_initial),
-        "KO sleep should last 1.4-2.2s (got {ko_initial})"
+        (3.0..=5.0).contains(&ko_initial),
+        "KO sleep should last 3.0-5.0s (got {ko_initial})"
     );
     assert_eq!(team_world.snapshot().players[&ally2].muscle_strength, 0.0);
 
@@ -424,7 +424,7 @@ fn test_contact_force_dizzy_to_ko_sleep_and_recovery() {
     world.step(vec![]).unwrap();
     let ko_snap = world.snapshot();
     let bp = &ko_snap.players[&b];
-    assert!(bp.ko_remaining >= 1.2 && bp.ko_remaining <= 2.2);
+    assert!(bp.ko_remaining >= 2.8 && bp.ko_remaining <= 5.0);
     assert_eq!(bp.muscle_strength, 0.0);
 
     // After KO sleep finishes (>5s = 320 ticks) + recovery (0.8s = 48 ticks), B wakes cleanly
@@ -1064,4 +1064,148 @@ fn test_ai_bots_3_tiers_and_world_restore_determinism() {
     let a = bincode::serialize(&world.snapshot()).unwrap();
     let b = bincode::serialize(&restored.snapshot()).unwrap();
     assert_eq!(a, b, "restored bot world must match byte-for-byte");
+}
+
+#[test]
+fn test_p1_block_guard_break_roll_iframes_and_ko_scaling() {
+    let mut world = BMWorld::new(BMMapId::VelvetValley, 3, 90.0, 901);
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    world
+        .add_player(
+            a,
+            "A".into(),
+            "bu".into(),
+            true,
+            Vector3::new(0.0, 1.0, 0.0),
+        )
+        .unwrap();
+    world
+        .add_player(
+            b,
+            "B".into(),
+            "com".into(),
+            false,
+            Vector3::new(1.0, 1.0, 0.0),
+        )
+        .unwrap();
+    advance_to_scramble(&mut world);
+
+    // 1. Block reduces incoming dizzy by 70%
+    let mut blk = ClientInput::new(b, 1, 0);
+    blk.flags = BMInputFlags::BLOCK;
+    world.step(vec![blk]).unwrap();
+    world.apply_contact_dizzy(b, 40.0).unwrap();
+    let blocked_dizzy = world.snapshot().players[&b].dizzy;
+    assert!(
+        (blocked_dizzy - 12.0).abs() < 1.0,
+        "Blocking should reduce 40 dizzy to ~12 (got {blocked_dizzy})"
+    );
+
+    // 2. Roll dodge grants i-frames that ignore dizzy
+    let mut roll = ClientInput::new(a, 1, 0);
+    roll.flags = BMInputFlags::ROLL;
+    roll.move_x = 1.0;
+    world.step(vec![roll]).unwrap();
+    world.apply_contact_dizzy(a, 50.0).unwrap();
+    assert_eq!(
+        world.snapshot().players[&a].dizzy,
+        0.0,
+        "Roll i-frames must ignore incoming dizzy"
+    );
+
+    // 3. Release block, then KO wake-up resets dizzy to 40 and grants 1.5s invulnerability (anti-chain-KO)
+    let mut unblk = ClientInput::new(b, 2, 0);
+    unblk.flags = BMInputFlags::NONE;
+    world.step(vec![unblk]).unwrap();
+    world.apply_contact_dizzy(b, 100.0).unwrap();
+    let ko1 = world.snapshot().players[&b].ko_remaining;
+    assert!(
+        (3.0..=3.1).contains(&ko1),
+        "First KO should be 3.0s (got {ko1})"
+    );
+    // Step 185 ticks (>3.0s) so B wakes up
+    for _ in 0..185 {
+        world.step(vec![]).unwrap();
+    }
+    let awake_dizzy = world.snapshot().players[&b].dizzy;
+    assert!(
+        (35.0..=41.0).contains(&awake_dizzy),
+        "Wake-up dizzy should reset to ~40 (got {awake_dizzy})"
+    );
+    // Immediate hit during 1.5s invuln should not add dizzy
+    world.apply_contact_dizzy(b, 80.0).unwrap();
+    assert!(
+        world.snapshot().players[&b].ko_remaining == 0.0,
+        "Wake-up invulnerability must prevent instant chain-KO"
+    );
+}
+
+#[test]
+fn test_p3_skills_cooldown_dizzy_cap_and_roll_counterplay() {
+    let mut world = BMWorld::new(BMMapId::VelvetValley, 3, 90.0, 903);
+    let caster = Uuid::new_v4();
+    let victim = Uuid::new_v4();
+    world
+        .add_player(
+            caster,
+            "Bu".into(),
+            "bu".into(),
+            true,
+            Vector3::new(0.0, 1.0, 0.0),
+        )
+        .unwrap();
+    world
+        .add_player(
+            victim,
+            "Com".into(),
+            "com".into(),
+            false,
+            Vector3::new(1.2, 1.0, 0.0),
+        )
+        .unwrap();
+    advance_to_scramble(&mut world);
+
+    // Roll dodge grants i-frames so Bu's skill misses completely
+    let mut roll = ClientInput::new(victim, 1, 0);
+    roll.flags = BMInputFlags::ROLL;
+    let mut skill = ClientInput::new(caster, 1, 0);
+    skill.flags = BMInputFlags::SKILL;
+    world.step(vec![roll, skill]).unwrap();
+    assert_eq!(
+        world.snapshot().players[&victim].dizzy,
+        0.0,
+        "Roll i-frames must counter skill hit"
+    );
+
+    // Fresh world: unblocked Bu skill caps dizzy at <= 40.0 (no one-shot KO)
+    let mut world2 = BMWorld::new(BMMapId::VelvetValley, 3, 90.0, 904);
+    world2
+        .add_player(
+            caster,
+            "Bu".into(),
+            "bu".into(),
+            true,
+            Vector3::new(0.0, 1.0, 0.0),
+        )
+        .unwrap();
+    world2
+        .add_player(
+            victim,
+            "Com".into(),
+            "com".into(),
+            false,
+            Vector3::new(1.2, 1.0, 0.0),
+        )
+        .unwrap();
+    advance_to_scramble(&mut world2);
+    let mut skill2 = ClientInput::new(caster, 1, 0);
+    skill2.flags = BMInputFlags::SKILL;
+    world2.step(vec![skill2]).unwrap();
+    let victim_dizzy = world2.snapshot().players[&victim].dizzy;
+    assert!(
+        victim_dizzy > 0.0 && victim_dizzy <= 40.0,
+        "Skill dizzy must be capped at <= 40 (got {victim_dizzy})"
+    );
+    assert_eq!(world2.snapshot().players[&victim].ko_remaining, 0.0);
 }

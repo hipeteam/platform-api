@@ -139,3 +139,46 @@ fn test_win_target_defaults_to_max_rounds() {
         "no players => empty podium"
     );
 }
+
+#[test]
+fn test_p2_bo3_90s_sudden_death_after_60s() {
+    use bm_sim::compute_knockout_zone;
+
+    let half = [6.0, 0.5, 4.0];
+    // At 50s elapsed (40s remaining in a 90s round), safe zone is still full size
+    let z_before = compute_knockout_zone(BMMapId::VelvetValley, half, 0.0, 90.0, 40.0);
+    assert!(
+        (z_before.max_x - 6.0).abs() < 0.01,
+        "Before 60s elapsed, arena should not shrink yet (got {})",
+        z_before.max_x
+    );
+
+    // At 75s elapsed (15s remaining in a 90s round), sudden death has shrunk safe zone
+    let z_during = compute_knockout_zone(BMMapId::VelvetValley, half, 0.0, 90.0, 15.0);
+    assert!(
+        z_during.max_x < 5.0,
+        "During sudden death (after 60s), arena must shrink (got {})",
+        z_during.max_x
+    );
+
+    // Bo3: max_rounds = 3, win_target = 2 ends as soon as a player reaches 2 round wins
+    let (mut world, p1, p2) = spawn_two();
+    world.set_win_target(2);
+    advance(&mut world, 200); // Countdown -> Scramble for round 1
+    drop_out(&mut world, p2);
+    advance(&mut world, 200);
+    assert_ne!(
+        world.snapshot().phase,
+        BMPhase::MatchEnd,
+        "1 win should not end Bo3"
+    );
+    advance(&mut world, 200); // Countdown -> Scramble for round 2
+    drop_out(&mut world, p2);
+    advance(&mut world, 200);
+    assert_eq!(
+        world.snapshot().phase,
+        BMPhase::MatchEnd,
+        "2 wins must end Bo3"
+    );
+    assert_eq!(world.snapshot().players[&p1].round_wins, 2);
+}

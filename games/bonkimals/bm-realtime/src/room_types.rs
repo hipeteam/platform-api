@@ -350,7 +350,7 @@ impl Default for RoomManagerConfig {
         Self {
             default_max_players: 8,
             default_max_rounds: 3,
-            default_round_duration: 120.0,
+            default_round_duration: 90.0,
             cleanup_interval_seconds: 60,
             stale_room_ttl_seconds: 300,
             host_migration_grace_seconds: 15,

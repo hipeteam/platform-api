@@ -140,6 +140,8 @@ bitflags! {
         const HEADBUTT = 1 << 18;
         const DROPKICK = 1 << 19;
         const WAKE_UP = 1 << 20;
+        const BLOCK = 1 << 21;
+        const ROLL = 1 << 22;
     }
 }
 

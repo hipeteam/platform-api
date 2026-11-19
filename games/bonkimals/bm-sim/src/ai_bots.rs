@@ -353,7 +353,9 @@ pub fn compute_bot_input(
                     }
                 }
                 BotDifficulty::Normal => {
-                    if bot.skill_cooldown <= 0.0
+                    if bot.dizzy >= 45.0 && bot.stamina >= 30.0 && phase_tick.is_multiple_of(12) {
+                        input.flags |= BMInputFlags::BLOCK;
+                    } else if bot.skill_cooldown <= 0.0
                         && bot.stamina >= 25.0
                         && phase_tick.is_multiple_of(35)
                     {
@@ -365,7 +367,18 @@ pub fn compute_bot_input(
                     }
                 }
                 BotDifficulty::Chaotic => {
-                    if bot.skill_cooldown <= 0.0
+                    if bot.dizzy >= 55.0
+                        && bot.roll_cooldown <= 0.0
+                        && bot.stamina >= 20.0
+                        && phase_tick.is_multiple_of(8)
+                    {
+                        input.flags |= BMInputFlags::ROLL;
+                    } else if bot.dizzy >= 40.0
+                        && bot.stamina >= 25.0
+                        && phase_tick.is_multiple_of(9)
+                    {
+                        input.flags |= BMInputFlags::BLOCK;
+                    } else if bot.skill_cooldown <= 0.0
                         && bot.stamina >= 25.0
                         && phase_tick.is_multiple_of(18)
                     {
