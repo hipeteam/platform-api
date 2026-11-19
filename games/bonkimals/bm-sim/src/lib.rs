@@ -5535,6 +5535,27 @@ mod wasm_bindings {
         }
 
         #[wasm_bindgen]
+        #[allow(clippy::too_many_arguments)]
+        pub fn add_bot(
+            &mut self,
+            bot_id: String,
+            name: String,
+            plushie_type: String,
+            difficulty: String,
+            x: f32,
+            y: f32,
+            z: f32,
+        ) -> std::result::Result<(), JsValue> {
+            let id = Uuid::parse_str(&bot_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+            let diff = BotDifficulty::parse(&difficulty);
+            let mut inner = self.inner.lock().unwrap();
+            inner
+                .add_bot(id, name, plushie_type, diff, Vector3::new(x, y, z))
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Ok(())
+        }
+
+        #[wasm_bindgen]
         pub fn start_match(&mut self) -> std::result::Result<(), JsValue> {
             let mut inner = self.inner.lock().unwrap();
             inner
