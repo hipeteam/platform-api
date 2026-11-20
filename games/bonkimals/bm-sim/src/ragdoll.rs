@@ -548,15 +548,24 @@ pub struct PlayerPhysics {
 pub struct PoseTargets {
     pub spine: [f32; 3],
     pub chest: [f32; 3],
+    pub neck: [f32; 3],
     pub head: [f32; 3],
     pub shoulder_l: [f32; 3],
     pub elbow_l: f32,
+    pub wrist_l: f32,
     pub shoulder_r: [f32; 3],
     pub elbow_r: f32,
+    pub wrist_r: f32,
     pub hip_l: [f32; 3],
     pub knee_l: f32,
+    pub ankle_l: f32,
     pub hip_r: [f32; 3],
     pub knee_r: f32,
+    pub ankle_r: f32,
+    pub tail_01: [f32; 3],
+    pub tail_02: [f32; 3],
+    pub ear_l: [f32; 3],
+    pub ear_r: [f32; 3],
 }
 
 impl Default for PoseTargets {
@@ -564,15 +573,24 @@ impl Default for PoseTargets {
         Self {
             spine: [0.0, 0.0, 0.0],
             chest: [0.0, 0.0, 0.0],
+            neck: [0.0, 0.0, 0.0],
             head: [0.0, 0.0, 0.0],
             shoulder_l: [0.0, 0.0, 0.85],
             elbow_l: 0.35,
+            wrist_l: 0.0,
             shoulder_r: [0.0, 0.0, -0.85],
             elbow_r: 0.35,
+            wrist_r: 0.0,
             hip_l: [0.0, 0.0, 0.05],
             knee_l: 0.08,
+            ankle_l: 0.0,
             hip_r: [0.0, 0.0, -0.05],
             knee_r: 0.08,
+            ankle_r: 0.0,
+            tail_01: [0.0, 0.0, 0.0],
+            tail_02: [0.0, 0.0, 0.0],
+            ear_l: [0.0, 0.0, 0.0],
+            ear_r: [0.0, 0.0, 0.0],
         }
     }
 }
@@ -1377,37 +1395,37 @@ impl RigBuilder {
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::SPINE_03_NECK],
-            [0.0, 0.0, 0.0],
-            0.5,
+            pose.neck,
+            0.55,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::NECK_HEAD],
-            [0.0, 0.0, 0.0],
-            0.5,
+            pose.head,
+            0.65,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::PELVIS_TAIL_01],
-            [0.0, 0.0, 0.0],
+            pose.tail_01,
             0.4,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::TAIL_01_TAIL_02],
-            [0.0, 0.0, 0.0],
+            pose.tail_02,
             0.3,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::HEAD_EAR_L],
-            [0.0, 0.0, 0.0],
+            pose.ear_l,
             0.3,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::HEAD_EAR_R],
-            [0.0, 0.0, 0.0],
+            pose.ear_r,
             0.3,
         );
 
@@ -1415,20 +1433,20 @@ impl RigBuilder {
         set_revolute(
             impulse_joint_set,
             rig.joints[joint_idx::FOREARM_L_HAND_L],
-            0.0,
-            0.4,
+            pose.wrist_l,
+            0.45,
         );
         set_revolute(
             impulse_joint_set,
             rig.joints[joint_idx::FOREARM_R_HAND_R],
-            0.0,
-            0.4,
+            pose.wrist_r,
+            0.45,
         );
         set_revolute(
             impulse_joint_set,
             rig.joints[joint_idx::SHIN_L_FOOT_L],
-            0.0,
-            0.5,
+            pose.ankle_l,
+            0.55,
         );
         set_revolute(
             impulse_joint_set,
@@ -1439,8 +1457,8 @@ impl RigBuilder {
         set_revolute(
             impulse_joint_set,
             rig.joints[joint_idx::SHIN_R_FOOT_R],
-            0.0,
-            0.5,
+            pose.ankle_r,
+            0.55,
         );
         set_revolute(
             impulse_joint_set,

@@ -59,17 +59,17 @@
 
 ---
 
-## Phase 4: Combat Depth & Weapon System 🚧 IN PROGRESS (~60%)
+## Phase 4: Combat Depth & Weapon System ✅ COMPLETE
 
 ### 4.1 Light/Heavy Attacks + 3-Hit Combo Chains ✅ DONE
 **Files:** `bm-sim/src/weapons.rs`, `bm-sim/src/lib.rs`, `bm-sim/src/ragdoll.rs`
 - CombatMove variants added: PunchLHeavy, PunchRHeavy
 - Combo tracking (combo_count, combo_timer, last_attack_time) in PlayerPhysics
 
-### 4.2 Weapon-Specific Movesets + JSON Data ⏳ PENDING
-**Files:** New `games/bonkimals/bm-sim/data/weapon_movesets.json`, `bm-sim/src/weapons.rs`, `bm-protocol`
-- [ ] Create weapon_movesets.json with per-weapon light/heavy/special moves
-- [ ] Integrate with handle_combat_input
+### 4.2 Weapon-Specific Movesets + JSON Data ✅ DONE
+**Files:** `games/bonkimals/bm-sim/data/weapon_movesets.json`, `bm-sim/src/weapons.rs`, `bm-sim/src/lib.rs`, `bm-sim/tests/test_phase4_weapons_and_mutators.rs`
+- [x] Embedded `weapon_movesets.json` via `include_str!` + `OnceLock` (`weapon_moveset`, `resolve_weapon_attack`)
+- [x] Integrated JSON range/damage_mult/knockback_mult into `execute_combat_move`
 
 ### 4.3 Grab Pummel + 4-Direction Throws (F/B/U/D) ✅ DONE
 **Files:** `bm-sim/src/lib.rs` (handle_grab_input), `ragdoll.rs`
@@ -87,19 +87,19 @@
 - exhaustion_timer, is_exhausted, heavy_breathing_timer in PlayerPhysics
 - Stamina cost tracking for all combat moves
 
-### 4.6 Projectile Arcs + Weapon Throw Physics ⏳ PENDING
-**Files:** `bm-sim/src/weapons.rs`, `bm-sim/src/hazards.rs`
-- [ ] Implement projectile arc physics
-- [ ] Weapon throw physics
+### 4.6 Projectile Arcs + Weapon Throw Physics ✅ DONE
+**Files:** `bm-sim/src/weapons.rs`, `bm-sim/src/lib.rs`, `bm-sim/tests/test_phase4_weapons_and_mutators.rs`
+- [x] Ballistic `ProjectileArcSpec`, `projectile_arc_for_item`, `compute_projectile_velocity`, `sample_projectile_arc`
+- [x] `BMWorld::throw_held_weapon` + thrown-weapon projectile hit impulse/dizzy/screen-shake
 
-### 4.7 Friendly Fire Toggle + Team Outline Shader ⏳ PENDING
-**Files:** `bm-sim/src/modes.rs`, `bm-protocol`, platform-web Three.js
-- [ ] Friendly fire toggle in modes.rs
-- [ ] Team outline shader in platform-web
+### 4.7 Friendly Fire Toggle + Team Outline Shader ✅ DONE
+**Files:** `bm-sim/src/modes.rs`, `bm-sim/src/lib.rs`, `bm-sim/tests/test_phase4_weapons_and_mutators.rs`, `platform-web/src/features/bonkimals/three/TeamOutlineShader.ts`
+- [x] Friendly fire toggle (`MutatorConfig.friendly_fire` + `one_hit_ko`, `insta_kill`, `no_weapons`, `low_gravity`) wired into `BMWorld`
+- [x] Team outline shader (`TeamOutlineShader.ts` + `StageActorManager.ts` + Vitest)
 
 ---
 
-## Phase 4 Progress: ~60% Complete
+## Phase 4 Progress: 100% Complete ✅
 
 ## Phase 5: Animation Pipeline & Asset Production (Week 4-6) 🚧 IN PROGRESS (~60%)
 
@@ -138,9 +138,9 @@
 - [ ] Batch apply same Blender MCP 28-bone rig + scale (`~1.42m`) + rigid facial weights + 7 shape keys + `.glb` export to remaining 7 plushies (`miu`, `mochi`, `bep`, `com`, `bong`, `hatde`, `bu`)
 - [ ] Run LOD1 simplification (`≤ 1,500 tris`) + automated Playwright visual regression check (`tests/playwright/bonkimals-full-e2e.spec.ts`)
 
-### 5.6 Three.js Runtime Integration (platform-web) ⏳ PENDING
-- [ ] Expand `bm-sim` `PoseTargets` to drive wrist/ankle/neck/tail/ear motors from 28-bone `.bin`
-- [ ] Verify `PlushieRigV2` spring bones (`fx_ear_l/r`, `fx_tail_1/2`) & attachment sockets in browser
+### 5.6 Three.js Runtime Integration (platform-web) ✅ COMPLETE
+- [x] Expanded `bm-sim` `PoseTargets` (`neck`, `wrist_l/r`, `ankle_l/r`, `tail_01/02`, `ear_l/r`) and wired `sample_pose_targets` + `apply_pose_targets` to drive 28-bone motors from `.bin`
+- [x] Verified `test_animation_gesture_verification` (7/7) and `PlushieRigV2` runtime integration
 
 ---
 
@@ -162,12 +162,12 @@
   - [ ] **Visual Feedback thay chữ:** Choáng (dizzy) thể hiện bằng sao xoay 3D + mắt `eyes_x` rõ nét; nút `Emote`, `Pause`, `Settings` đồng bộ icon gọn, không che góc nhìn sàn đấu trên mobile 320px.
   - [ ] **Kill Feed:** Chuyển sang dạng icon gọn (avatar người hạ → icon đòn/vũ khí → avatar nạn nhân), tự fade mượt sau 3.5s.
 
-### C. Camera (`StageCamera.ts`)
+### C. Camera (`StageCamera.ts`) ✅ DONE
 - **Hiện tại:** Đã có `orbitYaw/Pitch`, `koPulseRemaining` slow-mo (`0.35×`), group framing, `updateLobby`/`updateTitle`.
-- **Cần nâng cấp để tiệm cận Party Animals:**
-  - [ ] **Spring-damped Dynamic Framing:** Tự động zoom in kịch tính khi còn 2 người solo, zoom out mượt khi 8 người tản rộng.
-  - [ ] **Impact Feedback:** Nối `SimEvent::ScreenShake` (intensity/duration theo loại đòn) và **FOV punch** (+4–6°) khi dash / dropkick / KO.
-  - [ ] **Camera Clamp & Water Safety:** Không cho camera chìm dưới mặt nước hoặc cắt xuyên sàn đấu ở mọi góc orbit.
+- **Đã nâng cấp tiệm cận Party Animals:**
+  - [x] **Spring-damped Dynamic Framing:** Tự động zoom in kịch tính khi còn 2 người solo (`minZoom = 0.68`), zoom out mượt khi 8 người tản rộng.
+  - [x] **Impact Feedback:** Nối `ScreenShake` và **FOV punch** (`triggerFovPunch`) khi dash / dropkick / KO.
+  - [x] **Camera Clamp & Water Safety:** Clamp `MIN_CAMERA_HEIGHT` và `MIN_ORBIT_PITCH`/`MAX_ORBIT_PITCH` ở mọi góc orbit.
 
 ### D. Sàn đấu & Ánh sáng (`ArenaRenderer.ts`, `ArenaBackdropAndProps.ts`, `arenaThemes.ts`, `VfxSystem.ts`)
 - **Hiện tại:** 3 mode (`plushie_knockout`, `color_rush`, `gummy_candy_rush`), rising water surge, landmarks.
@@ -176,10 +176,10 @@
   - [ ] **Mép sàn & Cơ chế tương tác:** Thêm highlight mép sàn (ledge grab/climb), hiệu ứng nước bắn/khói bụi khi tiếp đất hoặc rơi xuống nước, và viền cảnh báo vùng thu hẹp/khí độc rõ ràng.
   - [ ] **Đạo cụ & Hazard động:** Sàn nghiêng, băng trơn, vật cản quét ngang để tạo tình huống vật lý hỗn loạn vui nhộn.
 
-### E. Màn hình Kết quả (`ResultsPodium.tsx`)
+### E. Màn hình Kết quả (`ResultsPodium.tsx`) ✅ DONE
 - **Hiện tại:** Có podium hiển thị thứ hạng.
-- **Cần nâng cấp để tiệm cận Party Animals:**
-  - [ ] **Interactive Photo-op Podium:** Đưa 3D plushie lên bục trao giải + hiệu ứng flash máy ảnh chụp kỷ niệm + nút `Rematch` / `Đổi Map` / `Về Lobby` rõ ràng, thao tác 1 click.
+- **Đã nâng cấp tiệm cận Party Animals:**
+  - [x] **Interactive Photo-op Podium:** Thêm nút `📸 Chụp ảnh / Photo-op` kèm hiệu ứng flash máy ảnh chụp kỷ niệm + thanh thao tác 1-click `Đấu lại (Rematch)` / `Đổi Map` / `Về Lobby`.
 
 ### F. Automated Visual & Regression Gate (`tests/playwright/bonkimals-full-e2e.spec.ts`)
 - [ ] Duy trì test Playwright tự động kiểm tra: tải `.glb` không lỗi, WebGL render non-blank, các button chính (Lobby → Room → Pause → Remap → Emote) hoạt động ở cả Desktop và Mobile 320px, không có console/page error.

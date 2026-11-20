@@ -407,6 +407,8 @@ pub struct WorldSnapshot {
     pub item_spawn_timer: f32,
     pub gravity: Vector3<f32>,
     pub hit_pause_timer: f32,
+    #[serde(default)]
+    pub mutators: MutatorConfig,
     pub base_floor_friction: f32,
     pub saved_floor_friction: Option<f32>,
     pub next_player_slot: u32,
@@ -472,6 +474,7 @@ pub struct BMWorld {
     tether_pulls: Vec<TetherPull>,
     pending_events: Vec<SimEvent>,
     hit_pause_timer: f32,
+    mutators: MutatorConfig,
 }
 
 impl BMWorld {
@@ -565,12 +568,51 @@ impl BMWorld {
             tether_pulls: Vec::new(),
             pending_events: Vec::new(),
             hit_pause_timer: 0.0,
+            mutators: MutatorConfig::default(),
         };
 
         world.setup_arena();
         world.setup_mode_objects();
         world.query_pipeline.update(&world.collider_set);
         world
+    }
+
+    pub fn set_mutators(&mut self, mutators: MutatorConfig) {
+        self.mutators = mutators;
+        self.gravity = Vector3::new(0.0, -9.81 * mutators.gravity_scale(), 0.0);
+    }
+
+    pub fn mutators(&self) -> MutatorConfig {
+        self.mutators
+    }
+
+    /// Phase 4.6: Launch a player's currently held weapon/item along a ballistic projectile arc.
+    pub fn throw_held_weapon(&mut self, player_id: Uuid) -> SimResult<Option<Uuid>> {
+        let Some((held_id, joint_handle, look_yaw)) = self.players.get_mut(&player_id).and_then(|p| {
+            let (id, jh) = p.held_item.take()?;
+            Some((id, jh, p.last_look_yaw))
+        }) else {
+            return Ok(None);
+        };
+        self.impulse_joint_set.remove(joint_handle, true);
+        let fwd = forward_vec_from_yaw(look_yaw);
+        let Some(item) = self.ground_items.get_mut(&held_id) else {
+            return Ok(None);
+        };
+        let spec = projectile_arc_for_item(&item.item_type);
+        let vel = compute_projectile_velocity(fwd, spec);
+        item.held_by = None;
+        item.owner_id = Some(player_id);
+        item.state = "thrown".into();
+        item.is_projectile = true;
+        item.projectile_vel = Some(vel);
+        item.lifetime = Some(2.5);
+        if let Some(body) = self.rigid_body_set.get_mut(item.body_handle) {
+            body.set_linvel(vel, true);
+            let spin_axis = Vector3::new(-fwd.z, 0.25, fwd.x);
+            body.set_angvel(spin_axis * spec.spin_rad_s, true);
+        }
+        Ok(Some(held_id))
     }
 
     fn next_deterministic_uuid(&mut self) -> Uuid {
@@ -2092,12 +2134,27 @@ impl BMWorld {
             .map(|p| (p.last_look_yaw, p.team_id, p.held_item.map(|(id, _)| id)))
             .unwrap_or((0.0, None, None));
 
-        let melee_spec = held_item_id
+        let held_item_type = held_item_id
             .and_then(|id| self.ground_items.get(&id))
-            .and_then(|it| match classify_weapon(&it.item_type) {
+            .map(|it| it.item_type.clone());
+        let melee_spec = held_item_type.as_deref().and_then(|item_type| {
+            match classify_weapon(item_type) {
                 WeaponKind::Melee(spec) => Some(spec),
                 _ => None,
-            });
+            }
+        });
+        let combo_step = self
+            .players
+            .get(&attacker_id)
+            .map(|p| p.combo_count.saturating_sub(1) as usize)
+            .unwrap_or(0);
+        let is_heavy_move = matches!(
+            mv,
+            CombatMove::ChargedPunch | CombatMove::PunchLHeavy | CombatMove::PunchRHeavy
+        );
+        let json_weapon_attack = held_item_type
+            .as_deref()
+            .and_then(|t| resolve_weapon_attack(t, combo_step, is_heavy_move));
 
         let (range, force, lift_y, dizzy_gain, pull_force, deflects) =
             if let Some(spec) = melee_spec {
@@ -2106,11 +2163,14 @@ impl BMWorld {
                 } else {
                     1.0
                 };
+                let (j_range, j_dmg_mult, j_kb_mult) = json_weapon_attack
+                    .map(|a| (a.range.max(spec.range), a.damage_mult, a.knockback_mult))
+                    .unwrap_or((spec.range, 1.0, 1.0));
                 (
-                    spec.range,
-                    SLAP_IMPULSE * spec.force_mult * mult,
+                    j_range,
+                    SLAP_IMPULSE * spec.force_mult * mult * j_kb_mult,
                     spec.lift_y,
-                    spec.dizzy * mult,
+                    spec.dizzy * mult * j_dmg_mult,
                     spec.pull_force,
                     spec.deflects_projectiles,
                 )
@@ -2209,7 +2269,11 @@ impl BMWorld {
             if *target_id == attacker_id {
                 continue;
             }
-            if self.team_mode && attacker_team.is_some() && target_player.team_id == attacker_team {
+            if !self.mutators.friendly_fire
+                && self.team_mode
+                && attacker_team.is_some()
+                && target_player.team_id == attacker_team
+            {
                 continue;
             }
             if target_player.state == BMPlayerState::Eliminated
@@ -2271,7 +2335,14 @@ impl BMWorld {
                     }
                 }
             }
-            self.add_player_dizzy_from(*target_id, dizzy_gain, Some(attacker_id));
+            if !is_blocking && self.mutators.insta_kill {
+                if let Some(target_player_mut) = self.players.get_mut(target_id) {
+                    target_player_mut.state = BMPlayerState::Eliminated;
+                }
+            } else {
+                let scaled_dizzy = dizzy_gain * self.mutators.dizzy_multiplier();
+                self.add_player_dizzy_from(*target_id, scaled_dizzy, Some(attacker_id));
+            }
         }
         // Emit HitPause and ScreenShake on successful hit (once per attack)
         if hit_any {
@@ -3723,6 +3794,9 @@ impl BMWorld {
     }
 
     fn spawn_random_item(&mut self) {
+        if self.mutators.no_weapons {
+            return;
+        }
         let idx = self.rng.gen_range(0..ALL_SPAWNABLE_WEAPONS.len());
         let item_type = ALL_SPAWNABLE_WEAPONS[idx].to_string();
         let half_x = (self.map_config.arena.half_extents[0] * 0.65).max(1.5);
@@ -4804,6 +4878,8 @@ impl BMWorld {
         let mut to_consume: Vec<(Uuid, String, Vector3<f32>)> = Vec::new();
         let mut expired_projectiles: Vec<Uuid> = Vec::new();
         let mut bolt_hits: Vec<(Uuid, Option<Uuid>, Uuid, Vector3<f32>)> = Vec::new();
+        let mut thrown_weapon_hits: Vec<(Uuid, Option<Uuid>, Uuid, String, Vector3<f32>, Vector3<f32>)> =
+            Vec::new();
         let floor_y = self.map_config.arena.floor_y;
 
         let item_ids: Vec<Uuid> = self.ground_items.keys().copied().collect();
@@ -4849,7 +4925,10 @@ impl BMWorld {
                     if Some(*pid) == item.owner_id
                         || player.state == BMPlayerState::Eliminated
                         || player.state == BMPlayerState::Ghost
-                        || (self.team_mode && owner_team.is_some() && player.team_id == owner_team)
+                        || (!self.mutators.friendly_fire
+                            && self.team_mode
+                            && owner_team.is_some()
+                            && player.team_id == owner_team)
                     {
                         continue;
                     }
@@ -4861,6 +4940,41 @@ impl BMWorld {
                     }
                 }
                 continue;
+            }
+
+            if item.is_projectile && item.state == "thrown" {
+                let owner_team = item
+                    .owner_id
+                    .and_then(|oid| self.players.get(&oid))
+                    .and_then(|p| p.team_id);
+                let vel = *item_body.linvel();
+                if vel.magnitude() > 2.5 {
+                    for (pid, player) in &self.players {
+                        if Some(*pid) == item.owner_id
+                            || player.state == BMPlayerState::Eliminated
+                            || player.state == BMPlayerState::Ghost
+                            || (!self.mutators.friendly_fire
+                                && self.team_mode
+                                && owner_team.is_some()
+                                && player.team_id == owner_team)
+                        {
+                            continue;
+                        }
+                        if let Some(pb) = self.rigid_body_set.get(player.body_handle) {
+                            if (*pb.translation() - item_pos).magnitude() < 1.05 {
+                                thrown_weapon_hits.push((
+                                    item_id,
+                                    item.owner_id,
+                                    *pid,
+                                    item.item_type.clone(),
+                                    vel.normalize(),
+                                    item_pos,
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
             }
 
             if item.item_type == "banana" {
@@ -4918,6 +5032,29 @@ impl BMWorld {
                     true,
                 );
             }
+        }
+
+        for (item_id, owner_opt, target_id, item_type, hit_dir, hit_pos) in thrown_weapon_hits {
+            let spec = projectile_arc_for_item(&item_type);
+            if let Some(item) = self.ground_items.get_mut(&item_id) {
+                item.is_projectile = false;
+                item.state = "idle".into();
+                if let Some(ib) = self.rigid_body_set.get_mut(item.body_handle) {
+                    ib.set_linvel(-hit_dir * 2.0 + Vector3::new(0.0, 2.0, 0.0), true);
+                }
+            }
+            if let Some(rig) = self.players.get(&target_id).map(|p| p.rig.clone()) {
+                let impulse = hit_dir * spec.impact_impulse + Vector3::new(0.0, 2.2, 0.0);
+                apply_rig_impulse(&rig, &mut self.rigid_body_set, impulse * 0.45, 0.8);
+            }
+            let scaled_dizzy = spec.impact_dizzy * self.mutators.dizzy_multiplier();
+            self.add_player_dizzy_from(target_id, scaled_dizzy, owner_opt);
+            self.pending_events.push(SimEvent::ScreenShake {
+                intensity: 0.45,
+                duration_ms: 140.0,
+                falloff: 1.2,
+                epicenter: [hit_pos.x, hit_pos.y, hit_pos.z],
+            });
         }
 
         for (bolt_id, shooter_opt, target_id, hit_pos) in bolt_hits {
@@ -5711,6 +5848,7 @@ impl BMWorld {
             item_spawn_timer: self.item_spawn_timer,
             gravity: self.gravity,
             hit_pause_timer: self.hit_pause_timer,
+            mutators: self.mutators,
             base_floor_friction: self.base_floor_friction,
             saved_floor_friction: self.saved_floor_friction,
             next_player_slot: self.next_player_slot,
@@ -5782,6 +5920,7 @@ impl BMWorld {
             tether_pulls: snap.tether_pulls,
             pending_events: Vec::new(),
             hit_pause_timer: snap.hit_pause_timer,
+            mutators: snap.mutators,
         })
     }
 

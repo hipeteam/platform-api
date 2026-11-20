@@ -588,14 +588,23 @@ pub fn sample_pose_targets(id: ClipId, time_sec: f32) -> PoseTargets {
     PoseTargets {
         spine: quat_to_euler_arr(q[bone_idx::SPINE_02]), // Use spine_02 as main spine
         chest: quat_to_euler_arr(q[bone_idx::SPINE_03]), // spine_03 as chest
+        neck: quat_to_euler_arr(q[bone_idx::NECK]),
         head: quat_to_euler_arr(q[bone_idx::HEAD]),
         shoulder_l: quat_to_euler_arr(shoulder_l_q),
         elbow_l: hinge_angle_from_quat(q[bone_idx::FOREARM_L]),
+        wrist_l: hinge_angle_from_quat(q[bone_idx::HAND_L]),
         shoulder_r: quat_to_euler_arr(shoulder_r_q),
         elbow_r: hinge_angle_from_quat(q[bone_idx::FOREARM_R]),
+        wrist_r: hinge_angle_from_quat(q[bone_idx::HAND_R]),
         hip_l: quat_to_euler_arr(q[bone_idx::THIGH_L]),
         knee_l: hinge_angle_from_quat(q[bone_idx::SHIN_L]),
+        ankle_l: hinge_angle_from_quat(q[bone_idx::FOOT_L]),
         hip_r: quat_to_euler_arr(q[bone_idx::THIGH_R]),
         knee_r: hinge_angle_from_quat(q[bone_idx::SHIN_R]),
+        ankle_r: hinge_angle_from_quat(q[bone_idx::FOOT_R]),
+        tail_01: quat_to_euler_arr(q[bone_idx::TAIL_01]),
+        tail_02: quat_to_euler_arr(q[bone_idx::TAIL_02]),
+        ear_l: quat_to_euler_arr(q[bone_idx::EAR_L]),
+        ear_r: quat_to_euler_arr(q[bone_idx::EAR_R]),
     }
 }
