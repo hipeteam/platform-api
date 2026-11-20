@@ -282,6 +282,24 @@ pub fn sim_event_to_server_message(event: &SimEvent) -> ServerMessage {
             ServerMessageType::GhostHaunt,
             serde_json::json!({ "ghost_id": ghost_id, "player_id": player_id, "target_player_id": target_player_id, "position": position }),
         ),
+        SimEvent::HitPause {
+            duration_ms,
+            attacker_id,
+            victim_id,
+            intensity,
+        } => (
+            ServerMessageType::HitPause,
+            serde_json::json!({ "duration_ms": duration_ms, "attacker_id": attacker_id, "victim_id": victim_id, "intensity": intensity }),
+        ),
+        SimEvent::ScreenShake {
+            intensity,
+            duration_ms,
+            falloff,
+            epicenter,
+        } => (
+            ServerMessageType::ScreenShake,
+            serde_json::json!({ "intensity": intensity, "duration_ms": duration_ms, "falloff": falloff, "epicenter": epicenter }),
+        ),
     };
     ServerMessage {
         message_type,

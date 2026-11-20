@@ -250,3 +250,55 @@ pub fn compute_knockout_zone(
         water_level: base_water + (peak_water - base_water) * water_t,
     }
 }
+
+/// Phase 6.4 Custom Mutator System (plus Phase 4.7 Friendly Fire toggle).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct MutatorConfig {
+    pub no_weapons: bool,
+    pub one_hit_ko: bool,
+    pub drunk_mode: bool,
+    pub reverse_controls: bool,
+    pub insta_kill: bool,
+    pub low_gravity: bool,
+    pub friendly_fire: bool,
+}
+
+impl MutatorConfig {
+    pub fn dizzy_multiplier(&self) -> f32 {
+        if self.one_hit_ko {
+            10.0
+        } else {
+            1.0
+        }
+    }
+
+    pub fn gravity_scale(&self) -> f32 {
+        if self.low_gravity {
+            0.45
+        } else {
+            1.0
+        }
+    }
+
+    pub fn apply_input_transform(&self, move_x: f32, move_z: f32, tick: u32) -> (f32, f32) {
+        let mut x = if self.reverse_controls {
+            -move_x
+        } else {
+            move_x
+        };
+        let mut z = if self.reverse_controls {
+            -move_z
+        } else {
+            move_z
+        };
+        if self.drunk_mode {
+            let wobble = (tick as f32 * 0.08).sin() * 0.35;
+            let (s, c) = wobble.sin_cos();
+            let rx = x * c - z * s;
+            let rz = x * s + z * c;
+            x = rx;
+            z = rz;
+        }
+        (x.clamp(-1.0, 1.0), z.clamp(-1.0, 1.0))
+    }
+}

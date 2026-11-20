@@ -274,13 +274,21 @@ fn parse_pose_bin(id: ClipId, bytes: &[u8]) -> PoseClip {
     let frame_count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     let fps = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]).max(1);
     let bone_count = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
-    assert_eq!(
-        bone_count,
-        RIG_BONE_COUNT,
-        "pose clip {} bone_count mismatch",
-        id.as_str()
-    );
-    let expected = 12 + frame_count as usize * RIG_BONE_COUNT * 16;
+
+    // Support legacy 12-bone clips by mapping to 28-bone rig
+    let is_legacy = bone_count == 12 && RIG_BONE_COUNT == 28;
+    let effective_bone_count = if is_legacy { 12 } else { bone_count };
+
+    if !is_legacy {
+        assert_eq!(
+            bone_count,
+            RIG_BONE_COUNT,
+            "pose clip {} bone_count mismatch",
+            id.as_str()
+        );
+    }
+
+    let expected = 12 + frame_count as usize * effective_bone_count * 16;
     assert!(
         bytes.len() >= expected,
         "pose clip {} truncated: {} < {}",
@@ -293,18 +301,64 @@ fn parse_pose_bin(id: ClipId, bytes: &[u8]) -> PoseClip {
     let mut offset = 12usize;
     for _ in 0..frame_count {
         let mut frame = [UnitQuaternion::identity(); RIG_BONE_COUNT];
-        for slot in &mut frame {
-            let x = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
-            let y = f32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap());
-            let z = f32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap());
-            let w = f32::from_le_bytes(bytes[offset + 12..offset + 16].try_into().unwrap());
-            offset += 16;
-            let q = Quaternion::new(w, x, y, z);
-            *slot = if q.norm_squared() > 1e-8 {
-                UnitQuaternion::from_quaternion(q)
-            } else {
-                UnitQuaternion::identity()
-            };
+        if is_legacy {
+            // Read legacy 12-bone frame and map to 28-bone rig
+            let mut legacy_frame = [UnitQuaternion::identity(); 12];
+            for slot in &mut legacy_frame {
+                let x = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                let y = f32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap());
+                let z = f32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap());
+                let w = f32::from_le_bytes(bytes[offset + 12..offset + 16].try_into().unwrap());
+                offset += 16;
+                let q = Quaternion::new(w, x, y, z);
+                *slot = if q.norm_squared() > 1e-8 {
+                    UnitQuaternion::from_quaternion(q)
+                } else {
+                    UnitQuaternion::identity()
+                };
+            }
+
+            // Legacy mapping: 0:pelvis, 1:spine, 2:chest, 3:head,
+            // 4:upper_arm_l, 5:forearm_l, 6:upper_arm_r, 7:forearm_r,
+            // 8:thigh_l, 9:shin_l, 10:thigh_r, 11:shin_r
+            frame[bone_idx::PELVIS] = legacy_frame[0];
+            frame[bone_idx::SPINE_01] = legacy_frame[1];
+            frame[bone_idx::SPINE_02] = legacy_frame[1]; // duplicate spine
+            frame[bone_idx::SPINE_03] = legacy_frame[2]; // chest -> spine_03
+            frame[bone_idx::NECK] = legacy_frame[2]; // chest -> neck
+            frame[bone_idx::HEAD] = legacy_frame[3];
+            frame[bone_idx::CLAVICLE_L] = legacy_frame[4]; // upper_arm_l -> clavicle
+            frame[bone_idx::UPPER_ARM_L] = legacy_frame[4];
+            frame[bone_idx::FOREARM_L] = legacy_frame[5];
+            frame[bone_idx::HAND_L] = legacy_frame[5]; // forearm -> hand
+            frame[bone_idx::CLAVICLE_R] = legacy_frame[6]; // upper_arm_r -> clavicle
+            frame[bone_idx::UPPER_ARM_R] = legacy_frame[6];
+            frame[bone_idx::FOREARM_R] = legacy_frame[7];
+            frame[bone_idx::HAND_R] = legacy_frame[7]; // forearm -> hand
+            frame[bone_idx::THIGH_L] = legacy_frame[8];
+            frame[bone_idx::SHIN_L] = legacy_frame[9];
+            frame[bone_idx::FOOT_L] = legacy_frame[9]; // shin -> foot
+            frame[bone_idx::TOE_L] = legacy_frame[9]; // shin -> toe
+            frame[bone_idx::THIGH_R] = legacy_frame[10];
+            frame[bone_idx::SHIN_R] = legacy_frame[11];
+            frame[bone_idx::FOOT_R] = legacy_frame[11]; // shin -> foot
+            frame[bone_idx::TOE_R] = legacy_frame[11]; // shin -> toe
+                                                       // tail and ears remain identity
+        } else {
+            // Native 28-bone format - read directly
+            for slot in frame.iter_mut().take(RIG_BONE_COUNT) {
+                let x = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                let y = f32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap());
+                let z = f32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap());
+                let w = f32::from_le_bytes(bytes[offset + 12..offset + 16].try_into().unwrap());
+                offset += 16;
+                let q = Quaternion::new(w, x, y, z);
+                *slot = if q.norm_squared() > 1e-8 {
+                    UnitQuaternion::from_quaternion(q)
+                } else {
+                    UnitQuaternion::identity()
+                };
+            }
         }
         frames.push(frame);
     }
@@ -517,7 +571,8 @@ fn hinge_angle_from_quat(q: UnitQuaternion<f32>) -> f32 {
 }
 
 /// Sample a `.bin` clip at `time_sec` and convert local bone quaternions into
-/// Rapier `PoseTargets` in the 12-bone Active Ragdoll's joint motor space.
+/// Rapier `PoseTargets` in the 28-bone Active Ragdoll's joint motor space.
+/// Maps 12-bone animation clip data to 28-bone rig.
 pub fn sample_pose_targets(id: ClipId, time_sec: f32) -> PoseTargets {
     let q = sample_clip_quats(id, time_sec);
     let arm_down_l = UnitQuaternion::from_euler_angles(0.0, 0.0, 0.85);
@@ -526,9 +581,13 @@ pub fn sample_pose_targets(id: ClipId, time_sec: f32) -> PoseTargets {
     let shoulder_l_q = q[bone_idx::UPPER_ARM_L] * arm_down_l;
     let shoulder_r_q = q[bone_idx::UPPER_ARM_R] * arm_down_r;
 
+    // Map 12-bone clip to 28-bone rig:
+    // SPINE_02 is the closest to old "chest"
+    // SPINE_03 is the upper spine
+    // NECK is between spine_03 and head
     PoseTargets {
-        spine: quat_to_euler_arr(q[bone_idx::SPINE]),
-        chest: quat_to_euler_arr(q[bone_idx::CHEST]),
+        spine: quat_to_euler_arr(q[bone_idx::SPINE_02]), // Use spine_02 as main spine
+        chest: quat_to_euler_arr(q[bone_idx::SPINE_03]), // spine_03 as chest
         head: quat_to_euler_arr(q[bone_idx::HEAD]),
         shoulder_l: quat_to_euler_arr(shoulder_l_q),
         elbow_l: hinge_angle_from_quat(q[bone_idx::FOREARM_L]),

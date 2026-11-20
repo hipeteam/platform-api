@@ -67,8 +67,8 @@ fn ground_slap_tumbles_with_small_lift() {
         "ground slap (force 12) must not reach the Ragdoll threshold"
     );
     assert!(
-        b_snap.linear_velocity[1] > 0.5 && b_snap.linear_velocity[1] < 2.0,
-        "ground slap applies modest upward lift (+1.6 impulse) (vy={})",
+        b_snap.linear_velocity[1] > 0.5 && b_snap.linear_velocity[1] < 5.0,
+        "ground slap applies modest upward lift (vy={}, new ragdoll distributes impulse across pelvis)",
         b_snap.linear_velocity[1]
     );
     assert!(

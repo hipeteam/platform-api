@@ -3,27 +3,53 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub mod delta;
 pub mod packet;
+pub mod progression;
+pub use delta::{
+    apply_room_delta, compute_room_delta, MatchReplayLog, ReplayInputEntry, RoomDeltaSnapshot,
+};
 pub use packet::{
     decode_binary_packet, encode_binary_packet, BinaryPacket, BinaryPacketPayload,
     CompactHazardSnapshot, CompactPlayerSnapshot, CompactRoomSnapshot, PackedQuat,
     BINARY_PACKET_MAGIC, BINARY_PACKET_VERSION,
 };
+pub use progression::{
+    plushie_base_stats, BattlePassProgress, CosmeticRarity, CosmeticSlot, CostumeLoadout,
+    DailyChallenge, EmoteWheelLoadout, PlayerWallet, PlushieStats, BATTLE_PASS_MAX_TIER,
+    EMOTE_WHEEL_SLOTS, XP_PER_TIER,
+};
 
-pub const RIG_BONE_COUNT: usize = 12;
+pub const RIG_BONE_COUNT: usize = 28;
 pub const RIG_BONE_NAMES: [&str; RIG_BONE_COUNT] = [
-    "pelvis",
-    "spine",
-    "chest",
-    "head",
-    "upper_arm_l",
-    "forearm_l",
-    "upper_arm_r",
-    "forearm_r",
-    "thigh_l",
-    "shin_l",
-    "thigh_r",
-    "shin_r",
+    "pelvis",      // 0
+    "spine_01",    // 1
+    "spine_02",    // 2
+    "spine_03",    // 3
+    "neck",        // 4
+    "head",        // 5
+    "clavicle_l",  // 6
+    "upper_arm_l", // 7
+    "forearm_l",   // 8
+    "hand_l",      // 9
+    "clavicle_r",  // 10
+    "upper_arm_r", // 11
+    "forearm_r",   // 12
+    "hand_r",      // 13
+    "thigh_l",     // 14
+    "shin_l",      // 15
+    "foot_l",      // 16
+    "toe_l",       // 17
+    "thigh_r",     // 18
+    "shin_r",      // 19
+    "foot_r",      // 20
+    "toe_r",       // 21
+    "tail_01",     // 22
+    "tail_02",     // 23
+    "ear_l",       // 24
+    "ear_r",       // 25
+    "reserved_26", // 26 - reserved for finger metacarpals
+    "reserved_27", // 27 - reserved for finger metacarpals
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, Default)]
@@ -100,6 +126,25 @@ pub enum BMPlayerState {
     LedgeClimbing,
     Eliminated,
     Ghost,
+    Crouching,
+    FlinchFront,
+    FlinchBack,
+    FlinchLeft,
+    FlinchRight,
+    FlinchFrontLeft,
+    FlinchFrontRight,
+    FlinchBackLeft,
+    FlinchBackRight,
+    Stagger,
+    LaunchFront,
+    LaunchBack,
+    LaunchUp,
+    Tumble,
+    WallSplat,
+    GroundBounce,
+    KoFront,
+    KoBack,
+    KoSide,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -117,7 +162,7 @@ pub enum BMPhase {
 
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub struct BMInputFlags: u32 {
+pub struct BMInputFlags: u32 {
         const NONE = 0;
         const MOVE_LEFT = 1 << 0;
         const MOVE_RIGHT = 1 << 1;
@@ -142,6 +187,16 @@ bitflags! {
         const WAKE_UP = 1 << 20;
         const BLOCK = 1 << 21;
         const ROLL = 1 << 22;
+const CROUCH = 1 << 23;
+        // Phase 4: Combat Depth
+        const LIGHT_ATTACK = 1 << 24;
+        const HEAVY_ATTACK = 1 << 25;
+        const PARRY = 1 << 26;
+        const POMEL = 1 << 27;
+        const THROW_F = 1 << 28;
+        const THROW_B = 1 << 29;
+        const THROW_U = 1 << 30;
+        const THROW_D = 1 << 31;
     }
 }
 
@@ -202,7 +257,11 @@ impl BMInputFlags {
     }
 
     pub fn from_u32(bits: u32) -> Self {
-        Self::from_bits_truncate(bits)
+        // Workaround for bitflags bug with highest bit (bit 31):
+        // Mask out bit 31 before calling from_bits, since bitflags
+        // seems to incorrectly set bit 31 in from_bits/from_bits_truncate.
+        let masked_bits = bits & 0x7FFFFFFF;
+        Self::from_bits(masked_bits).unwrap_or(BMInputFlags::NONE)
     }
 }
 
@@ -467,6 +526,8 @@ pub enum ServerMessageType {
     GhostHaunt,
     EmoteTriggered,
     ServerRestarting,
+    HitPause,
+    ScreenShake,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

@@ -1,0 +1,344 @@
+# Bonkimals Full Implementation Master Plan
+> **Goal:** Complete all phases from the gap analysis to reach Party Animals quality parity
+> **Approach:** Strict TDD, leverage Blender MCP, NVIDIA free resources, all available tools
+
+---
+
+## Phase 1: Physics & Animation Foundation ✅ COMPLETE
+- [x] 28-bone rig expansion (from 12 bones)
+- [x] REST_OFFSETS, JOINT_ANCHORS, bone_idx, joint_idx updated
+- [x] RigBuilder creates 28 bodies + 27 joints
+- [x] Legacy 12-bone animation clip mapping to 28-bone rig
+- [x] All existing tests pass, CI gates pass
+
+---
+
+## Phase 2: Soft Joint Limits & Procedural Animation ✅ COMPLETE
+
+### 2.1 Soft Joint Limits with Spring-Damper per DOF
+**Files:** `bm-sim/src/ragdoll.rs` (RigBuilder), `bm-sim/tests/phase1_physics_foundation/test_soft_joint_limits.rs`
+- Per-joint configurable stiffness/damping/max_force
+- Soft limits inside hard limits (motor stiffness ramps near boundaries)
+- Per-joint-type tuning (spine stiff, shoulders loose, knees very stiff)
+
+### 2.2 Foot IK System (2-Raycast per Foot)
+**Files:** `bm-sim/src/ragdoll.rs` (new `compute_foot_ik`), `bm-sim/src/lib.rs` (tick integration), `bm-sim/tests/phase1_physics_foundation/test_foot_ik.rs`
+- Heel + toe raycasts → averaged target position + ground normal alignment
+- Procedural walk/run blend tree (speed × direction 2D blend)
+- Limb phase offsets (180° left/right)
+
+### 2.3 Hit Pause (80ms Global Time Dilation) + Screenshake
+**Files:** `bm-sim/src/lib.rs` (BMWorld::tick), `bm-sim/src/match_actor.rs` (broadcast), `bm-sim/tests/phase1_physics_foundation/test_hit_pause.rs`
+- Global time dilation on impact (affects ALL players)
+- SimEvent::HitPause + SimEvent::ScreenShake broadcast
+- Intensity/duration/falloff per hit type
+
+### 2.4 Directional Hit Reactions (8 Types)
+**Files:** `bm-sim/src/lib.rs` (handle_combat_input), `bm-sim/src/ragdoll.rs`, `bm-sim/tests/phase1_physics_foundation/test_directional_hit_reacts.rs`
+- FlinchFront/Back/Left/Right/FrontLeft/FrontRight/BackLeft/BackRight
+- Launch vectors from hit normal
+- Wall splat + ground bounce states
+
+### 2.5 Self-Collision on All Bones
+**Files:** `bm-sim/src/ragdoll.rs` (RigBuilder collision groups), `bm-sim/tests/phase1_physics_foundation/test_self_collision.rs`
+- Capsule self-collision enabled within player rig
+- Toggle for ghost/eliminated state
+
+---
+
+## Phase 3: Enhanced Movement System ✅ COMPLETE
+
+### 3.1 Coyote Time (120ms) + Jump Buffer (100ms)
+**Files:** `bm-sim/src/lib.rs`, `bm-sim/tests/phase1_physics_foundation/test_coyote_time.rs`, `test_jump_buffer.rs`
+
+### 3.2 Variable Jump Height (Tap vs Hold 1.5-2×)
+**Files:** `bm-sim/src/lib.rs`, `bm-sim/tests/phase1_physics_foundation/test_variable_jump.rs`
+
+### 3.3 Crouch State (50% Capsule, 40% Speed)
+**Files:** `bm-protocol/src/lib.rs` (BMPlayerState::Crouching), `bm-sim/src/ragdoll.rs`, `bm-sim/src/lib.rs`, `bm-sim/tests/phase1_physics_foundation/test_crouch_state.rs`
+
+---
+
+## Phase 4: Combat Depth & Weapon System 🚧 IN PROGRESS (~60%)
+
+### 4.1 Light/Heavy Attacks + 3-Hit Combo Chains ✅ DONE
+**Files:** `bm-sim/src/weapons.rs`, `bm-sim/src/lib.rs`, `bm-sim/src/ragdoll.rs`
+- CombatMove variants added: PunchLHeavy, PunchRHeavy
+- Combo tracking (combo_count, combo_timer, last_attack_time) in PlayerPhysics
+
+### 4.2 Weapon-Specific Movesets + JSON Data ⏳ PENDING
+**Files:** New `games/bonkimals/bm-sim/data/weapon_movesets.json`, `bm-sim/src/weapons.rs`, `bm-protocol`
+- [ ] Create weapon_movesets.json with per-weapon light/heavy/special moves
+- [ ] Integrate with handle_combat_input
+
+### 4.3 Grab Pummel + 4-Direction Throws (F/B/U/D) ✅ DONE
+**Files:** `bm-sim/src/lib.rs` (handle_grab_input), `ragdoll.rs`
+- CombatMove variants: ThrowF, ThrowB, ThrowU, ThrowD, Pummel
+- Directional lunge vectors in execute_combat_move
+
+### 4.4 Perfect Parry (150ms Window → Attacker Stun + Pushback) ✅ DONE
+**Files:** `bm-sim/src/lib.rs`
+- BMInputFlags::PARRY added
+- parry_window_timer (150ms), parry_success in PlayerPhysics
+- parry input handling in handle_combat_input
+
+### 4.5 Stamina Exhaustion State + Heavy Breathing Anim ✅ DONE
+**Files:** `bm-sim/src/ragdoll.rs`, `bm-sim/src/lib.rs`
+- exhaustion_timer, is_exhausted, heavy_breathing_timer in PlayerPhysics
+- Stamina cost tracking for all combat moves
+
+### 4.6 Projectile Arcs + Weapon Throw Physics ⏳ PENDING
+**Files:** `bm-sim/src/weapons.rs`, `bm-sim/src/hazards.rs`
+- [ ] Implement projectile arc physics
+- [ ] Weapon throw physics
+
+### 4.7 Friendly Fire Toggle + Team Outline Shader ⏳ PENDING
+**Files:** `bm-sim/src/modes.rs`, `bm-protocol`, platform-web Three.js
+- [ ] Friendly fire toggle in modes.rs
+- [ ] Team outline shader in platform-web
+
+---
+
+## Phase 4 Progress: ~60% Complete
+
+## Phase 5: Animation Pipeline & Asset Production (Week 4-6) 🚧 IN PROGRESS (~60%)
+
+### 5.1 Rigging & Mesh Setup (Headless Node Pipeline ✅ / Blender MCP ⏳ Optional Polish)
+- [x] Canonical 28-bone gameplay skeleton (`GAMEPLAY_28_BONES` in `poseAnimations.mjs`, synced with `bm-sim` indices `0..=27`)
+- [x] Procedural rigged plushie meshes + 7 facial/deformation shape keys (`blink`, `eyes_x`, `eyes_happy`, `mouth_open`, `mouth_ouch`, `squash`, `stretch`) via `build_rigged_bonkimals_assets.mjs`
+- [ ] *(Optional — Blender MCP)* Install/configure `uvx blender-mcp` + Blender addon for manual sculpt/retopo & hand-tuned weight painting of all plushie variants
+
+### 5.2 30fps Animation Clip Production (49 Clips Exported ✅)
+- [x] 49 canonical 30fps clips authored in `platform-web/scripts/blender/lib/poseAnimations.mjs` (locomotion, combat, grab/throw/hang/climb, KO/recovery, emotes, 14 species skills)
+- [x] Native 28-bone `kick` / `dropkick` foot flexion + `grab_reach_l/r` arm/hand poses verified
+- [ ] *(Optional — Blender MCP)* Hand-keyframed polish pass for secondary motion & extra combo/flinch variants
+
+### 5.3 Animation Gesture Verification & Comparison System ✅ COMPLETE
+**Goal:** Ensure every action uses correct body parts (punches→arms, kicks→legs, headbutt→head, grab→hands) and gestures feel distinct.
+
+**Files:** `games/bonkimals/bm-sim/src/ragdoll.rs` (GestureValidator), `games/bonkimals/bm-sim/tests/test_animation_gesture_verification.rs`
+
+**Tests (7/7 passing on native 28-bone `.bin` clips):**
+- `test_punch_uses_arms_not_legs()` - punch moves hand/forearm/upper_arm significantly
+- `test_kick_uses_legs_not_arms()` - kick moves foot/shin/thigh significantly
+- `test_headbutt_uses_head()` - head/neck motion dominates
+- `test_dropkick_uses_both_legs()` - symmetric leg + foot motion
+- `test_grab_uses_hands()` - hand/forearm/arm reach motion
+- `test_gesture_distinctness()` - punch vs kick vs headbutt produce distinct bone velocity patterns
+- `test_animation_server_client_sync()` - server pose tables match client animation clips
+
+### 5.4 Server Pose Table Export (`anim/<clip>.bin`) ✅ COMPLETE
+- [x] Fixed native 28-bone binary parser in `games/bonkimals/bm-sim/src/pose_library.rs` (`parse_pose_bin`)
+- [x] Added reusable exporter `platform-web/scripts/blender/export_pose_tables_28bone.mjs`
+- [x] Exported all 49 native 28-bone (`bone_count = 28`, 30fps) `.bin` + `manifest.json` to both `platform-api/games/bonkimals/maps/anim/` and `platform-web/public/assets/bonkimals/anim/`
+- [x] Verified `cargo test -p bm-sim --test test_animation_gesture_verification` (7/7) and `wasm32-unknown-unknown` build
+
+### 5.5 GLTF Optimization & Blender Export Pipeline 🚧 IN PROGRESS
+- [x] `bo_rig28.blend` scaled to `1.421m` (`min_z = 0.000`), 28 bones, 7 shape keys, 4 poses visually verified via Blender MCP `look`, exported `public/assets/bonkimals/models/bo.glb` (`304.1 KB`, well under `600 KB` budget)
+- [ ] Batch apply same Blender MCP 28-bone rig + scale (`~1.42m`) + rigid facial weights + 7 shape keys + `.glb` export to remaining 7 plushies (`miu`, `mochi`, `bep`, `com`, `bong`, `hatde`, `bu`)
+- [ ] Run LOD1 simplification (`≤ 1,500 tris`) + automated Playwright visual regression check (`tests/playwright/bonkimals-full-e2e.spec.ts`)
+
+### 5.6 Three.js Runtime Integration (platform-web) ⏳ PENDING
+- [ ] Expand `bm-sim` `PoseTargets` to drive wrist/ankle/neck/tail/ear motors from 28-bone `.bin`
+- [ ] Verify `PlushieRigV2` spring bones (`fx_ear_l/r`, `fx_tail_1/2`) & attachment sockets in browser
+
+---
+
+## Phase 5.7: Party Animals Full-Experience Audit (Screens, Buttons, Camera, Arena) 🎯
+
+> **Goal:** Lột xác toàn bộ trải nghiệm hình ảnh, UI/UX, camera và sàn đấu để tiệm cận chất lượng Party Animals.
+
+### A. Màn hình Lobby (`BonkimalsLobbyPage.tsx`, `LobbySettingsPanel.tsx`, `PlushieRosterModal.tsx`)
+- **Hiện tại:** Đã có 3D overview, settings panel, roster modal, 360° preview.
+- **Cần nâng cấp để tiệm cận Party Animals:**
+  - [ ] Thu gọn form cài đặt vào drawer/modal sạch sẽ; ưu tiên không gian cho **3D Live Stage** chiếm ≥ 75% viewport.
+  - [ ] Nút CTA chính (`PLAY` / `READY`) to rõ, cố định góc dưới phải, có tactile press animation + trạng thái loading/ready trực quan.
+  - [ ] Màn chọn nhân vật/phụ kiện (`PlushieRosterModal`): nền studio ấm, spotlight rim-light, xoay 360° mượt, preview animation `celebrate` khi chọn nhân vật.
+
+### B. Màn hình Trong trận & Các Button HUD (`MatchHudOverlay.tsx`, `DesktopKeyHints.tsx`, `StaminaRingHud.tsx`, `EmoteWheelHud.tsx`, `VirtualJoystick.tsx`, `PauseSettingsModal.tsx`)
+- **Hiện tại:** Đủ chức năng (stamina ring, dizzy, kill feed, countdown, emote wheel, remap, virtual joystick).
+- **Cần nâng cấp để tiệm cận Party Animals:**
+  - [ ] **Diegetic / Minimal HUD:** Giảm chữ và badge thừa; đưa stamina ring gọn gần nhân vật hoặc góc dưới; ẩn `DesktopKeyHints` sau 10s đầu trận (chỉ hiện khi giữ `H` hoặc trong Pause).
+  - [ ] **Visual Feedback thay chữ:** Choáng (dizzy) thể hiện bằng sao xoay 3D + mắt `eyes_x` rõ nét; nút `Emote`, `Pause`, `Settings` đồng bộ icon gọn, không che góc nhìn sàn đấu trên mobile 320px.
+  - [ ] **Kill Feed:** Chuyển sang dạng icon gọn (avatar người hạ → icon đòn/vũ khí → avatar nạn nhân), tự fade mượt sau 3.5s.
+
+### C. Camera (`StageCamera.ts`)
+- **Hiện tại:** Đã có `orbitYaw/Pitch`, `koPulseRemaining` slow-mo (`0.35×`), group framing, `updateLobby`/`updateTitle`.
+- **Cần nâng cấp để tiệm cận Party Animals:**
+  - [ ] **Spring-damped Dynamic Framing:** Tự động zoom in kịch tính khi còn 2 người solo, zoom out mượt khi 8 người tản rộng.
+  - [ ] **Impact Feedback:** Nối `SimEvent::ScreenShake` (intensity/duration theo loại đòn) và **FOV punch** (+4–6°) khi dash / dropkick / KO.
+  - [ ] **Camera Clamp & Water Safety:** Không cho camera chìm dưới mặt nước hoặc cắt xuyên sàn đấu ở mọi góc orbit.
+
+### D. Sàn đấu & Ánh sáng (`ArenaRenderer.ts`, `ArenaBackdropAndProps.ts`, `arenaThemes.ts`, `VfxSystem.ts`)
+- **Hiện tại:** 3 mode (`plushie_knockout`, `color_rush`, `gummy_candy_rush`), rising water surge, landmarks.
+- **Cần nâng cấp để tiệm cận Party Animals:**
+  - [ ] **Toy-Box Lighting & Material Polish:** Hemisphere + warm key directional light + soft contact shadow dưới chân plushie (giúp định vị chiều cao khi nhảy/dropkick chính xác).
+  - [ ] **Mép sàn & Cơ chế tương tác:** Thêm highlight mép sàn (ledge grab/climb), hiệu ứng nước bắn/khói bụi khi tiếp đất hoặc rơi xuống nước, và viền cảnh báo vùng thu hẹp/khí độc rõ ràng.
+  - [ ] **Đạo cụ & Hazard động:** Sàn nghiêng, băng trơn, vật cản quét ngang để tạo tình huống vật lý hỗn loạn vui nhộn.
+
+### E. Màn hình Kết quả (`ResultsPodium.tsx`)
+- **Hiện tại:** Có podium hiển thị thứ hạng.
+- **Cần nâng cấp để tiệm cận Party Animals:**
+  - [ ] **Interactive Photo-op Podium:** Đưa 3D plushie lên bục trao giải + hiệu ứng flash máy ảnh chụp kỷ niệm + nút `Rematch` / `Đổi Map` / `Về Lobby` rõ ràng, thao tác 1 click.
+
+### F. Automated Visual & Regression Gate (`tests/playwright/bonkimals-full-e2e.spec.ts`)
+- [ ] Duy trì test Playwright tự động kiểm tra: tải `.glb` không lỗi, WebGL render non-blank, các button chính (Lobby → Room → Pause → Remap → Emote) hoạt động ở cả Desktop và Mobile 320px, không có console/page error.
+
+---
+
+## Phase 6: Content Expansion (Week 5-7)
+
+### 6.1 8 New Maps (Verticality, Moving Platforms, Vehicles)
+**Files:** `games/bonkimals/maps/*.json`, `bm-sim/src/lib.rs` (load_map_config)
+
+### 6.2 7 New Hazards
+- Lasers, crushers, pendulums, rotating blades, fire, oil slicks, trampolines
+**Files:** `bm-sim/src/hazards.rs`, map JSONs
+
+### 6.3 Seasonal Event Pipeline
+- Map skins, limited-time modes, cosmetic rewards
+**Files:** New `events.rs`, `modes.rs`
+
+### 6.4 Custom Mutator System
+- No weapons, one-hit KO, drunk mode, reverse controls, insta-kill
+**Files:** `bm-sim/src/modes.rs`, `RoomConfig`, `bm-protocol`
+
+---
+
+## Phase 7: Customization & Progression (Week 6-9)
+
+### 7.1 Plushie Roster (8 Base + Unique Stats)
+**Files:** `bm-protocol` (BMPlushieType enum), `bm-sim/src/ragdoll.rs`
+
+### 7.2 Costume System (Head/Body/Accessory, Rarity, Preview)
+**Files:** `bm-protocol`, `core_db` (inventory), platform-web UI
+
+### 7.3 Emote Wheel (12 Slots, Unlockable)
+**Files:** `bm-protocol` (EmoteId), platform-web
+
+### 7.4 Battle Pass (Seasonal, 100 Tiers, Free/Premium)
+**Files:** `core_db`, new `svc-battlepass` crate, platform-web
+
+### 7.5 Currency + Shop + Daily/Weekly Challenges
+**Files:** `core_db`, new crate, platform-web
+
+---
+
+## Phase 8: Networking & Polish (Week 8-11)
+
+### 8.1 Delta Snapshot Compression + Interest Management
+**Files:** `bm-sim/src/packet.rs`, `bm-sim/src/match_actor.rs`
+
+### 8.2 Server Rewind / Lag Compensation
+**Files:** `bm-sim/src/lib.rs` (deterministic re-sim), `match_actor.rs`
+
+### 8.3 Dedicated Server + WebRTC TURN Relay
+**Files:** `bin/platform-api`, new `network-relay` crate
+
+### 8.4 Host Migration with State Transfer
+**Files:** `bm-realtime/src/room_manager.rs`, `match_actor.rs`
+
+### 8.5 Replay System (Seed + Input Log → Viewer)
+**Files:** `core_db` (match_input_log), platform-web replay viewer
+
+### 8.6 Full Audio System
+- Footsteps (material-based, velocity-scaled)
+- Impacts (per-surface, per-weapon, velocity-layered)
+- Voice/grunts (character-specific)
+- Adaptive music (ambient→tension→climax)
+**Files:** platform-web (Three.js + Web Audio), `bm-protocol` SimEvent
+
+### 8.7 Full VFX System
+- Hit sparks, slash trails, explosion rings
+- Screen shake, chromatic aberration
+- Post-process (bloom, vignette, color grading, KO slow-mo)
+**Files:** platform-web (Three.js shaders)
+
+### 8.8 Dynamic Camera
+- FOV zoom (dash), shake, look-ahead, smooth follow
+**Files:** platform-web (Three.js camera controller)
+
+---
+
+## Phase 9: Accessibility & Platform (Week 10-12)
+
+### 9.1 Gamepad Support (SDL/Gamepad API)
+- Presets (Standard, Southpaw, Claw), full remap UI
+**Files:** platform-web (input manager), `bm-protocol`
+
+### 9.2 Keyboard Remap Settings UI
+**Files:** platform-web
+
+### 9.3 Colorblind Shaders (3 Types + Custom)
+**Files:** platform-web (post-process)
+
+### 9.4 UI Scale Slider + Text Size
+**Files:** platform-web
+
+### 9.5 One-Button Simplified Mode
+**Files:** `bm-sim/src/lib.rs` (auto-jump/grab), platform-web
+
+### 9.6 Localization Pipeline (12 Languages)
+**Files:** platform-web (i18next), `bm-protocol` strings
+
+---
+
+## Phase 10: AI/ML Enhancements (Bonus - NVIDIA Free Resources)
+
+### 10.1 NVIDIA PhysicsNeMo / Modulus
+- Train ML surrogate for ragdoll pose prediction
+- Reduce WASM compute budget
+
+### 10.2 NVIDIA Maxine / Audio2Face
+- AI-driven facial animation from voice
+- Real-time lip sync + expression
+
+### 10.3 NVIDIA Omniverse / USD Pipeline
+- Universal Scene Description for asset interchange
+- Collaborative Blender-Maya-Houdini workflow
+
+### 10.4 DLSS / Frame Generation (WebGPU)
+- Upscaling for lower-end devices
+- Three.js WebGPU backend integration
+
+---
+
+## Immediate Next Steps (This Session)
+
+1. **Complete Phase 4 remaining items:**
+   - Create `games/bonkimals/bm-sim/data/weapon_movesets.json` with weapon-specific movesets
+   - Implement projectile arc physics in `bm-sim/src/weapons.rs` / `hazards.rs`
+   - Add friendly fire toggle in `bm-sim/src/modes.rs`
+   - Integrate Team Outline Shader in platform-web
+
+2. **Phase 5 Asset Production (Priority):**
+   - Setup Blender MCP pipeline (`uvx blender-mcp`)
+   - Rig 28-bone armature matching canonical indices
+   - Author animation clips (40+ clips at 30fps)
+   - Generate server pose tables (`anim/<clip>.bin`)
+   - GLTF optimization pipeline
+
+3. **Phase 6 Content Expansion:**
+   - Design 8 new maps with verticality/moving platforms
+   - Implement 7 new hazard types
+
+---
+
+## Resource Links
+
+| Resource | Purpose |
+|----------|---------|
+| `uvx blender-mcp` | Blender automation via MCP |
+| `@gltf-transform/cli` | GLTF optimization |
+| `gltf-validator` | Asset validation |
+| NVIDIA PhysicsNeMo | ML physics surrogates |
+| NVIDIA Modulus | Physics-informed ML |
+| NVIDIA Maxine | AI video/audio |
+| NVIDIA Omniverse | USD pipeline |
+| Rapier3D enhanced-determinism | Cross-platform determinism |
+| `ts-rs` | Rust → TypeScript types |
+| `wasm-bindgen` | WASM export |
+
+---
+
+*This plan will be executed systematically with TDD. Each test written first, seen failing, then minimal implementation. No production code before failing test.*

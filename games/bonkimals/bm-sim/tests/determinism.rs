@@ -612,7 +612,7 @@ fn test_remove_player_zero_leaked_bodies() {
         .unwrap();
     assert_eq!(world.rigid_body_count(), base_bodies + RIG_BONE_COUNT);
     assert_eq!(world.collider_count(), base_colliders + RIG_BONE_COUNT);
-    assert_eq!(world.impulse_joint_count(), base_joints + 11);
+    assert_eq!(world.impulse_joint_count(), base_joints + 27);
 
     world.remove_player(p1).unwrap();
     assert_eq!(

@@ -516,6 +516,230 @@ pub fn step_hazards(
                 hazard.position = next_pos;
                 hazard.rotation = next_rot;
             }
+            "laser" => {
+                let interval = hazard.params["interval"].as_f64().unwrap_or(4.0) as f32;
+                let active_dur = hazard.params["active_duration"].as_f64().unwrap_or(1.5) as f32;
+                let length = hazard.params["length"].as_f64().unwrap_or(6.0) as f32;
+                let radius = hazard.params["radius"].as_f64().unwrap_or(0.6) as f32;
+                let dizzy = hazard.params["dizzy"].as_f64().unwrap_or(45.0) as f32;
+                let cycle = hazard.timer % interval.max(1.0);
+                hazard.active = cycle < active_dur;
+                if hazard.active {
+                    let yaw = hazard.timer * 0.9;
+                    let dir = Vector3::new(yaw.cos(), 0.0, yaw.sin());
+                    hazard.rotation = UnitQuaternion::from_euler_angles(0.0, yaw, 0.0);
+                    for player in players.values_mut() {
+                        if player.state == BMPlayerState::Eliminated
+                            || player.state == BMPlayerState::Ghost
+                        {
+                            continue;
+                        }
+                        if let Some(pb) = rigid_body_set.get(player.rig.pelvis) {
+                            let delta = *pb.translation() - hazard.position;
+                            let along = delta.dot(&dir);
+                            let perp =
+                                (Vector3::new(delta.x, 0.0, delta.z) - dir * along).magnitude();
+                            if along >= 0.0 && along <= length && perp <= radius {
+                                player.dizzy =
+                                    (player.dizzy + dizzy * FIXED_TIMESTEP * 4.0).min(100.0);
+                                apply_rig_impulse(
+                                    &player.rig,
+                                    rigid_body_set,
+                                    Vector3::new(-dir.z, 0.6, dir.x) * 4.5,
+                                    0.3,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            "crusher" => {
+                let period = hazard.params["period"].as_f64().unwrap_or(3.5) as f32;
+                let drop_height = hazard.params["drop_height"].as_f64().unwrap_or(3.0) as f32;
+                let radius = hazard.params["radius"].as_f64().unwrap_or(1.2) as f32;
+                let phase = (hazard.timer % period.max(1.0)) / period.max(1.0);
+                let y_offset = if phase < 0.7 {
+                    drop_height
+                } else if phase < 0.85 {
+                    drop_height * (1.0 - (phase - 0.7) / 0.15)
+                } else {
+                    0.0
+                };
+                let slamming = (0.7..0.9).contains(&phase);
+                hazard.active = slamming;
+                hazard.position = hazard.origin + Vector3::new(0.0, y_offset, 0.0);
+                if slamming {
+                    for player in players.values_mut() {
+                        if player.state == BMPlayerState::Eliminated
+                            || player.state == BMPlayerState::Ghost
+                        {
+                            continue;
+                        }
+                        if let Some(pb) = rigid_body_set.get(player.rig.pelvis) {
+                            let p = *pb.translation();
+                            let horiz = ((p.x - hazard.origin.x).powi(2)
+                                + (p.z - hazard.origin.z).powi(2))
+                            .sqrt();
+                            if horiz <= radius && p.y <= hazard.position.y + 0.6 {
+                                player.dizzy =
+                                    (player.dizzy + 60.0 * FIXED_TIMESTEP * 5.0).min(100.0);
+                                apply_rig_impulse(
+                                    &player.rig,
+                                    rigid_body_set,
+                                    Vector3::new(0.0, -6.0, 0.0),
+                                    0.3,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            "pendulum" => {
+                let length = hazard.params["length"].as_f64().unwrap_or(3.5) as f32;
+                let max_angle = hazard.params["max_angle"].as_f64().unwrap_or(0.9) as f32;
+                let speed = hazard.params["speed"].as_f64().unwrap_or(2.2) as f32;
+                let radius = hazard.params["radius"].as_f64().unwrap_or(0.9) as f32;
+                let knockback = hazard.params["knockback"].as_f64().unwrap_or(10.0) as f32;
+                let angle = (hazard.timer * speed).sin() * max_angle;
+                let ang_vel = (hazard.timer * speed).cos() * max_angle * speed;
+                hazard.position =
+                    hazard.origin + Vector3::new(angle.sin() * length, -angle.cos() * length, 0.0);
+                hazard.rotation = UnitQuaternion::from_euler_angles(0.0, 0.0, angle);
+                hazard.active = true;
+                for player in players.values_mut() {
+                    if player.state == BMPlayerState::Eliminated
+                        || player.state == BMPlayerState::Ghost
+                    {
+                        continue;
+                    }
+                    if let Some(pb) = rigid_body_set.get(player.rig.pelvis) {
+                        if (*pb.translation() - hazard.position).magnitude() <= radius {
+                            let push_dir = Vector3::new(ang_vel.signum(), 0.4, 0.0).normalize();
+                            apply_rig_impulse(
+                                &player.rig,
+                                rigid_body_set,
+                                push_dir * knockback * FIXED_TIMESTEP * 8.0,
+                                0.3,
+                            );
+                        }
+                    }
+                }
+            }
+            "rotating_blade" => {
+                let angular_speed = hazard.params["angular_speed"].as_f64().unwrap_or(2.4) as f32;
+                let length = hazard.params["length"].as_f64().unwrap_or(4.0) as f32;
+                let knockback = hazard.params["knockback"].as_f64().unwrap_or(11.0) as f32;
+                let yaw = hazard.timer * angular_speed;
+                let dir = Vector3::new(yaw.cos(), 0.0, yaw.sin());
+                hazard.rotation = UnitQuaternion::from_euler_angles(0.0, yaw, 0.0);
+                hazard.active = true;
+                for player in players.values_mut() {
+                    if player.state == BMPlayerState::Eliminated
+                        || player.state == BMPlayerState::Ghost
+                    {
+                        continue;
+                    }
+                    if let Some(pb) = rigid_body_set.get(player.rig.pelvis) {
+                        let delta = *pb.translation() - hazard.position;
+                        let along = delta.dot(&dir);
+                        let perp = (Vector3::new(delta.x, 0.0, delta.z) - dir * along).magnitude();
+                        if along.abs() <= length && perp <= 0.65 && delta.y.abs() <= 1.0 {
+                            let tangent = Vector3::new(-dir.z, 0.45, dir.x).normalize();
+                            apply_rig_impulse(
+                                &player.rig,
+                                rigid_body_set,
+                                tangent * knockback * FIXED_TIMESTEP * 6.0,
+                                0.3,
+                            );
+                        }
+                    }
+                }
+            }
+            "fire" => {
+                let radius = hazard.params["radius"].as_f64().unwrap_or(1.5) as f32;
+                let dizzy_rate = hazard.params["dizzy_per_sec"].as_f64().unwrap_or(35.0) as f32;
+                let lift = hazard.params["lift_force"].as_f64().unwrap_or(8.0) as f32;
+                hazard.active = true;
+                for player in players.values_mut() {
+                    if player.state == BMPlayerState::Eliminated
+                        || player.state == BMPlayerState::Ghost
+                    {
+                        continue;
+                    }
+                    if let Some(pb) = rigid_body_set.get(player.rig.pelvis) {
+                        let p = *pb.translation();
+                        let dist = ((p.x - hazard.position.x).powi(2)
+                            + (p.z - hazard.position.z).powi(2))
+                        .sqrt();
+                        if dist <= radius {
+                            player.dizzy = (player.dizzy + dizzy_rate * FIXED_TIMESTEP).min(100.0);
+                            apply_rig_impulse(
+                                &player.rig,
+                                rigid_body_set,
+                                Vector3::new(0.0, lift * FIXED_TIMESTEP * 4.0, 0.0),
+                                0.3,
+                            );
+                        }
+                    }
+                }
+            }
+            "oil_slick" => {
+                let radius = hazard.params["radius"].as_f64().unwrap_or(2.2) as f32;
+                let slip_boost = hazard.params["slip_boost"].as_f64().unwrap_or(3.5) as f32;
+                hazard.active = true;
+                for player in players.values() {
+                    if player.state == BMPlayerState::Eliminated
+                        || player.state == BMPlayerState::Ghost
+                    {
+                        continue;
+                    }
+                    if let Some(pb) = rigid_body_set.get(player.rig.pelvis) {
+                        let p = *pb.translation();
+                        let dist = ((p.x - hazard.position.x).powi(2)
+                            + (p.z - hazard.position.z).powi(2))
+                        .sqrt();
+                        if dist <= radius {
+                            let vel = *pb.linvel();
+                            let horiz = Vector3::new(vel.x, 0.0, vel.z);
+                            if horiz.magnitude_squared() > 0.04 {
+                                apply_rig_impulse(
+                                    &player.rig,
+                                    rigid_body_set,
+                                    horiz.normalize() * slip_boost * FIXED_TIMESTEP * 3.0,
+                                    0.3,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            "trampoline" => {
+                let radius = hazard.params["radius"].as_f64().unwrap_or(1.4) as f32;
+                let bounce_impulse =
+                    hazard.params["bounce_impulse"].as_f64().unwrap_or(18.0) as f32;
+                hazard.active = true;
+                for player in players.values() {
+                    if player.state == BMPlayerState::Eliminated
+                        || player.state == BMPlayerState::Ghost
+                    {
+                        continue;
+                    }
+                    if let Some(pb) = rigid_body_set.get(player.rig.pelvis) {
+                        let p = *pb.translation();
+                        let dist = ((p.x - hazard.position.x).powi(2)
+                            + (p.z - hazard.position.z).powi(2))
+                        .sqrt();
+                        if dist <= radius && (p.y - hazard.position.y).abs() <= 1.2 {
+                            apply_rig_impulse(
+                                &player.rig,
+                                rigid_body_set,
+                                Vector3::new(0.0, bounce_impulse * FIXED_TIMESTEP * 8.0, 0.0),
+                                0.3,
+                            );
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }

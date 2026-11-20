@@ -1,6 +1,6 @@
-use crate::pose_library::{sample_pose_targets, ClipId};
+use crate::pose_library::{get_clip, sample_clip_quats, sample_pose_targets, ClipId};
 use bm_protocol::{BMPlayerState, RIG_BONE_COUNT};
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Point3, Unit, UnitQuaternion, Vector3};
 use rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -45,68 +45,158 @@ pub fn item_collision_groups() -> InteractionGroups {
 pub fn player_collision_groups(slot: u32) -> InteractionGroups {
     let bit = 1u32 << (2 + (slot % 30));
     let self_group = Group::from_bits_retain(bit);
+    // Include self_group in both membership and filter to enable self-collision
+    InteractionGroups::new(self_group, Group::ALL)
+}
+
+pub fn ghost_collision_groups(slot: u32) -> InteractionGroups {
+    let bit = 1u32 << (2 + (slot % 30));
+    let self_group = Group::from_bits_retain(bit);
+    // Exclude self_group from filter to disable self-collision for ghosts
     InteractionGroups::new(self_group, Group::ALL & !self_group)
 }
 
-/// Canonical 12 bone indices (`0..=11`) matching `bm_protocol::RIG_BONE_NAMES`.
+/// Canonical 28 bone indices (`0..=27`) matching `bm_protocol::RIG_BONE_NAMES`.
 pub mod bone_idx {
     pub const PELVIS: usize = 0;
-    pub const SPINE: usize = 1;
-    pub const CHEST: usize = 2;
-    pub const HEAD: usize = 3;
-    pub const UPPER_ARM_L: usize = 4;
-    pub const FOREARM_L: usize = 5;
-    pub const UPPER_ARM_R: usize = 6;
-    pub const FOREARM_R: usize = 7;
-    pub const THIGH_L: usize = 8;
-    pub const SHIN_L: usize = 9;
-    pub const THIGH_R: usize = 10;
-    pub const SHIN_R: usize = 11;
+    pub const SPINE_01: usize = 1;
+    pub const SPINE_02: usize = 2;
+    pub const SPINE_03: usize = 3;
+    pub const NECK: usize = 4;
+    pub const HEAD: usize = 5;
+    pub const CLAVICLE_L: usize = 6;
+    pub const UPPER_ARM_L: usize = 7;
+    pub const FOREARM_L: usize = 8;
+    pub const HAND_L: usize = 9;
+    pub const CLAVICLE_R: usize = 10;
+    pub const UPPER_ARM_R: usize = 11;
+    pub const FOREARM_R: usize = 12;
+    pub const HAND_R: usize = 13;
+    pub const THIGH_L: usize = 14;
+    pub const SHIN_L: usize = 15;
+    pub const FOOT_L: usize = 16;
+    pub const TOE_L: usize = 17;
+    pub const THIGH_R: usize = 18;
+    pub const SHIN_R: usize = 19;
+    pub const FOOT_R: usize = 20;
+    pub const TOE_R: usize = 21;
+    pub const TAIL_01: usize = 22;
+    pub const TAIL_02: usize = 23;
+    pub const EAR_L: usize = 24;
+    pub const EAR_R: usize = 25;
+    // 26, 27 reserved for finger metacarpals
+    pub const RESERVED_26: usize = 26;
+    pub const RESERVED_27: usize = 27;
 }
 
-/// Joint array indices (`0..=10`) inside `RigHandles::joints`.
+/// Joint array indices (`0..=26`) inside `RigHandles::joints` — 27 joints for 28 bones.
 pub mod joint_idx {
-    pub const SPINE: usize = 0;
-    pub const CHEST: usize = 1;
-    pub const HEAD: usize = 2;
-    pub const SHOULDER_L: usize = 3;
-    pub const ELBOW_L: usize = 4;
-    pub const SHOULDER_R: usize = 5;
-    pub const ELBOW_R: usize = 6;
-    pub const HIP_L: usize = 7;
-    pub const KNEE_L: usize = 8;
-    pub const HIP_R: usize = 9;
-    pub const KNEE_R: usize = 10;
+    // Spine chain (5 joints)
+    pub const PELVIS_SPINE_01: usize = 0;
+    pub const SPINE_01_SPINE_02: usize = 1;
+    pub const SPINE_02_SPINE_03: usize = 2;
+    pub const SPINE_03_NECK: usize = 3;
+    pub const NECK_HEAD: usize = 4;
+    // Left arm chain (4 joints)
+    pub const SPINE_03_CLAVICLE_L: usize = 5;
+    pub const CLAVICLE_L_UPPER_ARM_L: usize = 6;
+    pub const UPPER_ARM_L_FOREARM_L: usize = 7;
+    pub const FOREARM_L_HAND_L: usize = 8;
+    // Right arm chain (4 joints)
+    pub const SPINE_03_CLAVICLE_R: usize = 9;
+    pub const CLAVICLE_R_UPPER_ARM_R: usize = 10;
+    pub const UPPER_ARM_R_FOREARM_R: usize = 11;
+    pub const FOREARM_R_HAND_R: usize = 12;
+    // Left leg chain (4 joints)
+    pub const PELVIS_THIGH_L: usize = 13;
+    pub const THIGH_L_SHIN_L: usize = 14;
+    pub const SHIN_L_FOOT_L: usize = 15;
+    pub const FOOT_L_TOE_L: usize = 16;
+    // Right leg chain (4 joints)
+    pub const PELVIS_THIGH_R: usize = 17;
+    pub const THIGH_R_SHIN_R: usize = 18;
+    pub const SHIN_R_FOOT_R: usize = 19;
+    pub const FOOT_R_TOE_R: usize = 20;
+    // Tail chain (2 joints)
+    pub const PELVIS_TAIL_01: usize = 21;
+    pub const TAIL_01_TAIL_02: usize = 22;
+    // Ears (2 joints)
+    pub const HEAD_EAR_L: usize = 23;
+    pub const HEAD_EAR_R: usize = 24;
+    // Reserved for fingers (2 joints)
+    pub const RESERVED_25: usize = 25;
+    pub const RESERVED_26: usize = 26;
 }
 
-/// Canonical unscaled offsets of each of the 12 rig bodies relative to `pelvis`.
+/// Canonical unscaled offsets of each of the 28 rig bodies relative to `pelvis`.
 pub const REST_OFFSETS: [Vector3<f32>; RIG_BONE_COUNT] = [
-    Vector3::new(0.0, 0.0, 0.0),     // 0: pelvis
-    Vector3::new(0.0, 0.28, 0.0),    // 1: spine
-    Vector3::new(0.0, 0.54, 0.0),    // 2: chest
-    Vector3::new(0.0, 0.96, 0.0),    // 3: head
-    Vector3::new(-0.44, 0.52, 0.0),  // 4: upper_arm_l
-    Vector3::new(-0.74, 0.52, 0.0),  // 5: forearm_l
-    Vector3::new(0.44, 0.52, 0.0),   // 6: upper_arm_r
-    Vector3::new(0.74, 0.52, 0.0),   // 7: forearm_r
-    Vector3::new(-0.16, -0.32, 0.0), // 8: thigh_l
-    Vector3::new(-0.16, -0.66, 0.0), // 9: shin_l
-    Vector3::new(0.16, -0.32, 0.0),  // 10: thigh_r
-    Vector3::new(0.16, -0.66, 0.0),  // 11: shin_r
+    Vector3::new(0.0, 0.0, 0.0),      // 0: pelvis
+    Vector3::new(0.0, 0.18, 0.0),     // 1: spine_01
+    Vector3::new(0.0, 0.36, 0.0),     // 2: spine_02
+    Vector3::new(0.0, 0.54, 0.0),     // 3: spine_03
+    Vector3::new(0.0, 0.68, 0.0),     // 4: neck
+    Vector3::new(0.0, 0.92, 0.0),     // 5: head
+    Vector3::new(-0.22, 0.60, 0.0),   // 6: clavicle_l
+    Vector3::new(-0.44, 0.58, 0.0),   // 7: upper_arm_l
+    Vector3::new(-0.74, 0.58, 0.0),   // 8: forearm_l
+    Vector3::new(-0.94, 0.58, 0.0),   // 9: hand_l
+    Vector3::new(0.22, 0.60, 0.0),    // 10: clavicle_r
+    Vector3::new(0.44, 0.58, 0.0),    // 11: upper_arm_r
+    Vector3::new(0.74, 0.58, 0.0),    // 12: forearm_r
+    Vector3::new(0.94, 0.58, 0.0),    // 13: hand_r
+    Vector3::new(-0.16, -0.28, 0.0),  // 14: thigh_l
+    Vector3::new(-0.16, -0.58, 0.0),  // 15: shin_l
+    Vector3::new(-0.16, -0.88, 0.0),  // 16: foot_l
+    Vector3::new(-0.16, -1.08, 0.0),  // 17: toe_l
+    Vector3::new(0.16, -0.28, 0.0),   // 18: thigh_r
+    Vector3::new(0.16, -0.58, 0.0),   // 19: shin_r
+    Vector3::new(0.16, -0.88, 0.0),   // 20: foot_r
+    Vector3::new(0.16, -1.08, 0.0),   // 21: toe_r
+    Vector3::new(0.0, -0.10, -0.18),  // 22: tail_01
+    Vector3::new(0.0, -0.15, -0.36),  // 23: tail_02
+    Vector3::new(-0.12, 1.02, 0.0),   // 24: ear_l
+    Vector3::new(0.12, 1.02, 0.0),    // 25: ear_r
+    Vector3::new(-0.55, 0.60, -0.05), // 26: reserved (left finger metacarpals)
+    Vector3::new(0.55, 0.60, -0.05),  // 27: reserved (right finger metacarpals)
 ];
 
-const JOINT_ANCHORS: [([f32; 3], [f32; 3]); 11] = [
-    ([0.0, 0.16, 0.0], [0.0, -0.12, 0.0]),   // 0: pelvis -> spine
-    ([0.0, 0.12, 0.0], [0.0, -0.14, 0.0]),   // 1: spine -> chest
-    ([0.0, 0.20, 0.0], [0.0, -0.22, 0.0]),   // 2: chest -> head
-    ([-0.26, 0.0, 0.0], [0.18, 0.0, 0.0]),   // 3: chest -> upper_arm_l
-    ([-0.16, 0.0, 0.0], [0.14, 0.0, 0.0]),   // 4: upper_arm_l -> forearm_l
-    ([0.26, 0.0, 0.0], [-0.18, 0.0, 0.0]),   // 5: chest -> upper_arm_r
-    ([0.16, 0.0, 0.0], [-0.14, 0.0, 0.0]),   // 6: upper_arm_r -> forearm_r
-    ([-0.16, -0.14, 0.0], [0.0, 0.18, 0.0]), // 7: pelvis -> thigh_l
-    ([0.0, -0.18, 0.0], [0.0, 0.16, 0.0]),   // 8: thigh_l -> shin_l
-    ([0.16, -0.14, 0.0], [0.0, 0.18, 0.0]),  // 9: pelvis -> thigh_r
-    ([0.0, -0.18, 0.0], [0.0, 0.16, 0.0]),   // 10: thigh_r -> shin_r
+/// Joint anchors for all 27 joints (parent anchor, child anchor) in canonical order.
+pub const JOINT_ANCHORS: [([f32; 3], [f32; 3]); 27] = [
+    // Spine chain (5)
+    ([0.0, 0.09, 0.0], [0.0, -0.09, 0.0]), // 0: pelvis -> spine_01
+    ([0.0, 0.09, 0.0], [0.0, -0.09, 0.0]), // 1: spine_01 -> spine_02
+    ([0.0, 0.09, 0.0], [0.0, -0.09, 0.0]), // 2: spine_02 -> spine_03
+    ([0.0, 0.07, 0.0], [0.0, -0.07, 0.0]), // 3: spine_03 -> neck
+    ([0.0, 0.12, 0.0], [0.0, -0.12, 0.0]), // 4: neck -> head
+    // Left arm chain (4)
+    ([-0.11, 0.04, 0.0], [0.11, -0.04, 0.0]), // 5: spine_03 -> clavicle_l
+    ([-0.11, 0.0, 0.0], [0.11, 0.0, 0.0]),    // 6: clavicle_l -> upper_arm_l
+    ([-0.11, 0.0, 0.0], [0.11, 0.0, 0.0]),    // 7: upper_arm_l -> forearm_l
+    ([-0.10, 0.0, 0.0], [0.10, 0.0, 0.0]),    // 8: forearm_l -> hand_l
+    // Right arm chain (4)
+    ([0.11, 0.04, 0.0], [-0.11, -0.04, 0.0]), // 9: spine_03 -> clavicle_r
+    ([0.11, 0.0, 0.0], [-0.11, 0.0, 0.0]),    // 10: clavicle_r -> upper_arm_r
+    ([0.11, 0.0, 0.0], [-0.11, 0.0, 0.0]),    // 11: upper_arm_r -> forearm_r
+    ([0.10, 0.0, 0.0], [-0.10, 0.0, 0.0]),    // 12: forearm_r -> hand_r
+    // Left leg chain (4)
+    ([-0.08, -0.14, 0.0], [0.0, 0.14, 0.0]), // 13: pelvis -> thigh_l
+    ([0.0, -0.15, 0.0], [0.0, 0.15, 0.0]),   // 14: thigh_l -> shin_l
+    ([0.0, -0.15, 0.0], [0.0, 0.15, 0.0]),   // 15: shin_l -> foot_l
+    ([0.0, -0.10, 0.0], [0.0, 0.10, 0.0]),   // 16: foot_l -> toe_l
+    // Right leg chain (4)
+    ([0.08, -0.14, 0.0], [0.0, 0.14, 0.0]), // 17: pelvis -> thigh_r
+    ([0.0, -0.15, 0.0], [0.0, 0.15, 0.0]),  // 18: thigh_r -> shin_r
+    ([0.0, -0.15, 0.0], [0.0, 0.15, 0.0]),  // 19: shin_r -> foot_r
+    ([0.0, -0.10, 0.0], [0.0, 0.10, 0.0]),  // 20: foot_r -> toe_r
+    // Tail chain (2)
+    ([0.0, -0.05, -0.09], [0.0, 0.05, 0.09]), // 21: pelvis -> tail_01
+    ([0.0, -0.075, -0.09], [0.0, 0.075, 0.09]), // 22: tail_01 -> tail_02
+    // Ears (2)
+    ([-0.06, 0.05, 0.0], [0.06, -0.05, 0.0]), // 23: head -> ear_l
+    ([0.06, 0.05, 0.0], [-0.06, -0.05, 0.0]), // 24: head -> ear_r
+    // Reserved for fingers (2)
+    ([-0.55, 0.60, -0.05], [0.05, -0.05, 0.0]), // 25: hand_l -> reserved_26 (left finger metacarpals)
+    ([0.55, 0.60, -0.05], [-0.05, -0.05, 0.0]), // 26: hand_r -> reserved_27 (right finger metacarpals)
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,24 +208,41 @@ pub enum LedgeGrabState {
     Fall,
 }
 
-/// Handles for a 12-body articulated ragdoll rig in canonical index order `0..=11`.
+/// Handles for a 28-body articulated ragdoll rig in canonical index order `0..=27`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigHandles {
     pub bones: [RigidBodyHandle; RIG_BONE_COUNT],
     pub colliders: [ColliderHandle; RIG_BONE_COUNT],
+    // Convenience named handles for common access patterns
     pub torso: RigidBodyHandle,
     pub pelvis: RigidBodyHandle,
-    pub spine: RigidBodyHandle,
-    pub chest: RigidBodyHandle,
+    pub spine_01: RigidBodyHandle,
+    pub spine_02: RigidBodyHandle,
+    pub spine_03: RigidBodyHandle,
+    pub neck: RigidBodyHandle,
     pub head: RigidBodyHandle,
+    pub clavicle_l: RigidBodyHandle,
     pub upper_arm_l: RigidBodyHandle,
     pub forearm_l: RigidBodyHandle,
+    pub hand_l: RigidBodyHandle,
+    pub clavicle_r: RigidBodyHandle,
     pub upper_arm_r: RigidBodyHandle,
     pub forearm_r: RigidBodyHandle,
+    pub hand_r: RigidBodyHandle,
     pub thigh_l: RigidBodyHandle,
     pub shin_l: RigidBodyHandle,
+    pub foot_l: RigidBodyHandle,
+    pub toe_l: RigidBodyHandle,
     pub thigh_r: RigidBodyHandle,
     pub shin_r: RigidBodyHandle,
+    pub foot_r: RigidBodyHandle,
+    pub toe_r: RigidBodyHandle,
+    pub tail_01: RigidBodyHandle,
+    pub tail_02: RigidBodyHandle,
+    pub ear_l: RigidBodyHandle,
+    pub ear_r: RigidBodyHandle,
+    pub reserved_26: RigidBodyHandle,
+    pub reserved_27: RigidBodyHandle,
     pub joints: Vec<ImpulseJointHandle>,
     pub player_group_slot: u32,
 }
@@ -192,12 +299,30 @@ impl RigHandles {
         }
     }
 
-    /// Toggle collision groups for all 12 colliders (e.g., disabled while ghost/eliminated).
+    /// Toggle collision groups for all 28 colliders (e.g., disabled while ghost/eliminated).
+    /// When enabled: full collision including self-collision (player_collision_groups)
+    /// When disabled: collision with world but no self-collision (ghost_collision_groups)
     pub fn set_collision_enabled(&self, collider_set: &mut ColliderSet, enabled: bool) {
         let groups = if enabled {
             player_collision_groups(self.player_group_slot)
         } else {
-            InteractionGroups::none()
+            ghost_collision_groups(self.player_group_slot)
+        };
+        for &ch in &self.colliders {
+            if let Some(col) = collider_set.get_mut(ch) {
+                col.set_collision_groups(groups);
+            }
+        }
+    }
+
+    /// Toggle self-collision only (keep world collision enabled).
+    /// When enabled: bones can collide with each other (player_collision_groups)
+    /// When disabled: bones pass through each other but still hit world (ghost_collision_groups)
+    pub fn set_self_collision_enabled(&self, collider_set: &mut ColliderSet, enabled: bool) {
+        let groups = if enabled {
+            player_collision_groups(self.player_group_slot)
+        } else {
+            ghost_collision_groups(self.player_group_slot)
         };
         for &ch in &self.colliders {
             if let Some(col) = collider_set.get_mut(ch) {
@@ -263,17 +388,29 @@ impl RigHandles {
 fn base_shape_for_bone(idx: usize, scale: f32) -> SharedShape {
     match idx {
         bone_idx::PELVIS => SharedShape::capsule_y(0.12 * scale, 0.22 * scale),
-        bone_idx::SPINE => SharedShape::capsule_y(0.08 * scale, 0.20 * scale),
-        bone_idx::CHEST => SharedShape::capsule_y(0.12 * scale, 0.24 * scale),
+        bone_idx::SPINE_01 => SharedShape::capsule_y(0.07 * scale, 0.18 * scale),
+        bone_idx::SPINE_02 => SharedShape::capsule_y(0.07 * scale, 0.18 * scale),
+        bone_idx::SPINE_03 => SharedShape::capsule_y(0.08 * scale, 0.20 * scale),
+        bone_idx::NECK => SharedShape::capsule_y(0.06 * scale, 0.14 * scale),
         bone_idx::HEAD => SharedShape::ball(0.28 * scale),
+        bone_idx::CLAVICLE_L | bone_idx::CLAVICLE_R => {
+            SharedShape::capsule_x(0.05 * scale, 0.11 * scale)
+        }
         bone_idx::UPPER_ARM_L | bone_idx::UPPER_ARM_R => {
             SharedShape::capsule_x(0.10 * scale, 0.09 * scale)
         }
         bone_idx::FOREARM_L | bone_idx::FOREARM_R => {
             SharedShape::capsule_x(0.09 * scale, 0.085 * scale)
         }
+        bone_idx::HAND_L | bone_idx::HAND_R => SharedShape::ball(0.10 * scale),
         bone_idx::THIGH_L | bone_idx::THIGH_R => SharedShape::capsule_y(0.12 * scale, 0.11 * scale),
         bone_idx::SHIN_L | bone_idx::SHIN_R => SharedShape::capsule_y(0.14 * scale, 0.11 * scale),
+        bone_idx::FOOT_L | bone_idx::FOOT_R => SharedShape::capsule_x(0.12 * scale, 0.08 * scale),
+        bone_idx::TOE_L | bone_idx::TOE_R => SharedShape::ball(0.06 * scale),
+        bone_idx::TAIL_01 => SharedShape::capsule_y(0.04 * scale, 0.09 * scale),
+        bone_idx::TAIL_02 => SharedShape::capsule_y(0.03 * scale, 0.09 * scale),
+        bone_idx::EAR_L | bone_idx::EAR_R => SharedShape::ball(0.05 * scale),
+        bone_idx::RESERVED_26 | bone_idx::RESERVED_27 => SharedShape::ball(0.05 * scale),
         _ => SharedShape::ball(0.2 * scale),
     }
 }
@@ -305,6 +442,8 @@ pub struct HandGrab {
 pub enum CombatMove {
     PunchL,
     PunchR,
+    PunchLHeavy,
+    PunchRHeavy,
     ChargeWindup,
     ChargedPunch,
     Headbutt,
@@ -312,7 +451,13 @@ pub enum CombatMove {
     Dropkick,
     CarryOverhead,
     Throw,
+    ThrowF,
+    ThrowB,
+    ThrowU,
+    ThrowD,
     WakeUpOther,
+    Pummel,
+    Parry,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -340,6 +485,13 @@ pub struct PlayerPhysics {
     pub jump_cooldown: f32,
     pub dash_cooldown: f32,
     pub skill_cooldown: f32,
+    // Enhanced movement fields
+    pub coyote_timer: f32,      // Time since leaving ground (for coyote time)
+    pub jump_buffer_timer: f32, // Time jump input was buffered
+    pub jump_hold_timer: f32,   // How long jump has been held (for variable jump)
+    pub is_crouching: bool,     // Crouch state
+    pub crouch_cooldown: f32,   // Cooldown for crouch/uncrouch
+    pub was_grounded: bool,     // Previous frame grounded state
     pub mash_accumulator: f32,
     pub stun_timer: f32,
     pub recovery_timer: f32,
@@ -378,6 +530,18 @@ pub struct PlayerPhysics {
     pub color: Option<String>,
     pub accessory: String,
     pub is_bot: bool,
+    // Phase 4: Combat Depth
+    pub combo_count: u8,
+    pub combo_timer: f32,
+    pub last_attack_time: f32,
+    pub last_attack_type: Option<CombatMove>,
+    pub parry_window_timer: f32,
+    pub parry_success: bool,
+    pub exhaustion_timer: f32,
+    pub is_exhausted: bool,
+    pub heavy_breathing_timer: f32,
+    pub pummel_count: u8,
+    pub pummel_timer: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -425,19 +589,36 @@ impl RigBuilder {
     ) -> RigHandles {
         let groups = player_collision_groups(player_group_slot);
 
+        // Densities for 28 bones (kg/m³ approximations for plushie materials)
         let densities = [
-            4.6,  // pelvis
-            2.2,  // spine
-            2.4,  // chest
-            1.6,  // head
-            0.90, // upper_arm_l
-            0.80, // forearm_l
-            0.90, // upper_arm_r
-            0.80, // forearm_r
-            1.20, // thigh_l
-            1.10, // shin_l
-            1.20, // thigh_r
-            1.10, // shin_r
+            4.6,  // 0: pelvis
+            2.2,  // 1: spine_01
+            2.2,  // 2: spine_02
+            2.2,  // 3: spine_03
+            1.8,  // 4: neck
+            1.6,  // 5: head
+            0.90, // 6: clavicle_l
+            0.90, // 7: upper_arm_l
+            0.80, // 8: forearm_l
+            0.70, // 9: hand_l
+            0.90, // 10: clavicle_r
+            0.90, // 11: upper_arm_r
+            0.80, // 12: forearm_r
+            0.70, // 13: hand_r
+            1.20, // 14: thigh_l
+            1.10, // 15: shin_l
+            0.90, // 16: foot_l
+            0.60, // 17: toe_l
+            1.20, // 18: thigh_r
+            1.10, // 19: shin_r
+            0.90, // 20: foot_r
+            0.60, // 21: toe_r
+            0.50, // 22: tail_01
+            0.40, // 23: tail_02
+            0.30, // 24: ear_l
+            0.30, // 25: ear_r
+            0.50, // 26: reserved
+            0.50, // 27: reserved
         ];
 
         let mut bones = [RigidBodyHandle::invalid(); RIG_BONE_COUNT];
@@ -445,23 +626,61 @@ impl RigBuilder {
 
         for idx in 0..RIG_BONE_COUNT {
             let is_pelvis = idx == bone_idx::PELVIS;
-            let is_shin = idx == bone_idx::SHIN_L || idx == bone_idx::SHIN_R;
+            let is_foot = idx == bone_idx::FOOT_L || idx == bone_idx::FOOT_R;
+            let is_toe = idx == bone_idx::TOE_L || idx == bone_idx::TOE_R;
+            let is_ear = idx == bone_idx::EAR_L || idx == bone_idx::EAR_R;
+            let is_tail = idx == bone_idx::TAIL_01 || idx == bone_idx::TAIL_02;
+
             let body = RigidBodyBuilder::dynamic()
                 .translation(position + REST_OFFSETS[idx])
                 .can_sleep(false)
                 .ccd_enabled(is_pelvis)
-                .linear_damping(if is_pelvis { 0.4 } else { 0.6 })
-                .angular_damping(if is_pelvis { 1.0 } else { 1.6 })
+                .linear_damping(if is_pelvis {
+                    0.4
+                } else if is_foot || is_toe || is_ear || is_tail {
+                    0.8
+                } else {
+                    0.6
+                })
+                .angular_damping(if is_pelvis {
+                    1.0
+                } else if is_foot || is_toe || is_ear || is_tail {
+                    2.0
+                } else {
+                    1.6
+                })
                 .build();
             let bh = rigid_body_set.insert(body);
 
             let mut cb = ColliderBuilder::new(base_shape_for_bone(idx, 1.0))
-                .friction(if is_shin { 0.7 } else { 0.5 })
-                .restitution(if is_shin { 0.1 } else { 0.25 })
+                .friction(if is_foot {
+                    0.7
+                } else if is_toe {
+                    0.8
+                } else if is_ear || is_tail {
+                    0.3
+                } else {
+                    0.5
+                })
+                .restitution(if is_foot || is_toe {
+                    0.1
+                } else if is_ear || is_tail {
+                    0.05
+                } else {
+                    0.25
+                })
                 .density(densities[idx])
                 .collision_groups(groups);
 
-            if is_pelvis || idx == bone_idx::HEAD || idx == bone_idx::CHEST {
+            // Enable contact force events on key bones for impact detection
+            if is_pelvis
+                || idx == bone_idx::HEAD
+                || idx == bone_idx::SPINE_03
+                || idx == bone_idx::THIGH_L
+                || idx == bone_idx::THIGH_R
+                || is_foot
+                || is_toe
+            {
                 cb = cb
                     .active_events(ActiveEvents::CONTACT_FORCE_EVENTS)
                     .contact_force_event_threshold(12.0);
@@ -487,32 +706,83 @@ impl RigBuilder {
                 .build()
         };
 
-        let j_spine = impulse_joint_set.insert(
+        // Spine chain (5 spherical joints)
+        let j_pelvis_spine_01 = impulse_joint_set.insert(
             bones[bone_idx::PELVIS],
-            bones[bone_idx::SPINE],
-            make_spherical(joint_idx::SPINE, [-0.45, 0.45], [-0.5, 0.5], [-0.35, 0.35]),
+            bones[bone_idx::SPINE_01],
+            make_spherical(
+                joint_idx::PELVIS_SPINE_01,
+                [-0.35, 0.35],
+                [-0.4, 0.4],
+                [-0.25, 0.25],
+            ),
             true,
         );
-        let j_chest = impulse_joint_set.insert(
-            bones[bone_idx::SPINE],
-            bones[bone_idx::CHEST],
-            make_spherical(joint_idx::CHEST, [-0.45, 0.45], [-0.5, 0.5], [-0.35, 0.35]),
+        let j_spine_01_spine_02 = impulse_joint_set.insert(
+            bones[bone_idx::SPINE_01],
+            bones[bone_idx::SPINE_02],
+            make_spherical(
+                joint_idx::SPINE_01_SPINE_02,
+                [-0.35, 0.35],
+                [-0.4, 0.4],
+                [-0.25, 0.25],
+            ),
             true,
         );
-        let j_head = impulse_joint_set.insert(
-            bones[bone_idx::CHEST],
+        let j_spine_02_spine_03 = impulse_joint_set.insert(
+            bones[bone_idx::SPINE_02],
+            bones[bone_idx::SPINE_03],
+            make_spherical(
+                joint_idx::SPINE_02_SPINE_03,
+                [-0.35, 0.35],
+                [-0.4, 0.4],
+                [-0.25, 0.25],
+            ),
+            true,
+        );
+        let j_spine_03_neck = impulse_joint_set.insert(
+            bones[bone_idx::SPINE_03],
+            bones[bone_idx::NECK],
+            make_spherical(
+                joint_idx::SPINE_03_NECK,
+                [-0.4, 0.4],
+                [-0.5, 0.5],
+                [-0.3, 0.3],
+            ),
+            true,
+        );
+        let j_neck_head = impulse_joint_set.insert(
+            bones[bone_idx::NECK],
             bones[bone_idx::HEAD],
-            make_spherical(joint_idx::HEAD, [-0.6, 0.6], [-0.8, 0.8], [-0.5, 0.5]),
+            make_spherical(joint_idx::NECK_HEAD, [-0.6, 0.6], [-0.8, 0.8], [-0.5, 0.5]),
             true,
         );
-        let j_shoulder_l = impulse_joint_set.insert(
-            bones[bone_idx::CHEST],
+
+        // Left arm chain (1 spherical + 2 revolute)
+        let j_spine_03_clavicle_l = impulse_joint_set.insert(
+            bones[bone_idx::SPINE_03],
+            bones[bone_idx::CLAVICLE_L],
+            make_spherical(
+                joint_idx::SPINE_03_CLAVICLE_L,
+                [-0.8, 0.8],
+                [-0.5, 0.5],
+                [-0.4, 0.4],
+            ),
+            true,
+        );
+        let j_clavicle_l_upper_arm_l = impulse_joint_set.insert(
+            bones[bone_idx::CLAVICLE_L],
             bones[bone_idx::UPPER_ARM_L],
-            make_spherical(joint_idx::SHOULDER_L, [-2.4, 2.4], [-1.8, 1.8], [-1.4, 1.4]),
+            make_spherical(
+                joint_idx::CLAVICLE_L_UPPER_ARM_L,
+                [-2.4, 2.4],
+                [-1.8, 1.8],
+                [-1.4, 1.4],
+            ),
             true,
         );
-        let j_elbow_l = {
-            let (a1, a2) = JOINT_ANCHORS[joint_idx::ELBOW_L];
+        let j_upper_arm_l_forearm_l = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::UPPER_ARM_L_FOREARM_L];
             let j = RevoluteJointBuilder::new(Vector3::y_axis())
                 .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
                 .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
@@ -527,14 +797,43 @@ impl RigBuilder {
                 true,
             )
         };
-        let j_shoulder_r = impulse_joint_set.insert(
-            bones[bone_idx::CHEST],
-            bones[bone_idx::UPPER_ARM_R],
-            make_spherical(joint_idx::SHOULDER_R, [-2.4, 2.4], [-1.8, 1.8], [-1.4, 1.4]),
+        let j_forearm_l_hand_l = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::FOREARM_L_HAND_L];
+            let j = RevoluteJointBuilder::new(Vector3::y_axis())
+                .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
+                .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
+                .contacts_enabled(false)
+                .limits([-0.5, 0.5]) // Wrist flexion/extension
+                .motor_model(MotorModel::AccelerationBased)
+                .build();
+            impulse_joint_set.insert(bones[bone_idx::FOREARM_L], bones[bone_idx::HAND_L], j, true)
+        };
+
+        // Right arm chain (1 spherical + 2 revolute)
+        let j_spine_03_clavicle_r = impulse_joint_set.insert(
+            bones[bone_idx::SPINE_03],
+            bones[bone_idx::CLAVICLE_R],
+            make_spherical(
+                joint_idx::SPINE_03_CLAVICLE_R,
+                [-0.8, 0.8],
+                [-0.5, 0.5],
+                [-0.4, 0.4],
+            ),
             true,
         );
-        let j_elbow_r = {
-            let (a1, a2) = JOINT_ANCHORS[joint_idx::ELBOW_R];
+        let j_clavicle_r_upper_arm_r = impulse_joint_set.insert(
+            bones[bone_idx::CLAVICLE_R],
+            bones[bone_idx::UPPER_ARM_R],
+            make_spherical(
+                joint_idx::CLAVICLE_R_UPPER_ARM_R,
+                [-2.4, 2.4],
+                [-1.8, 1.8],
+                [-1.4, 1.4],
+            ),
+            true,
+        );
+        let j_upper_arm_r_forearm_r = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::UPPER_ARM_R_FOREARM_R];
             let j = RevoluteJointBuilder::new(-Vector3::y_axis())
                 .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
                 .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
@@ -549,14 +848,32 @@ impl RigBuilder {
                 true,
             )
         };
-        let j_hip_l = impulse_joint_set.insert(
+        let j_forearm_r_hand_r = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::FOREARM_R_HAND_R];
+            let j = RevoluteJointBuilder::new(-Vector3::y_axis())
+                .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
+                .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
+                .contacts_enabled(false)
+                .limits([-0.5, 0.5]) // Wrist flexion/extension
+                .motor_model(MotorModel::AccelerationBased)
+                .build();
+            impulse_joint_set.insert(bones[bone_idx::FOREARM_R], bones[bone_idx::HAND_R], j, true)
+        };
+
+        // Left leg chain (1 spherical + 3 revolute)
+        let j_pelvis_thigh_l = impulse_joint_set.insert(
             bones[bone_idx::PELVIS],
             bones[bone_idx::THIGH_L],
-            make_spherical(joint_idx::HIP_L, [-1.2, 1.2], [-0.4, 0.4], [-0.6, 0.6]),
+            make_spherical(
+                joint_idx::PELVIS_THIGH_L,
+                [-1.2, 1.2],
+                [-0.4, 0.4],
+                [-0.6, 0.6],
+            ),
             true,
         );
-        let j_knee_l = {
-            let (a1, a2) = JOINT_ANCHORS[joint_idx::KNEE_L];
+        let j_thigh_l_shin_l = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::THIGH_L_SHIN_L];
             let j = RevoluteJointBuilder::new(Vector3::x_axis())
                 .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
                 .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
@@ -566,14 +883,43 @@ impl RigBuilder {
                 .build();
             impulse_joint_set.insert(bones[bone_idx::THIGH_L], bones[bone_idx::SHIN_L], j, true)
         };
-        let j_hip_r = impulse_joint_set.insert(
+        let j_shin_l_foot_l = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::SHIN_L_FOOT_L];
+            let j = RevoluteJointBuilder::new(Vector3::x_axis())
+                .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
+                .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
+                .contacts_enabled(false)
+                .limits([-0.5, 0.8]) // Ankle dorsiflexion/plantarflexion
+                .motor_model(MotorModel::AccelerationBased)
+                .build();
+            impulse_joint_set.insert(bones[bone_idx::SHIN_L], bones[bone_idx::FOOT_L], j, true)
+        };
+        let j_foot_l_toe_l = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::FOOT_L_TOE_L];
+            let j = RevoluteJointBuilder::new(Vector3::x_axis())
+                .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
+                .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
+                .contacts_enabled(false)
+                .limits([-0.3, 0.5]) // Toe flexion
+                .motor_model(MotorModel::AccelerationBased)
+                .build();
+            impulse_joint_set.insert(bones[bone_idx::FOOT_L], bones[bone_idx::TOE_L], j, true)
+        };
+
+        // Right leg chain (1 spherical + 3 revolute)
+        let j_pelvis_thigh_r = impulse_joint_set.insert(
             bones[bone_idx::PELVIS],
             bones[bone_idx::THIGH_R],
-            make_spherical(joint_idx::HIP_R, [-1.2, 1.2], [-0.4, 0.4], [-0.6, 0.6]),
+            make_spherical(
+                joint_idx::PELVIS_THIGH_R,
+                [-1.2, 1.2],
+                [-0.4, 0.4],
+                [-0.6, 0.6],
+            ),
             true,
         );
-        let j_knee_r = {
-            let (a1, a2) = JOINT_ANCHORS[joint_idx::KNEE_R];
+        let j_thigh_r_shin_r = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::THIGH_R_SHIN_R];
             let j = RevoluteJointBuilder::new(Vector3::x_axis())
                 .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
                 .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
@@ -583,35 +929,151 @@ impl RigBuilder {
                 .build();
             impulse_joint_set.insert(bones[bone_idx::THIGH_R], bones[bone_idx::SHIN_R], j, true)
         };
+        let j_shin_r_foot_r = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::SHIN_R_FOOT_R];
+            let j = RevoluteJointBuilder::new(Vector3::x_axis())
+                .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
+                .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
+                .contacts_enabled(false)
+                .limits([-0.5, 0.8]) // Ankle dorsiflexion/plantarflexion
+                .motor_model(MotorModel::AccelerationBased)
+                .build();
+            impulse_joint_set.insert(bones[bone_idx::SHIN_R], bones[bone_idx::FOOT_R], j, true)
+        };
+        let j_foot_r_toe_r = {
+            let (a1, a2) = JOINT_ANCHORS[joint_idx::FOOT_R_TOE_R];
+            let j = RevoluteJointBuilder::new(Vector3::x_axis())
+                .local_anchor1(Point3::new(a1[0], a1[1], a1[2]))
+                .local_anchor2(Point3::new(a2[0], a2[1], a2[2]))
+                .contacts_enabled(false)
+                .limits([-0.3, 0.5]) // Toe flexion
+                .motor_model(MotorModel::AccelerationBased)
+                .build();
+            impulse_joint_set.insert(bones[bone_idx::FOOT_R], bones[bone_idx::TOE_R], j, true)
+        };
+
+        // Tail chain (2 spherical)
+        let j_pelvis_tail_01 = impulse_joint_set.insert(
+            bones[bone_idx::PELVIS],
+            bones[bone_idx::TAIL_01],
+            make_spherical(
+                joint_idx::PELVIS_TAIL_01,
+                [-0.5, 0.5],
+                [-0.5, 0.5],
+                [-0.5, 0.5],
+            ),
+            true,
+        );
+        let j_tail_01_tail_02 = impulse_joint_set.insert(
+            bones[bone_idx::TAIL_01],
+            bones[bone_idx::TAIL_02],
+            make_spherical(
+                joint_idx::TAIL_01_TAIL_02,
+                [-0.4, 0.4],
+                [-0.4, 0.4],
+                [-0.4, 0.4],
+            ),
+            true,
+        );
+
+        // Ears (2 spherical)
+        let j_head_ear_l = impulse_joint_set.insert(
+            bones[bone_idx::HEAD],
+            bones[bone_idx::EAR_L],
+            make_spherical(joint_idx::HEAD_EAR_L, [-0.8, 0.8], [-0.8, 0.8], [-0.5, 0.5]),
+            true,
+        );
+        let j_head_ear_r = impulse_joint_set.insert(
+            bones[bone_idx::HEAD],
+            bones[bone_idx::EAR_R],
+            make_spherical(joint_idx::HEAD_EAR_R, [-0.8, 0.8], [-0.8, 0.8], [-0.5, 0.5]),
+            true,
+        );
+
+        // Reserved joints (2 spherical - finger metacarpals at hands)
+        let j_reserved_25 = impulse_joint_set.insert(
+            bones[bone_idx::HAND_L],
+            bones[bone_idx::RESERVED_26],
+            make_spherical(
+                joint_idx::RESERVED_25,
+                [-0.5, 0.5],
+                [-0.5, 0.5],
+                [-0.3, 0.3],
+            ),
+            true,
+        );
+        let j_reserved_26 = impulse_joint_set.insert(
+            bones[bone_idx::HAND_R],
+            bones[bone_idx::RESERVED_27],
+            make_spherical(
+                joint_idx::RESERVED_26,
+                [-0.5, 0.5],
+                [-0.5, 0.5],
+                [-0.3, 0.3],
+            ),
+            true,
+        );
 
         let rig = RigHandles {
             bones,
             colliders,
             torso: bones[bone_idx::PELVIS],
             pelvis: bones[bone_idx::PELVIS],
-            spine: bones[bone_idx::SPINE],
-            chest: bones[bone_idx::CHEST],
+            spine_01: bones[bone_idx::SPINE_01],
+            spine_02: bones[bone_idx::SPINE_02],
+            spine_03: bones[bone_idx::SPINE_03],
+            neck: bones[bone_idx::NECK],
             head: bones[bone_idx::HEAD],
+            clavicle_l: bones[bone_idx::CLAVICLE_L],
             upper_arm_l: bones[bone_idx::UPPER_ARM_L],
             forearm_l: bones[bone_idx::FOREARM_L],
+            hand_l: bones[bone_idx::HAND_L],
+            clavicle_r: bones[bone_idx::CLAVICLE_R],
             upper_arm_r: bones[bone_idx::UPPER_ARM_R],
             forearm_r: bones[bone_idx::FOREARM_R],
+            hand_r: bones[bone_idx::HAND_R],
             thigh_l: bones[bone_idx::THIGH_L],
             shin_l: bones[bone_idx::SHIN_L],
+            foot_l: bones[bone_idx::FOOT_L],
+            toe_l: bones[bone_idx::TOE_L],
             thigh_r: bones[bone_idx::THIGH_R],
             shin_r: bones[bone_idx::SHIN_R],
+            foot_r: bones[bone_idx::FOOT_R],
+            toe_r: bones[bone_idx::TOE_R],
+            tail_01: bones[bone_idx::TAIL_01],
+            tail_02: bones[bone_idx::TAIL_02],
+            ear_l: bones[bone_idx::EAR_L],
+            ear_r: bones[bone_idx::EAR_R],
+            reserved_26: bones[bone_idx::RESERVED_26],
+            reserved_27: bones[bone_idx::RESERVED_27],
             joints: vec![
-                j_spine,
-                j_chest,
-                j_head,
-                j_shoulder_l,
-                j_elbow_l,
-                j_shoulder_r,
-                j_elbow_r,
-                j_hip_l,
-                j_knee_l,
-                j_hip_r,
-                j_knee_r,
+                j_pelvis_spine_01,
+                j_spine_01_spine_02,
+                j_spine_02_spine_03,
+                j_spine_03_neck,
+                j_neck_head,
+                j_spine_03_clavicle_l,
+                j_clavicle_l_upper_arm_l,
+                j_upper_arm_l_forearm_l,
+                j_forearm_l_hand_l,
+                j_spine_03_clavicle_r,
+                j_clavicle_r_upper_arm_r,
+                j_upper_arm_r_forearm_r,
+                j_forearm_r_hand_r,
+                j_pelvis_thigh_l,
+                j_thigh_l_shin_l,
+                j_shin_l_foot_l,
+                j_foot_l_toe_l,
+                j_pelvis_thigh_r,
+                j_thigh_r_shin_r,
+                j_shin_r_foot_r,
+                j_foot_r_toe_r,
+                j_pelvis_tail_01,
+                j_tail_01_tail_02,
+                j_head_ear_l,
+                j_head_ear_r,
+                j_reserved_25,
+                j_reserved_26,
             ],
             player_group_slot,
         };
@@ -669,13 +1131,20 @@ impl RigBuilder {
             let clip = match mv {
                 CombatMove::PunchL => ClipId::PunchL,
                 CombatMove::PunchR => ClipId::PunchR,
+                CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => ClipId::PunchL, // Use PunchL for heavy punches
                 CombatMove::ChargeWindup | CombatMove::ChargedPunch => ClipId::ChargePunch,
                 CombatMove::Headbutt => ClipId::Headbutt,
                 CombatMove::Kick => ClipId::Kick,
                 CombatMove::Dropkick => ClipId::Dropkick,
+                CombatMove::ThrowF
+                | CombatMove::ThrowB
+                | CombatMove::ThrowU
+                | CombatMove::ThrowD => ClipId::Throw,
                 CombatMove::CarryOverhead => ClipId::CarryOverhead,
                 CombatMove::Throw => ClipId::Throw,
                 CombatMove::WakeUpOther => ClipId::WakeUpOther,
+                CombatMove::Pummel => ClipId::PunchL, // Use PunchL for pummel
+                CombatMove::Parry => ClipId::StunnedLoop, // Use StunnedLoop for parry
             };
             (clip, active_move_timer)
         } else {
@@ -716,7 +1185,27 @@ impl RigBuilder {
                     (ClipId::StunnedLoop, anim_time)
                 }
                 BMPlayerState::Ragdoll => (ClipId::KoSleep, anim_time),
+                BMPlayerState::FlinchFront
+                | BMPlayerState::FlinchBack
+                | BMPlayerState::FlinchLeft
+                | BMPlayerState::FlinchRight
+                | BMPlayerState::FlinchFrontLeft
+                | BMPlayerState::FlinchFrontRight
+                | BMPlayerState::FlinchBackLeft
+                | BMPlayerState::FlinchBackRight => (ClipId::StunnedLoop, anim_time),
+                BMPlayerState::Stagger
+                | BMPlayerState::LaunchFront
+                | BMPlayerState::LaunchBack
+                | BMPlayerState::LaunchUp
+                | BMPlayerState::Tumble => (ClipId::KoSleep, anim_time),
+                BMPlayerState::WallSplat | BMPlayerState::GroundBounce => {
+                    (ClipId::KoSleep, anim_time)
+                }
+                BMPlayerState::KoFront | BMPlayerState::KoBack | BMPlayerState::KoSide => {
+                    (ClipId::KoSleep, anim_time)
+                }
                 BMPlayerState::Eliminated | BMPlayerState::Ghost => (ClipId::GhostFloat, anim_time),
+                BMPlayerState::Crouching => (ClipId::Idle, anim_time),
             }
         };
 
@@ -807,69 +1296,171 @@ impl RigBuilder {
 
         set_spherical(
             impulse_joint_set,
-            rig.joints[joint_idx::SPINE],
+            rig.joints[joint_idx::PELVIS_SPINE_01],
             pose.spine,
             1.2,
         );
         set_spherical(
             impulse_joint_set,
-            rig.joints[joint_idx::CHEST],
-            pose.chest,
+            rig.joints[joint_idx::SPINE_01_SPINE_02],
+            pose.chest, // chest maps to spine_02
             1.2,
         );
         set_spherical(
             impulse_joint_set,
-            rig.joints[joint_idx::HEAD],
-            pose.head,
+            rig.joints[joint_idx::SPINE_02_SPINE_03],
+            pose.head, // head maps to spine_03 for now
             0.9,
         );
         set_spherical(
             impulse_joint_set,
-            rig.joints[joint_idx::SHOULDER_L],
+            rig.joints[joint_idx::CLAVICLE_L_UPPER_ARM_L],
             pose.shoulder_l,
             0.85,
         );
         set_revolute(
             impulse_joint_set,
-            rig.joints[joint_idx::ELBOW_L],
+            rig.joints[joint_idx::UPPER_ARM_L_FOREARM_L],
             pose.elbow_l,
             0.8,
         );
         set_spherical(
             impulse_joint_set,
-            rig.joints[joint_idx::SHOULDER_R],
+            rig.joints[joint_idx::CLAVICLE_R_UPPER_ARM_R],
             pose.shoulder_r,
             0.85,
         );
         set_revolute(
             impulse_joint_set,
-            rig.joints[joint_idx::ELBOW_R],
+            rig.joints[joint_idx::UPPER_ARM_R_FOREARM_R],
             pose.elbow_r,
             0.8,
         );
         set_spherical(
             impulse_joint_set,
-            rig.joints[joint_idx::HIP_L],
+            rig.joints[joint_idx::PELVIS_THIGH_L],
             pose.hip_l,
             1.0,
         );
         set_revolute(
             impulse_joint_set,
-            rig.joints[joint_idx::KNEE_L],
+            rig.joints[joint_idx::THIGH_L_SHIN_L],
             pose.knee_l,
             0.95,
         );
         set_spherical(
             impulse_joint_set,
-            rig.joints[joint_idx::HIP_R],
+            rig.joints[joint_idx::PELVIS_THIGH_R],
             pose.hip_r,
             1.0,
         );
         set_revolute(
             impulse_joint_set,
-            rig.joints[joint_idx::KNEE_R],
+            rig.joints[joint_idx::THIGH_R_SHIN_R],
             pose.knee_r,
             0.95,
+        );
+
+        // Configure remaining spherical joints (clavicles, tail, ears, neck)
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::SPINE_03_CLAVICLE_L],
+            [0.0, 0.0, 0.0],
+            0.6,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::SPINE_03_CLAVICLE_R],
+            [0.0, 0.0, 0.0],
+            0.6,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::SPINE_03_NECK],
+            [0.0, 0.0, 0.0],
+            0.5,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::NECK_HEAD],
+            [0.0, 0.0, 0.0],
+            0.5,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::PELVIS_TAIL_01],
+            [0.0, 0.0, 0.0],
+            0.4,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::TAIL_01_TAIL_02],
+            [0.0, 0.0, 0.0],
+            0.3,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::HEAD_EAR_L],
+            [0.0, 0.0, 0.0],
+            0.3,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::HEAD_EAR_R],
+            [0.0, 0.0, 0.0],
+            0.3,
+        );
+
+        // Configure remaining revolute joints (wrists, ankles, toes)
+        set_revolute(
+            impulse_joint_set,
+            rig.joints[joint_idx::FOREARM_L_HAND_L],
+            0.0,
+            0.4,
+        );
+        set_revolute(
+            impulse_joint_set,
+            rig.joints[joint_idx::FOREARM_R_HAND_R],
+            0.0,
+            0.4,
+        );
+        set_revolute(
+            impulse_joint_set,
+            rig.joints[joint_idx::SHIN_L_FOOT_L],
+            0.0,
+            0.5,
+        );
+        set_revolute(
+            impulse_joint_set,
+            rig.joints[joint_idx::FOOT_L_TOE_L],
+            0.0,
+            0.3,
+        );
+        set_revolute(
+            impulse_joint_set,
+            rig.joints[joint_idx::SHIN_R_FOOT_R],
+            0.0,
+            0.5,
+        );
+        set_revolute(
+            impulse_joint_set,
+            rig.joints[joint_idx::FOOT_R_TOE_R],
+            0.0,
+            0.3,
+        );
+
+        // Reserved joints (locked)
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::RESERVED_25],
+            [0.0, 0.0, 0.0],
+            0.0,
+        );
+        set_spherical(
+            impulse_joint_set,
+            rig.joints[joint_idx::RESERVED_26],
+            [0.0, 0.0, 0.0],
+            0.0,
         );
     }
 
@@ -925,7 +1516,7 @@ impl RigBuilder {
                 1.0,
             );
             Self::apply_pd_upright_body(
-                rig.chest,
+                rig.spine_03,
                 rigid_body_set,
                 stabilize,
                 None,
@@ -1004,9 +1595,9 @@ impl RigBuilder {
 
         if let Some(body) = rigid_body_set.get_mut(body_handle) {
             let rot = *body.rotation();
-            let up = rot * Vector3::new(0.0, 1.0, 0.0);
-            let axis = up.cross(&Vector3::new(0.0, 1.0, 0.0));
-            let angle = up.angle(&Vector3::new(0.0, 1.0, 0.0));
+            let up: Vector3<f32> = rot * Vector3::new(0.0, 1.0, 0.0);
+            let axis = up.cross(&Vector3::y_axis());
+            let angle = axis.magnitude().atan2(up.dot(&Vector3::y_axis()));
 
             // Acceleration-space PD gains scaled by body principal inertia so
             // small plushie segments never over-correct or explode numerically.
@@ -1024,7 +1615,7 @@ impl RigBuilder {
             if let Some(yaw) = target_yaw {
                 if yaw.is_finite() {
                     let desired_fwd = Vector3::new(yaw.sin(), 0.0, yaw.cos());
-                    let current_fwd = rot * Vector3::new(0.0, 0.0, 1.0);
+                    let current_fwd: Vector3<f32> = rot * Vector3::new(0.0, 0.0, 1.0);
                     let flat_fwd = Vector3::new(current_fwd.x, 0.0, current_fwd.z);
                     if flat_fwd.magnitude_squared() > 1e-4 {
                         let flat_norm = flat_fwd.normalize();
@@ -1132,10 +1723,211 @@ pub fn apply_rig_impulse(
     }
     if limb_fraction > 0.0 {
         let sub = pelvis_impulse * (limb_fraction * 0.5);
-        for &bh in &[rig.chest, rig.head] {
+        for &bh in &[rig.spine_03, rig.head] {
             if let Some(b) = rigid_body_set.get_mut(bh) {
                 b.apply_impulse(sub, true);
             }
         }
     }
+}
+
+/// Foot IK result from 2-raycast ground detection
+#[derive(Debug, Clone)]
+pub struct FootIKResult {
+    pub enabled: bool,
+    pub target_position: Vector3<f32>,
+    pub target_rotation: UnitQuaternion<f32>,
+    pub ground_normal: Vector3<f32>,
+}
+
+/// Compute foot IK using 2 raycasts (heel + toe) per foot
+pub fn compute_foot_ik(
+    rig: &RigHandles,
+    rigid_body_set: &RigidBodySet,
+    query_pipeline: &QueryPipeline,
+    collider_set: &ColliderSet,
+    foot: Foot,
+) -> FootIKResult {
+    let foot_idx = match foot {
+        Foot::Left => bone_idx::FOOT_L,
+        Foot::Right => bone_idx::FOOT_R,
+    };
+    let ankle_idx = match foot {
+        Foot::Left => bone_idx::SHIN_L,
+        Foot::Right => bone_idx::SHIN_R,
+    };
+
+    let _foot_pos = rigid_body_set
+        .get(rig.bones[foot_idx])
+        .map(|b| *b.translation())
+        .unwrap_or(Vector3::zeros());
+
+    let ankle_pos = rigid_body_set
+        .get(rig.bones[ankle_idx])
+        .map(|b| *b.translation())
+        .unwrap_or(Vector3::zeros());
+
+    // Raycast from heel (ankle slightly down + inward)
+    let heel_ray = Ray::new(
+        Point3::from(ankle_pos + Vector3::new(0.0, 0.15, 0.07)),
+        Vector3::new(0.0, -1.0, 0.0),
+    );
+
+    // Raycast from toe (ankle slightly down + forward)
+    let toe_ray = Ray::new(
+        Point3::from(ankle_pos + Vector3::new(0.0, 0.15, -0.07)),
+        Vector3::new(0.0, -1.0, 0.0),
+    );
+
+    let filter = QueryFilter::default().exclude_sensors();
+
+    let heel_hit = query_pipeline.cast_ray_and_get_normal(
+        rigid_body_set,
+        collider_set,
+        &heel_ray,
+        2.0,
+        true,
+        filter,
+    );
+
+    let toe_hit = query_pipeline.cast_ray_and_get_normal(
+        rigid_body_set,
+        collider_set,
+        &toe_ray,
+        2.0,
+        true,
+        filter,
+    );
+
+    match (heel_hit, toe_hit) {
+        (Some((_, heel_hit_data)), Some((_, toe_hit_data))) => {
+            let heel_point = heel_ray.point_at(heel_hit_data.time_of_impact);
+            let toe_point = toe_ray.point_at(toe_hit_data.time_of_impact);
+
+            // Target position = average of two hit points
+            let target_position = (heel_point.coords + toe_point.coords) * 0.5;
+
+            // Average ground normal
+            let ground_normal = (heel_hit_data.normal + toe_hit_data.normal).normalize();
+
+            // Target rotation aligns with ground normal
+            let up = Vector3::new(0.0, 1.0, 0.0);
+            let target_rotation = if (ground_normal - up).magnitude() < 0.001 {
+                UnitQuaternion::identity()
+            } else {
+                let axis = ground_normal.cross(&up);
+                if axis.magnitude() < 0.001 {
+                    UnitQuaternion::identity()
+                } else {
+                    UnitQuaternion::from_axis_angle(
+                        &Unit::new_normalize(axis),
+                        ground_normal
+                            .dot(&up)
+                            .acos()
+                            .clamp(0.0, std::f32::consts::PI),
+                    )
+                }
+            };
+
+            FootIKResult {
+                enabled: true,
+                target_position,
+                target_rotation,
+                ground_normal,
+            }
+        }
+        (Some((_, heel_hit_data)), None) => {
+            let heel_point = heel_ray.point_at(heel_hit_data.time_of_impact);
+            FootIKResult {
+                enabled: true,
+                target_position: heel_point.coords,
+                target_rotation: UnitQuaternion::identity(),
+                ground_normal: heel_hit_data.normal,
+            }
+        }
+        (None, Some((_, toe_hit_data))) => {
+            let toe_point = toe_ray.point_at(toe_hit_data.time_of_impact);
+            FootIKResult {
+                enabled: true,
+                target_position: toe_point.coords,
+                target_rotation: UnitQuaternion::identity(),
+                ground_normal: toe_hit_data.normal,
+            }
+        }
+        (None, None) => FootIKResult {
+            enabled: false,
+            target_position: Vector3::zeros(),
+            target_rotation: UnitQuaternion::identity(),
+            ground_normal: *Vector3::y_axis(),
+        },
+    }
+}
+
+/// Foot selector
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Foot {
+    Left,
+    Right,
+}
+
+/// Angular distance (radians) between two unit quaternions, treating `q` and
+/// `-q` as the same rotation.
+fn quat_angle(a: UnitQuaternion<f32>, b: UnitQuaternion<f32>) -> f32 {
+    let dot = a.coords.dot(&b.coords).abs().clamp(0.0, 1.0);
+    2.0 * dot.acos()
+}
+
+/// Result of gesture verification for a single animation clip.
+#[derive(Debug, Clone)]
+pub struct GestureReport {
+    pub clip: ClipId,
+    /// Per-bone max angular displacement (radians) across the clip, relative to
+    /// the clip's first frame (rest pose).
+    pub bone_motion: [f32; RIG_BONE_COUNT],
+}
+
+/// Validates that an animation clip moves the expected body parts (gesture
+/// distinctness) so punches use arms, kicks use legs, headbutts use the head,
+/// grabs use hands, etc.
+pub struct GestureValidator;
+
+const GESTURE_SAMPLES: usize = 12;
+
+impl GestureValidator {
+    /// Sample `clip` across its duration and return, for each bone, the maximum
+    /// angular displacement (radians) from the clip's first (rest) frame.
+    pub fn bone_motion(clip: ClipId) -> [f32; RIG_BONE_COUNT] {
+        let c = get_clip(clip);
+        let duration = c.duration_sec();
+        let mut max_motion = [0.0f32; RIG_BONE_COUNT];
+        let mut rest: Option<[UnitQuaternion<f32>; RIG_BONE_COUNT]> = None;
+        for i in 0..=GESTURE_SAMPLES {
+            let t = duration * (i as f32 / GESTURE_SAMPLES as f32);
+            let quats = sample_clip_quats(clip, t);
+            if let Some(p) = &rest {
+                for b in 0..RIG_BONE_COUNT {
+                    let delta = quat_angle(quats[b], p[b]);
+                    if delta > max_motion[b] {
+                        max_motion[b] = delta;
+                    }
+                }
+            } else {
+                rest = Some(quats);
+            }
+        }
+        max_motion
+    }
+
+    /// Build a full `GestureReport` for `clip`.
+    pub fn validate(clip: ClipId) -> GestureReport {
+        GestureReport {
+            clip,
+            bone_motion: Self::bone_motion(clip),
+        }
+    }
+}
+
+/// Convenience: sum of motion over a set of bone indices.
+pub fn bone_group_motion(report: &GestureReport, indices: &[usize]) -> f32 {
+    indices.iter().map(|&b| report.bone_motion[b]).sum::<f32>()
 }

@@ -26,6 +26,13 @@ pub use weapons::*;
 pub const FIXED_TIMESTEP: f32 = 1.0 / 60.0;
 pub const ARENA_HALF_EXTENTS: Vector3<f32> = Vector3::new(6.0, 0.5, 4.0);
 pub const JUMP_IMPULSE: f32 = 8.0;
+pub const COYOTE_TIME: f32 = 0.12; // 120ms coyote time after leaving ground
+pub const JUMP_BUFFER_TIME: f32 = 0.1; // 100ms jump input buffer
+pub const MAX_JUMP_HOLD_TIME: f32 = 0.3; // Max hold time for variable jump (0.3s)
+pub const VARIABLE_JUMP_MULT: f32 = 1.8; // Variable jump multiplier (up to 1.8x)
+pub const CROUCH_SPEED_MULT: f32 = 0.4; // Crouch speed multiplier (40%)
+pub const CROUCH_HEIGHT_MULT: f32 = 0.5; // Crouch capsule height multiplier (50%)
+pub const CROUCH_COOLDOWN: f32 = 0.15; // Crouch/uncrouch cooldown
 pub const SLAP_IMPULSE: f32 = 13.5;
 pub const SLAP_COOLDOWN: f32 = 0.5;
 pub const GRAB_RANGE: f32 = 1.5;
@@ -243,6 +250,18 @@ pub enum SimEvent {
         target_player_id: Option<Uuid>,
         position: [f32; 3],
     },
+    HitPause {
+        duration_ms: f32,
+        attacker_id: Uuid,
+        victim_id: Uuid,
+        intensity: f32,
+    },
+    ScreenShake {
+        intensity: f32,
+        duration_ms: f32,
+        falloff: f32,
+        epicenter: [f32; 3],
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -357,6 +376,7 @@ pub struct WorldSnapshot {
     pub rigid_body_set: RigidBodySet,
     pub collider_set: ColliderSet,
     pub impulse_joint_set: ImpulseJointSet,
+    pub multibody_joint_set: MultibodyJointSet,
     pub island_manager: IslandManager,
     pub broad_phase: DefaultBroadPhase,
     pub narrow_phase: NarrowPhase,
@@ -386,6 +406,7 @@ pub struct WorldSnapshot {
     pub next_chaos_card_timer: f32,
     pub item_spawn_timer: f32,
     pub gravity: Vector3<f32>,
+    pub hit_pause_timer: f32,
     pub base_floor_friction: f32,
     pub saved_floor_friction: Option<f32>,
     pub next_player_slot: u32,
@@ -450,6 +471,7 @@ pub struct BMWorld {
     bot_difficulties: BTreeMap<Uuid, BotDifficulty>,
     tether_pulls: Vec<TetherPull>,
     pending_events: Vec<SimEvent>,
+    hit_pause_timer: f32,
 }
 
 impl BMWorld {
@@ -542,6 +564,7 @@ impl BMWorld {
             bot_difficulties: BTreeMap::new(),
             tether_pulls: Vec::new(),
             pending_events: Vec::new(),
+            hit_pause_timer: 0.0,
         };
 
         world.setup_arena();
@@ -963,6 +986,12 @@ impl BMWorld {
             jump_cooldown: 0.0,
             dash_cooldown: 0.0,
             skill_cooldown: 0.0,
+            coyote_timer: 0.0,
+            jump_buffer_timer: 0.0,
+            jump_hold_timer: 0.0,
+            is_crouching: false,
+            crouch_cooldown: 0.0,
+            was_grounded: false,
             mash_accumulator: 0.0,
             stun_timer: 0.0,
             recovery_timer: 0.0,
@@ -1005,6 +1034,18 @@ impl BMWorld {
             color: None,
             accessory: "none".to_string(),
             is_bot: false,
+            // Phase 4: Combat Depth
+            combo_count: 0,
+            combo_timer: 0.0,
+            last_attack_time: 0.0,
+            last_attack_type: None,
+            parry_window_timer: 0.0,
+            parry_success: false,
+            exhaustion_timer: 0.0,
+            is_exhausted: false,
+            heavy_breathing_timer: 0.0,
+            pummel_count: 0,
+            pummel_timer: 0.0,
         };
 
         self.players.insert(player_id, player_physics);
@@ -1278,6 +1319,26 @@ impl BMWorld {
         self.players.get(&player_id).map(|p| p.is_grounded)
     }
 
+    /// Enable or disable collision (including self-collision) for a player's rig.
+    /// When enabled: full collision including self-collision
+    /// When disabled: collision with world but no self-collision (ghost mode)
+    pub fn set_player_collision_enabled(&mut self, player_id: Uuid, enabled: bool) -> Option<()> {
+        let player = self.players.get_mut(&player_id)?;
+        player
+            .rig
+            .set_collision_enabled(&mut self.collider_set, enabled);
+        Some(())
+    }
+
+    /// Revive a previously eliminated/ghost player by resetting state to Idle
+    /// and restoring muscle strength.
+    pub fn revive_player(&mut self, player_id: Uuid) -> Option<()> {
+        let player = self.players.get_mut(&player_id)?;
+        player.state = BMPlayerState::Idle;
+        player.muscle_strength = 1.0;
+        Some(())
+    }
+
     pub fn player_ledge_state(&self, player_id: Uuid) -> Option<LedgeGrabState> {
         self.players.get(&player_id).map(|p| p.ledge_grab_state)
     }
@@ -1299,6 +1360,17 @@ impl BMWorld {
             })
             .collect();
         Some(out)
+    }
+
+    /// Get the capsule height of the player's main collider (pelvis)
+    pub fn get_player_capsule_height(&self, player_id: Uuid) -> Option<f32> {
+        let player = self.players.get(&player_id)?;
+        let collider_handle = player.rig.colliders[bone_idx::PELVIS];
+        let collider = self.collider_set.get(collider_handle)?;
+        match collider.shape().as_typed_shape() {
+            rapier3d::geometry::TypedShape::Capsule(capsule) => Some(capsule.half_height() * 2.0),
+            _ => None,
+        }
     }
 
     pub fn hazard_physics_info(&self, hazard_type: &str) -> Option<(bool, bool)> {
@@ -1469,6 +1541,13 @@ impl BMWorld {
                 MOVE_SPEED
             };
 
+            // Apply crouch speed multiplier
+            let current_speed = if self.players.get(&player_id).is_some_and(|p| p.is_crouching) {
+                current_speed * CROUCH_SPEED_MULT
+            } else {
+                current_speed
+            };
+
             let body = self
                 .rigid_body_set
                 .get_mut(body_handle)
@@ -1480,13 +1559,63 @@ impl BMWorld {
 
             if input.flags.contains(BMInputFlags::JUMP) {
                 if let Some(player) = self.players.get_mut(&player_id) {
-                    if player.is_grounded && player.jump_cooldown <= 0.0 {
-                        let mut vel = *body.linvel();
-                        vel.y = JUMP_IMPULSE;
-                        body.set_linvel(vel, true);
-                        player.is_grounded = false;
-                        player.jump_cooldown = 0.3;
-                        player.state = BMPlayerState::Jumping;
+                    // Prevent jumping while crouching
+                    if player.is_crouching {
+                        // Don't jump while crouching
+                    } else {
+                        // Handle jump input - set jump buffer if airborne, or jump immediately if grounded
+                        let can_jump_now = player.is_grounded && player.jump_cooldown <= 0.0;
+                        let can_coyote_jump =
+                            player.coyote_timer > 0.0 && player.jump_cooldown <= 0.0;
+
+                        if can_jump_now || can_coyote_jump {
+                            // Execute jump immediately
+                            let mut vel = *body.linvel();
+                            let jump_mult = if player.jump_hold_timer > 0.0 {
+                                // Variable jump: scale by hold time (up to VARIABLE_JUMP_MULT)
+                                1.0 + (VARIABLE_JUMP_MULT - 1.0)
+                                    * (player.jump_hold_timer / MAX_JUMP_HOLD_TIME).min(1.0)
+                            } else {
+                                1.0
+                            };
+                            vel.y = JUMP_IMPULSE * jump_mult;
+                            body.set_linvel(vel, true);
+                            player.is_grounded = false;
+                            player.jump_cooldown = 0.3;
+                            player.state = BMPlayerState::Jumping;
+                            // Reset jump hold timer on jump
+                            player.jump_hold_timer = 0.0;
+                            player.coyote_timer = 0.0;
+                            player.jump_buffer_timer = 0.0;
+                        } else if !player.is_grounded {
+                            // Airborne: buffer the jump input
+                            player.jump_buffer_timer = JUMP_BUFFER_TIME;
+                        }
+                        // Reset jump hold timer when jump is pressed (starts variable jump hold)
+                        player.jump_hold_timer = 0.0;
+                    }
+                }
+            }
+        }
+
+        // Crouch handling
+        if input.flags.contains(BMInputFlags::CROUCH) {
+            if let Some(player) = self.players.get_mut(&player_id) {
+                if player.crouch_cooldown <= 0.0 {
+                    player.is_crouching = !player.is_crouching;
+                    player.crouch_cooldown = CROUCH_COOLDOWN;
+                    // Update capsule height based on crouch state
+                    let rig = &player.rig;
+                    let collider_handle = rig.colliders[bone_idx::PELVIS];
+                    if let Some(col) = self.collider_set.get_mut(collider_handle) {
+                        // Rebuild capsule with new height (same radius, half height when crouching)
+                        let (half_height, radius) = if player.is_crouching {
+                            (0.12 * CROUCH_HEIGHT_MULT, 0.22) // half height = 0.06, same radius
+                        } else {
+                            (0.12, 0.22) // Full height
+                        };
+                        let new_capsule = SharedShape::capsule_y(half_height, radius);
+                        col.set_shape(new_capsule);
                     }
                 }
             }
@@ -1551,7 +1680,16 @@ impl BMWorld {
             .and_then(|(id, _)| self.ground_items.get(&id))
             .map(|g| classify_weapon(&g.item_type));
 
-        let (cooldown, was_held, charge_time, is_grounded, is_dashing) = {
+        let (
+            cooldown,
+            was_held,
+            charge_time,
+            is_grounded,
+            is_dashing,
+            combo_count,
+            _combo_timer,
+            last_attack_time,
+        ) = {
             let p = self
                 .players
                 .get(&player_id)
@@ -1562,28 +1700,91 @@ impl BMWorld {
                 p.slap_charge_time,
                 p.is_grounded,
                 p.state == BMPlayerState::Dashing,
+                p.combo_count,
+                p.combo_timer,
+                p.last_attack_time,
             )
         };
 
-        if flags.contains(BMInputFlags::CHARGED_SLAP) && cooldown <= 0.0 {
-            self.execute_combat_move(player_id, body_handle, CombatMove::ChargedPunch)?;
+        // Phase 4: Perfect Parry - check before other attacks
+        if flags.contains(BMInputFlags::PARRY) && cooldown <= 0.0 {
+            if let Some(p) = self.players.get_mut(&player_id) {
+                p.parry_window_timer = 0.15; // 150ms parry window
+                p.parry_success = false;
+            }
             return Ok(());
         }
-        if (flags.contains(BMInputFlags::DROPKICK)
-            || (flags.contains(BMInputFlags::JUMP)
-                && flags.contains(BMInputFlags::DASH)
-                && flags.contains(BMInputFlags::KICK)))
-            && cooldown <= 0.0
-        {
-            self.execute_combat_move(player_id, body_handle, CombatMove::Dropkick)?;
+
+        // Phase 4: Light Attack (combo starter)
+        if flags.contains(BMInputFlags::LIGHT_ATTACK) && cooldown <= 0.0 {
+            let p = self.players.get_mut(&player_id).unwrap();
+            let now = p.anim_time; // use anim_time as current time proxy
+            let is_combo = combo_count > 0 && now - last_attack_time < 0.8; // 800ms combo window
+            let mv = if is_combo && combo_count == 1 {
+                // Second hit: heavy punch
+                if p.next_punch_left {
+                    p.next_punch_left = false;
+                    CombatMove::PunchLHeavy
+                } else {
+                    p.next_punch_left = true;
+                    CombatMove::PunchRHeavy
+                }
+            } else if is_combo && combo_count >= 2 {
+                // Third hit: finisher (heavy)
+                CombatMove::PunchRHeavy
+            } else {
+                // First hit: light punch
+                p.next_punch_left = !p.next_punch_left;
+                if p.next_punch_left {
+                    CombatMove::PunchL
+                } else {
+                    CombatMove::PunchR
+                }
+            };
+            p.combo_count = if is_combo { combo_count + 1 } else { 1 };
+            p.combo_timer = 0.8;
+            p.last_attack_time = now;
+            self.execute_combat_move(player_id, body_handle, mv)?;
             return Ok(());
         }
+
+        // Phase 4: Heavy Attack (combo finisher)
+        if flags.contains(BMInputFlags::HEAVY_ATTACK) && cooldown <= 0.0 {
+            let mv = if combo_count > 0 {
+                // Combo finisher
+                CombatMove::PunchRHeavy
+            } else {
+                // Standalone heavy attack
+                CombatMove::PunchRHeavy
+            };
+            self.execute_combat_move(player_id, body_handle, mv)?;
+            if let Some(p) = self.players.get_mut(&player_id) {
+                p.combo_count = 0;
+                p.combo_timer = 0.0;
+            }
+            return Ok(());
+        }
+
+        // Phase 4: Heavy Attack release (charged heavy)
+        // ... existing CHARGED_SLAP handling for ChargedPunch
+
         if flags.contains(BMInputFlags::HEADBUTT) && cooldown <= 0.0 {
             self.execute_combat_move(player_id, body_handle, CombatMove::Headbutt)?;
             return Ok(());
         }
+        if flags.contains(BMInputFlags::DROPKICK) && cooldown <= 0.0 {
+            self.execute_combat_move(player_id, body_handle, CombatMove::Dropkick)?;
+            return Ok(());
+        }
         if flags.contains(BMInputFlags::KICK) && cooldown <= 0.0 {
             self.execute_combat_move(player_id, body_handle, CombatMove::Kick)?;
+            return Ok(());
+        }
+        if flags.contains(BMInputFlags::CHARGED_SLAP)
+            && !flags.contains(BMInputFlags::SLAP)
+            && cooldown <= 0.0
+        {
+            self.execute_combat_move(player_id, body_handle, CombatMove::ChargedPunch)?;
             return Ok(());
         }
 
@@ -1596,6 +1797,8 @@ impl BMWorld {
                 return Ok(());
             }
 
+            let wants_charged = flags.contains(BMInputFlags::CHARGED_SLAP);
+
             if !was_held {
                 if let Some(p) = self.players.get_mut(&player_id) {
                     p.slap_was_held = true;
@@ -1606,6 +1809,8 @@ impl BMWorld {
                         CombatMove::Dropkick
                     } else if is_dashing {
                         CombatMove::Headbutt
+                    } else if wants_charged {
+                        CombatMove::ChargedPunch
                     } else if let Some(p) = self.players.get_mut(&player_id) {
                         let left = p.next_punch_left;
                         p.next_punch_left = !left;
@@ -1620,14 +1825,34 @@ impl BMWorld {
                     self.execute_combat_move(player_id, body_handle, mv)?;
                 }
             } else if let Some(p) = self.players.get_mut(&player_id) {
+                // Holding slap - accumulate charge time
                 p.slap_charge_time += FIXED_TIMESTEP;
                 if p.slap_charge_time >= 0.15 {
                     p.active_move = Some(CombatMove::ChargeWindup);
                     p.active_move_timer = p.slap_charge_time;
                 }
+                // Phase 4: Auto-trigger charged punch after 0.6s charge (for hold-to-charge)
+                // Also trigger if CHARGED_SLAP was released while SLAP held
+                let auto_charge =
+                    p.slap_charge_time >= 0.6 && p.active_move != Some(CombatMove::ChargedPunch);
+                let charged_released =
+                    was_held && !flags.contains(BMInputFlags::CHARGED_SLAP) && charge_time >= 0.6;
+                if auto_charge || charged_released {
+                    // Fire charged punch
+                    self.execute_combat_move(player_id, body_handle, CombatMove::ChargedPunch)?;
+                    // Reset charge state since we fired the charged punch
+                    if let Some(p2) = self.players.get_mut(&player_id) {
+                        p2.slap_was_held = false;
+                        p2.slap_charge_time = 0.0;
+                    }
+                }
             }
         } else if was_held {
-            if charge_time >= 0.6 && !matches!(held_kind, Some(WeaponKind::Gadget(_))) {
+            // Slap released - check for charged punch (including CHARGED_SLAP modifier release)
+            let charged_released = was_held && !flags.contains(BMInputFlags::CHARGED_SLAP);
+            if (charge_time >= 0.6 || charged_released)
+                && !matches!(held_kind, Some(WeaponKind::Gadget(_)))
+            {
                 self.execute_combat_move(player_id, body_handle, CombatMove::ChargedPunch)?;
             }
             if let Some(p) = self.players.get_mut(&player_id) {
@@ -1895,16 +2120,37 @@ impl BMWorld {
                     CombatMove::Dropkick => (2.05, SLAP_IMPULSE * 1.45, 2.8, 38.0, 0.0, false),
                     CombatMove::Headbutt => (2.05, SLAP_IMPULSE * 1.45, 2.8, 34.0, 0.0, false),
                     CombatMove::Kick => (2.0, SLAP_IMPULSE * 1.25, 1.8, 22.0, 0.0, false),
+                    CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => {
+                        (1.6, SLAP_IMPULSE * 1.3, 1.4, 15.0, 0.0, false)
+                    }
+                    CombatMove::ThrowF
+                    | CombatMove::ThrowB
+                    | CombatMove::ThrowU
+                    | CombatMove::ThrowD => (1.7, SLAP_IMPULSE * 1.1, 1.2, 20.0, 5.0, false),
+                    CombatMove::Pummel => (1.0, SLAP_IMPULSE * 0.5, 0.5, 5.0, 0.0, false),
+                    CombatMove::Parry => (0.0, 0.0, 0.0, 0.0, 0.0, true),
                     _ => (1.8, SLAP_IMPULSE, 1.6, 18.0, 0.0, false),
                 }
             };
 
         let fwd = forward_vec_from_yaw(look_yaw);
-        if matches!(mv, CombatMove::Dropkick | CombatMove::Headbutt) {
-            let lunge = if mv == CombatMove::Dropkick {
-                fwd * 6.5 + Vector3::new(0.0, 2.2, 0.0)
-            } else {
-                fwd * 5.0
+        if matches!(
+            mv,
+            CombatMove::Dropkick
+                | CombatMove::Headbutt
+                | CombatMove::ThrowF
+                | CombatMove::ThrowB
+                | CombatMove::ThrowU
+                | CombatMove::ThrowD
+        ) {
+            let lunge = match mv {
+                CombatMove::Dropkick => fwd * 6.5 + Vector3::new(0.0, 2.2, 0.0),
+                CombatMove::Headbutt => fwd * 5.0,
+                CombatMove::ThrowF => fwd * 4.0 + Vector3::new(0.0, 1.5, 0.0),
+                CombatMove::ThrowB => -fwd * 4.0 + Vector3::new(0.0, 1.5, 0.0),
+                CombatMove::ThrowU => fwd * 3.0 + Vector3::new(0.0, 4.0, 0.0),
+                CombatMove::ThrowD => fwd * 2.0 + Vector3::new(0.0, -1.0, 0.0),
+                _ => Vector3::zeros(),
             };
             if let Some(p) = self.players.get(&attacker_id) {
                 apply_rig_impulse(&p.rig, &mut self.rigid_body_set, lunge * 0.35, 0.4);
@@ -1917,6 +2163,12 @@ impl BMWorld {
                 CombatMove::Dropkick => STAMINA_DROPKICK_COST,
                 CombatMove::Headbutt => STAMINA_HEADBUTT_COST,
                 CombatMove::Kick => STAMINA_KICK_COST,
+                CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => 15.0,
+                CombatMove::ThrowF
+                | CombatMove::ThrowB
+                | CombatMove::ThrowU
+                | CombatMove::ThrowD => 20.0,
+                CombatMove::Pummel => 5.0,
                 _ => 0.0,
             };
             if stamina_cost > 0.0 {
@@ -1976,10 +2228,10 @@ impl BMWorld {
         }
 
         let hit_any = !targets.is_empty();
-        for (target_id, rig, force_dir) in targets {
+        for (target_id, rig, force_dir) in &targets {
             let (is_invuln, is_blocking) = self
                 .players
-                .get(&target_id)
+                .get(target_id)
                 .map(|p| (p.invuln_timer > 0.0, p.is_blocking))
                 .unwrap_or((false, false));
             if is_invuln {
@@ -1996,7 +2248,7 @@ impl BMWorld {
             if is_blocking {
                 impulse *= 0.30;
             }
-            apply_rig_impulse(&rig, &mut self.rigid_body_set, impulse * 0.45, 0.8);
+            apply_rig_impulse(rig, &mut self.rigid_body_set, impulse * 0.45, 0.8);
             if mv == CombatMove::Kick && !is_blocking {
                 for leg in [rig.shin_l, rig.shin_r] {
                     if let Some(lb) = self.rigid_body_set.get_mut(leg) {
@@ -2005,7 +2257,7 @@ impl BMWorld {
                 }
             }
             if !is_blocking {
-                if let Some(target_player_mut) = self.players.get_mut(&target_id) {
+                if let Some(target_player_mut) = self.players.get_mut(target_id) {
                     if target_player_mut.ko_remaining <= 0.0 {
                         target_player_mut.state = if force > 15.0 {
                             BMPlayerState::Ragdoll
@@ -2019,7 +2271,42 @@ impl BMWorld {
                     }
                 }
             }
-            self.add_player_dizzy_from(target_id, dizzy_gain, Some(attacker_id));
+            self.add_player_dizzy_from(*target_id, dizzy_gain, Some(attacker_id));
+        }
+        // Emit HitPause and ScreenShake on successful hit (once per attack)
+        if hit_any {
+            let hit_intensity = match mv {
+                CombatMove::ChargedPunch => 0.8,
+                CombatMove::Dropkick => 0.7,
+                CombatMove::Headbutt => 0.6,
+                CombatMove::Kick => 0.5,
+                _ => 0.3, // Slap
+            };
+            let hit_duration = match mv {
+                CombatMove::ChargedPunch => 200.0,
+                CombatMove::Dropkick => 200.0,
+                CombatMove::Headbutt => 180.0,
+                CombatMove::Kick => 150.0,
+                _ => 100.0,
+            };
+            let falloff = match mv {
+                CombatMove::ChargedPunch | CombatMove::Dropkick => 2.0,
+                _ => 1.0,
+            };
+            self.pending_events.push(SimEvent::HitPause {
+                duration_ms: 80.0,
+                attacker_id,
+                victim_id: targets.first().map(|(id, _, _)| *id).unwrap_or(attacker_id),
+                intensity: hit_intensity,
+            });
+            self.pending_events.push(SimEvent::ScreenShake {
+                intensity: hit_intensity,
+                duration_ms: hit_duration,
+                falloff,
+                epicenter: [attacker_pos.x, attacker_pos.y, attacker_pos.z],
+            });
+            // Activate global hit pause time dilation (starts NEXT step)
+            self.hit_pause_timer = 80.0 + FIXED_TIMESTEP; // ms
         }
 
         if hit_any {
@@ -2384,7 +2671,7 @@ impl BMWorld {
                     target_player.rig.forearm_l,
                     target_player.rig.upper_arm_r,
                     target_player.rig.forearm_r,
-                    target_player.rig.chest,
+                    target_player.rig.spine_03,
                     target_player.rig.pelvis,
                 ];
                 let mut target_body_handle = target_player.body_handle;
@@ -2450,7 +2737,7 @@ impl BMWorld {
         // 4. Arena wall / ledge hand latch
         let chest_pos = self
             .rigid_body_set
-            .get(grabber_rig.chest)
+            .get(grabber_rig.spine_03)
             .map(|b| *b.translation())
             .unwrap_or(grabber_pos + Vector3::new(0.0, 0.5, 0.0));
         let fwd = forward_vec_from_yaw(yaw);
@@ -2828,7 +3115,7 @@ impl BMWorld {
             .unwrap_or_else(Vector3::zeros);
         let chest_pos = self
             .rigid_body_set
-            .get(rig.chest)
+            .get(rig.spine_03)
             .map(|b| *b.translation())
             .unwrap_or(pelvis_pos + Vector3::new(0.0, 0.54, 0.0));
 
@@ -3542,6 +3829,19 @@ impl BMWorld {
                 player.taser_timer = (player.taser_timer - FIXED_TIMESTEP).max(0.0);
             }
 
+            // Update enhanced movement timers
+            if player.coyote_timer > 0.0 {
+                player.coyote_timer = (player.coyote_timer - FIXED_TIMESTEP).max(0.0);
+            }
+            if player.jump_buffer_timer > 0.0 {
+                player.jump_buffer_timer = (player.jump_buffer_timer - FIXED_TIMESTEP).max(0.0);
+            }
+            // Update jump hold timer when jump is held
+            // Note: This is set in process_input when JUMP is pressed
+            if player.crouch_cooldown > 0.0 {
+                player.crouch_cooldown = (player.crouch_cooldown - FIXED_TIMESTEP).max(0.0);
+            }
+
             let was_ko = player.ko_remaining > 0.0;
             if was_ko {
                 player.ko_remaining = (player.ko_remaining - FIXED_TIMESTEP).max(0.0);
@@ -3770,9 +4070,22 @@ impl BMWorld {
 
         self.check_overstretched_hand_grabs();
 
+        // Hit pause time dilation: if active (timer > one frame), use reduced timestep (10% speed)
+        let mut integration_params = self.integration_parameters;
+        if self.hit_pause_timer > FIXED_TIMESTEP {
+            // 10% speed = 10x slowdown
+            integration_params.dt = FIXED_TIMESTEP * 0.1;
+            self.hit_pause_timer = (self.hit_pause_timer - FIXED_TIMESTEP).max(0.0);
+        } else {
+            integration_params.dt = FIXED_TIMESTEP;
+            if self.hit_pause_timer > 0.0 {
+                self.hit_pause_timer = (self.hit_pause_timer - FIXED_TIMESTEP).max(0.0);
+            }
+        }
+
         self.physics_pipeline.step(
             &self.gravity,
-            &self.integration_parameters,
+            &integration_params,
             &mut self.island_manager,
             &mut self.broad_phase,
             &mut self.narrow_phase,
@@ -3837,7 +4150,7 @@ impl BMWorld {
                 }
                 let mult = match bone_i {
                     x if x == bone_idx::HEAD => 1.0,
-                    x if x == bone_idx::CHEST => 0.5,
+                    x if x == bone_idx::SPINE_03 => 0.5,
                     _ => continue,
                 };
                 let threshold = if other.is_some() { 2.4 } else { 4.8 };
@@ -4032,7 +4345,7 @@ impl BMWorld {
                     let dist = delta.magnitude();
                     if dist > 1.0 && dist < 12.0 {
                         let dir = delta / dist;
-                        impulses.push((target.rig.chest, dir * (22.0 * FIXED_TIMESTEP)));
+                        impulses.push((target.rig.spine_03, dir * (22.0 * FIXED_TIMESTEP)));
                         impulses.push((target.rig.pelvis, dir * (22.0 * FIXED_TIMESTEP)));
                     }
                 }
@@ -4336,10 +4649,30 @@ impl BMWorld {
             }
 
             player.is_grounded = grounded;
-            if player.is_grounded
-                && player.state == BMPlayerState::Jumping
-                && player.jump_cooldown <= 0.0
-            {
+            if grounded && !player.was_grounded {
+                // Just landed - consume jump buffer if active
+                if player.jump_buffer_timer > 0.0 {
+                    // Auto-jump on landing (buffer consumed)
+                    let body_handle = player.rig.pelvis;
+                    if let Some(body) = self.rigid_body_set.get_mut(body_handle) {
+                        let mut vel = *body.linvel();
+                        vel.y = JUMP_IMPULSE;
+                        body.set_linvel(vel, true);
+                        player.is_grounded = false;
+                        player.jump_cooldown = 0.3;
+                        player.state = BMPlayerState::Jumping;
+                        player.jump_buffer_timer = 0.0;
+                        player.jump_hold_timer = 0.0;
+                    }
+                }
+                player.coyote_timer = 0.0;
+            } else if !grounded && player.was_grounded {
+                // Just left ground - start coyote timer
+                player.coyote_timer = COYOTE_TIME;
+            }
+            player.was_grounded = grounded;
+
+            if grounded && player.state == BMPlayerState::Jumping && player.jump_cooldown <= 0.0 {
                 player.state = BMPlayerState::Idle;
             }
         }
@@ -5169,8 +5502,9 @@ impl BMWorld {
         } else if grabbed_body == rig.upper_arm_r || grabbed_body == rig.forearm_r {
             Some("right_arm")
         } else if grabbed_body == rig.pelvis
-            || grabbed_body == rig.spine
-            || grabbed_body == rig.chest
+            || grabbed_body == rig.spine_01
+            || grabbed_body == rig.spine_02
+            || grabbed_body == rig.spine_03
         {
             Some("torso")
         } else {
@@ -5346,6 +5680,7 @@ impl BMWorld {
             rigid_body_set: self.rigid_body_set.clone(),
             collider_set: self.collider_set.clone(),
             impulse_joint_set: self.impulse_joint_set.clone(),
+            multibody_joint_set: self.multibody_joint_set.clone(),
             island_manager: self.island_manager.clone(),
             broad_phase: self.broad_phase.clone(),
             narrow_phase: self.narrow_phase.clone(),
@@ -5375,6 +5710,7 @@ impl BMWorld {
             next_chaos_card_timer: self.next_chaos_card_timer,
             item_spawn_timer: self.item_spawn_timer,
             gravity: self.gravity,
+            hit_pause_timer: self.hit_pause_timer,
             base_floor_friction: self.base_floor_friction,
             saved_floor_friction: self.saved_floor_friction,
             next_player_slot: self.next_player_slot,
@@ -5404,7 +5740,7 @@ impl BMWorld {
             broad_phase: snap.broad_phase,
             narrow_phase: snap.narrow_phase,
             impulse_joint_set: snap.impulse_joint_set,
-            multibody_joint_set: MultibodyJointSet::new(),
+            multibody_joint_set: snap.multibody_joint_set,
             ccd_solver: CCDSolver::new(),
             query_pipeline,
             physics_hooks: (),
@@ -5445,6 +5781,7 @@ impl BMWorld {
             bot_difficulties: snap.bot_difficulties,
             tether_pulls: snap.tether_pulls,
             pending_events: Vec::new(),
+            hit_pause_timer: snap.hit_pause_timer,
         })
     }
 

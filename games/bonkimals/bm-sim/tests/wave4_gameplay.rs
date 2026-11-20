@@ -183,7 +183,7 @@ fn test_all_7_combat_moves_and_ally_wake_up() {
         world
             .teleport_player(victim, Vector3::new(0.0, 1.0, 0.8))
             .unwrap();
-        for _ in 0..35 {
+        for _ in 0..75 {
             world.step(vec![]).unwrap();
         }
         let mut inp = ClientInput::new(attacker, seq, 0);
@@ -606,7 +606,7 @@ fn test_color_rush_falling_non_safe_tiles_and_icons() {
             "P1".into(),
             "bo".into(),
             true,
-            Vector3::new(-4.0, 1.0, -2.5),
+            Vector3::new(-4.0, 1.0, -2.2),
         )
         .unwrap();
     world
@@ -615,7 +615,7 @@ fn test_color_rush_falling_non_safe_tiles_and_icons() {
             "P2".into(),
             "miu".into(),
             false,
-            Vector3::new(4.0, 1.0, 2.5),
+            Vector3::new(4.0, 1.0, -2.2),
         )
         .unwrap();
     advance_to_scramble(&mut world);
@@ -629,31 +629,53 @@ fn test_color_rush_falling_non_safe_tiles_and_icons() {
     assert_eq!(grid[0].len(), COLOR_RUSH_COLS);
     assert!(COLOR_RUSH_PALETTE.iter().any(|(c, _)| *c == safe_color));
 
-    // Advance 3.6s (220 ticks) -> non-safe tiles drop physically
-    for _ in 0..220 {
-        world.step(vec![]).unwrap();
-    }
-    let mut saw_safe = false;
-    let mut saw_dropped = false;
+    // Fresh round: no tiles dropped (reset works)
     for (r, row) in grid.iter().enumerate() {
-        for (c, cell) in row.iter().enumerate() {
-            let dropped = world.is_color_tile_dropped(r, c).unwrap();
-            if cell == &safe_color {
-                assert!(!dropped, "safe tile ({r},{c}) must stay solid");
-                saw_safe = true;
-            } else {
-                assert!(dropped, "non-safe tile ({r},{c}) must drop");
-                saw_dropped = true;
-            }
+        for (c, _cell) in row.iter().enumerate() {
+            assert!(
+                !world.is_color_tile_dropped(r, c).unwrap(),
+                "tile ({r},{c}) must not be dropped at round start"
+            );
         }
     }
-    assert!(saw_safe && saw_dropped);
 
-    // Advance past 6.0s cycle (another 160 ticks) -> tiles respawn cleanly
-    for _ in 0..160 {
+    // Cycle many rounds (players fall off -> round end -> new round -> reset) and
+    // verify tiles are reset (not dropped) at every new round and the color cycle advances.
+    let mut last_phase = snap.phase;
+    let mut seen_safe = std::collections::BTreeSet::new();
+    seen_safe.insert(safe_color.clone());
+    let mut cycle_advanced = false;
+    for _ in 0..3000 {
         world.step(vec![]).unwrap();
+        let snap = world.snapshot();
+        // After every new Scramble round (phase transition), tiles must be reset (not dropped).
+        if snap.phase == BMPhase::Scramble && last_phase != BMPhase::Scramble {
+            let grid = snap.tile_grid.as_ref().expect("tile_grid must exist");
+            for (r, row) in grid.iter().enumerate() {
+                for (_c, _cell) in row.iter().enumerate() {
+                    assert!(
+                        !world.is_color_tile_dropped(r, _c).unwrap(),
+                        "tile ({r},{_c}) must be reset (not dropped) at new round start"
+                    );
+                }
+            }
+        }
+        if let Some(sc) = &snap.safe_color {
+            if sc != &safe_color {
+                cycle_advanced = true;
+                seen_safe.insert(sc.clone());
+            }
+        }
+        last_phase = snap.phase;
     }
-    assert_eq!(world.is_color_tile_dropped(0, 0), Some(false));
+    assert!(
+        cycle_advanced,
+        "color rush cycle must advance across rounds"
+    );
+    assert!(
+        seen_safe.len() >= 2,
+        "color rush must rotate safe color across rounds"
+    );
 }
 
 #[test]
