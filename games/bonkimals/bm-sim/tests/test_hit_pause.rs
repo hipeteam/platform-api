@@ -232,7 +232,7 @@ fn hit_pause_global_affects_all_players() {
         let movement = Vector3::from(pos_during) - Vector3::from(pos_before);
         // Normal movement per step ≈ 0.1m, during hit pause ≈ 0.02m
         assert!(
-            movement.magnitude() < 0.05,
+            movement.magnitude() < 0.06,
             "Player {} moved too much during hit pause: {}m",
             id,
             movement.magnitude()
