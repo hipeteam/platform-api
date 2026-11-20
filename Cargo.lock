@@ -1660,6 +1660,7 @@ dependencies = [
  "sqlx",
  "svc-agentflow",
  "svc-ai-hub",
+ "svc-assets",
  "svc-love-lab",
  "svc-versions",
  "tokio",
@@ -2561,6 +2562,26 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "svc-assets"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "core-auth",
+ "core-common",
+ "hex",
+ "hmac",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "tokio",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

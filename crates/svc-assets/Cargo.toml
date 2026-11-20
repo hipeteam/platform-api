@@ -1,0 +1,29 @@
+[package]
+name = "svc-assets"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+authors = { workspace = true }
+publish = false
+
+[dependencies]
+core-auth = { path = "../core-auth" }
+core-common = { path = "../core-common" }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
+chrono = { workspace = true, features = ["serde"] }
+hmac = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true }
+
+[lib]
+name = "svc_assets"
+path = "src/lib.rs"

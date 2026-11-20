@@ -254,6 +254,10 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         )),
         db_configured,
     );
+    let assets = guard_db_router(
+        svc_assets::router(svc_assets::AssetsState::new(state.auth_service.clone())),
+        db_configured,
+    );
     let anima = guard_db_router(
         anima_arena::router(anima_arena::AnimaState::with_security(
             pool.clone(),
@@ -284,6 +288,7 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         .merge(agentflow)
         .merge(love_lab)
         .merge(versions)
+        .merge(assets)
         .merge(anima)
         .merge(slither)
         // Mounted as fallback so `core_auth`'s `/api/ai-hub/auth/me` (which checks cookies +
