@@ -430,12 +430,56 @@ struct IceServerEntry {
     credential: Option<String>,
 }
 
-/// Phase 8.3: WebRTC STUN/TURN ICE server configuration sourced from env vars.
+const DEFAULT_TURN_MONTHLY_LIMIT_GB: f64 = 900.0;
+const ESTIMATED_GB_PER_TURN_SESSION: f64 = 0.05;
+
+static TURN_QUOTA_STATE: std::sync::OnceLock<std::sync::Mutex<(u32, f64)>> =
+    std::sync::OnceLock::new();
+
+fn current_utc_year_month() -> u32 {
+    let now = chrono::Utc::now();
+    (now.format("%Y").to_string().parse::<u32>().unwrap_or(2026) * 100)
+        + now.format("%m").to_string().parse::<u32>().unwrap_or(1)
+}
+
+/// Returns `(allowed, used_gb_estimate, limit_gb)`.
+/// Automatically disables TURN when estimated monthly usage reaches `limit_gb` (default 900 GB)
+/// to stay safely under Cloudflare Calls' 1,000 GB/month free tier.
+fn check_and_record_turn_quota(limit_gb: f64, baseline_used_gb: f64) -> (bool, f64, f64) {
+    let ym = current_utc_year_month();
+    let mutex = TURN_QUOTA_STATE.get_or_init(|| std::sync::Mutex::new((ym, 0.0)));
+    let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.0 != ym {
+        guard.0 = ym;
+        guard.1 = 0.0;
+    }
+    let total_used = guard.1 + baseline_used_gb.max(0.0);
+    if total_used >= limit_gb {
+        return (false, total_used, limit_gb);
+    }
+    guard.1 += ESTIMATED_GB_PER_TURN_SESSION;
+    (true, total_used + ESTIMATED_GB_PER_TURN_SESSION, limit_gb)
+}
+
+/// Phase 8.3: WebRTC STUN/TURN ICE server configuration sourced from env vars,
+/// guarded by a < 900 GB/month quota cap so TURN never exceeds the free tier.
 async fn get_ice_servers() -> Json<serde_json::Value> {
     let stun_url = std::env::var("BONKIMALS_STUN_URL")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "stun:stun.l.google.com:19302".to_string());
+
+    let limit_gb = std::env::var("BONKIMALS_TURN_MONTHLY_LIMIT_GB")
+        .ok()
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(DEFAULT_TURN_MONTHLY_LIMIT_GB);
+
+    let baseline_used_gb = std::env::var("BONKIMALS_TURN_USED_GB")
+        .ok()
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.0);
 
     let mut servers = vec![IceServerEntry {
         urls: vec![stun_url],
@@ -443,17 +487,56 @@ async fn get_ice_servers() -> Json<serde_json::Value> {
         credential: None,
     }];
 
+    let mut turn_enabled = false;
+    let mut turn_quota_exceeded = false;
+    let mut turn_used_gb_estimate = baseline_used_gb;
+
     if let Ok(turn_url) = std::env::var("BONKIMALS_TURN_URL") {
         if !turn_url.trim().is_empty() {
-            servers.push(IceServerEntry {
-                urls: vec![turn_url],
-                username: std::env::var("BONKIMALS_TURN_USERNAME").ok(),
-                credential: std::env::var("BONKIMALS_TURN_CREDENTIAL").ok(),
-            });
+            let (allowed, used, _) = check_and_record_turn_quota(limit_gb, baseline_used_gb);
+            turn_used_gb_estimate = used;
+            if allowed {
+                servers.push(IceServerEntry {
+                    urls: vec![turn_url],
+                    username: std::env::var("BONKIMALS_TURN_USERNAME").ok(),
+                    credential: std::env::var("BONKIMALS_TURN_CREDENTIAL").ok(),
+                });
+                turn_enabled = true;
+            } else {
+                turn_quota_exceeded = true;
+                tracing::warn!(
+                    used_gb = used,
+                    limit_gb = limit_gb,
+                    "Bonkimals TURN quota cap reached; falling back to STUN-only"
+                );
+            }
         }
     }
 
-    Json(serde_json::json!({ "ice_servers": servers }))
+    Json(serde_json::json!({
+        "ice_servers": servers,
+        "turn_enabled": turn_enabled,
+        "turn_quota_exceeded": turn_quota_exceeded,
+        "turn_used_gb_estimate": (turn_used_gb_estimate * 100.0).round() / 100.0,
+        "turn_limit_gb": limit_gb,
+    }))
+}
+
+#[cfg(test)]
+mod turn_quota_tests {
+    use super::check_and_record_turn_quota;
+
+    #[test]
+    fn turn_quota_blocks_when_usage_reaches_900gb_cap() {
+        let (allowed_under, used_under, limit) = check_and_record_turn_quota(900.0, 100.0);
+        assert!(allowed_under);
+        assert!(used_under > 100.0);
+        assert_eq!(limit, 900.0);
+
+        let (allowed_over, used_over, _) = check_and_record_turn_quota(900.0, 900.0);
+        assert!(!allowed_over, "TURN must be disabled at or above 900 GB");
+        assert!(used_over >= 900.0);
+    }
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {
