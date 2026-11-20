@@ -545,35 +545,6 @@ async fn get_ice_servers() -> Json<serde_json::Value> {
     }))
 }
 
-#[cfg(test)]
-mod turn_quota_tests {
-    use super::{check_and_record_turn_quota, parse_ice_urls};
-
-    #[test]
-    fn turn_quota_blocks_when_usage_reaches_900gb_cap() {
-        let (allowed_under, used_under, limit) = check_and_record_turn_quota(900.0, 100.0);
-        assert!(allowed_under);
-        assert!(used_under > 100.0);
-        assert_eq!(limit, 900.0);
-
-        let (allowed_over, used_over, _) = check_and_record_turn_quota(900.0, 900.0);
-        assert!(!allowed_over, "TURN must be disabled at or above 900 GB");
-        assert!(used_over >= 900.0);
-    }
-
-    #[test]
-    fn parse_ice_urls_accepts_comma_separated_and_json_array() {
-        let csv = parse_ice_urls(
-            "turn:turn.cloudflare.com:3478?transport=udp, turn:turn.cloudflare.com:3478?transport=tcp",
-        );
-        assert_eq!(csv.len(), 2);
-        assert_eq!(csv[0], "turn:turn.cloudflare.com:3478?transport=udp");
-
-        let arr = parse_ice_urls(r#"["turn:a.example:3478", "turns:b.example:5349"]"#);
-        assert_eq!(arr, vec!["turn:a.example:3478", "turns:b.example:5349"]);
-    }
-}
-
 pub fn build_router(state: Arc<AppState>) -> Router {
     build_bm_router(state)
 }
@@ -628,5 +599,34 @@ pub async fn graceful_shutdown(state: Arc<AppState>, timeout: std::time::Duratio
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
+
+#[cfg(test)]
+mod turn_quota_tests {
+    use super::{check_and_record_turn_quota, parse_ice_urls};
+
+    #[test]
+    fn turn_quota_blocks_when_usage_reaches_900gb_cap() {
+        let (allowed_under, used_under, limit) = check_and_record_turn_quota(900.0, 100.0);
+        assert!(allowed_under);
+        assert!(used_under > 100.0);
+        assert_eq!(limit, 900.0);
+
+        let (allowed_over, used_over, _) = check_and_record_turn_quota(900.0, 900.0);
+        assert!(!allowed_over, "TURN must be disabled at or above 900 GB");
+        assert!(used_over >= 900.0);
+    }
+
+    #[test]
+    fn parse_ice_urls_accepts_comma_separated_and_json_array() {
+        let csv = parse_ice_urls(
+            "turn:turn.cloudflare.com:3478?transport=udp, turn:turn.cloudflare.com:3478?transport=tcp",
+        );
+        assert_eq!(csv.len(), 2);
+        assert_eq!(csv[0], "turn:turn.cloudflare.com:3478?transport=udp");
+
+        let arr = parse_ice_urls(r#"["turn:a.example:3478", "turns:b.example:5349"]"#);
+        assert_eq!(arr, vec!["turn:a.example:3478", "turns:b.example:5349"]);
     }
 }
