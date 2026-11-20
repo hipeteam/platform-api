@@ -4910,14 +4910,7 @@ impl BMWorld {
         let mut to_consume: Vec<(Uuid, String, Vector3<f32>)> = Vec::new();
         let mut expired_projectiles: Vec<Uuid> = Vec::new();
         let mut bolt_hits: Vec<(Uuid, Option<Uuid>, Uuid, Vector3<f32>)> = Vec::new();
-        let mut thrown_weapon_hits: Vec<(
-            Uuid,
-            Option<Uuid>,
-            Uuid,
-            String,
-            Vector3<f32>,
-            Vector3<f32>,
-        )> = Vec::new();
+        let mut thrown_weapon_hits = Vec::new();
         let floor_y = self.map_config.arena.floor_y;
 
         let item_ids: Vec<Uuid> = self.ground_items.keys().copied().collect();
