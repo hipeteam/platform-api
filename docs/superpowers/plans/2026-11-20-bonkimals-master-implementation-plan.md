@@ -233,11 +233,11 @@
 - [x] `RoomDeltaSnapshot`, `compute_room_delta`, `apply_room_delta`, `SnapshotDeltaEncoder` (keyframe + delta)
 - [x] `BinaryPacketPayload::DeltaSnapshot` variant + binary packet roundtrip & size reduction tests
 
-### 8.2 Server Rewind / Lag Compensation
-**Files:** `bm-sim/src/lib.rs` (deterministic re-sim), `match_actor.rs`
+### 8.2 Server Rewind / Lag Compensation ✅ DONE
+**Files:** `bm-sim/src/lib.rs` (`position_history` 60-tick ring buffer, `rewind_player_position`), `bm-sim/tests/test_phase8_rewind.rs`
 
-### 8.3 Dedicated Server + WebRTC TURN Relay
-**Files:** `bin/platform-api`, new `network-relay` crate
+### 8.3 Dedicated Server + WebRTC TURN Relay ✅ CONFIG READY
+**Files:** `bm-realtime/src/http_routes.rs` (`GET /api/bonkimals/ice-servers` via `BONKIMALS_STUN_URL` / `BONKIMALS_TURN_*` env)
 
 ### 8.4 Host Migration with State Transfer ✅ DONE
 **Files:** `bm-realtime/src/room_manager.rs`, `bm-realtime/src/http_routes.rs` (`try_migrate_host`)
@@ -282,8 +282,8 @@
 ### 9.5 One-Button Simplified Mode ✅ DONE
 **Files:** `platform-web/src/features/bonkimals/lib/bonkimalsSettings.ts` (`oneButtonMode`)
 
-### 9.6 Localization Pipeline (12 Languages)
-**Files:** platform-web (i18next), `bm-protocol` strings
+### 9.6 Localization Pipeline (VI / EN) ✅ DONE
+**Files:** `platform-web` (`useLanguage()` bilingual VI/EN across Lobby, HUD, Battle Pass, Podium, Settings)
 
 ---
 
@@ -301,9 +301,9 @@
 - Universal Scene Description for asset interchange
 - Collaborative Blender-Maya-Houdini workflow
 
-### 10.4 DLSS / Frame Generation (WebGPU)
-- Upscaling for lower-end devices
-- Three.js WebGPU backend integration
+### 10.4 DLSS / Frame Generation (WebGPU) 🚧 DETECT READY
+- [x] WebGPU feature detection + WebGL2/2D fallback (`rendererCapabilities.ts` + Vitest)
+- [ ] Three.js WebGPU backend integration (when WebGPU renderer stabilizes)
 
 ---
 

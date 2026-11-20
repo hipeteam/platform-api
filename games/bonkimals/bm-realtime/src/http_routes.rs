@@ -416,8 +416,44 @@ pub fn build_bm_router(state: Arc<AppState>) -> Router {
         )
         .route("/api/bonkimals/rooms/:code/reconnect", post(reconnect_room))
         .route("/api/bonkimals/rooms/ticket", post(create_ticket))
+        .route("/api/bonkimals/ice-servers", get(get_ice_servers))
         .route("/api/bonkimals/ws/v2", get(handle_socket))
         .with_state(state)
+}
+
+#[derive(serde::Serialize)]
+struct IceServerEntry {
+    urls: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    credential: Option<String>,
+}
+
+/// Phase 8.3: WebRTC STUN/TURN ICE server configuration sourced from env vars.
+async fn get_ice_servers() -> Json<serde_json::Value> {
+    let stun_url = std::env::var("BONKIMALS_STUN_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "stun:stun.l.google.com:19302".to_string());
+
+    let mut servers = vec![IceServerEntry {
+        urls: vec![stun_url],
+        username: None,
+        credential: None,
+    }];
+
+    if let Ok(turn_url) = std::env::var("BONKIMALS_TURN_URL") {
+        if !turn_url.trim().is_empty() {
+            servers.push(IceServerEntry {
+                urls: vec![turn_url],
+                username: std::env::var("BONKIMALS_TURN_USERNAME").ok(),
+                credential: std::env::var("BONKIMALS_TURN_CREDENTIAL").ok(),
+            });
+        }
+    }
+
+    Json(serde_json::json!({ "ice_servers": servers }))
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {

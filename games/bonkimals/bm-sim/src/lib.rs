@@ -475,6 +475,7 @@ pub struct BMWorld {
     pending_events: Vec<SimEvent>,
     hit_pause_timer: f32,
     mutators: MutatorConfig,
+    position_history: std::collections::VecDeque<(u32, BTreeMap<Uuid, Vector3<f32>>)>,
 }
 
 impl BMWorld {
@@ -569,6 +570,7 @@ impl BMWorld {
             pending_events: Vec::new(),
             hit_pause_timer: 0.0,
             mutators: MutatorConfig::default(),
+            position_history: std::collections::VecDeque::with_capacity(64),
         };
 
         world.setup_arena();
@@ -584,6 +586,28 @@ impl BMWorld {
 
     pub fn mutators(&self) -> MutatorConfig {
         self.mutators
+    }
+
+    /// Phase 8.2: Lag-compensation server rewind lookup (up to 60 ticks / 1.0s history).
+    pub fn rewind_player_position(&self, player_id: Uuid, target_tick: u32) -> Option<Vector3<f32>> {
+        self.position_history
+            .iter()
+            .min_by_key(|(t, _)| t.abs_diff(target_tick))
+            .and_then(|(_, map)| map.get(&player_id).copied())
+    }
+
+    fn record_position_history(&mut self) {
+        const MAX_REWIND_TICKS: usize = 60;
+        let mut frame = BTreeMap::new();
+        for (pid, p) in &self.players {
+            if let Some(body) = self.rigid_body_set.get(p.body_handle) {
+                frame.insert(*pid, *body.translation());
+            }
+        }
+        if self.position_history.len() >= MAX_REWIND_TICKS {
+            self.position_history.pop_front();
+        }
+        self.position_history.push_back((self.tick, frame));
     }
 
     /// Phase 4.6: Launch a player's currently held weapon/item along a ballistic projectile arc.
@@ -4183,6 +4207,7 @@ impl BMWorld {
         self.update_phase();
 
         self.tick += 1;
+        self.record_position_history();
         if self.round_timer > 0.0 {
             self.round_timer = (self.round_timer - FIXED_TIMESTEP).max(0.0);
         }
@@ -5921,6 +5946,7 @@ impl BMWorld {
             pending_events: Vec::new(),
             hit_pause_timer: snap.hit_pause_timer,
             mutators: snap.mutators,
+            position_history: std::collections::VecDeque::with_capacity(64),
         })
     }
 
