@@ -461,28 +461,48 @@ fn check_and_record_turn_quota(limit_gb: f64, baseline_used_gb: f64) -> (bool, f
     (true, total_used + ESTIMATED_GB_PER_TURN_SESSION, limit_gb)
 }
 
-/// Phase 8.3: WebRTC STUN/TURN ICE server configuration sourced from env vars,
-/// guarded by a < 900 GB/month quota cap so TURN never exceeds the free tier.
+fn env_first(keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|k| std::env::var(k).ok().filter(|s| !s.trim().is_empty()))
+}
+
+fn parse_ice_urls(raw: &str) -> Vec<String> {
+    raw.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(|s| s.trim().trim_matches('"').trim_matches('\'').trim())
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// Phase 8.3: WebRTC STUN/TURN ICE server configuration sourced from common `WEBRTC_*` env vars
+/// (with `BONKIMALS_*` fallback), guarded by a < 900 GB/month quota cap.
 async fn get_ice_servers() -> Json<serde_json::Value> {
-    let stun_url = std::env::var("BONKIMALS_STUN_URL")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
+    let stun_raw = env_first(&["WEBRTC_STUN_URL", "BONKIMALS_STUN_URL"])
         .unwrap_or_else(|| "stun:stun.l.google.com:19302".to_string());
+    let stun_urls = parse_ice_urls(&stun_raw);
 
-    let limit_gb = std::env::var("BONKIMALS_TURN_MONTHLY_LIMIT_GB")
-        .ok()
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .unwrap_or(DEFAULT_TURN_MONTHLY_LIMIT_GB);
+    let limit_gb = env_first(&[
+        "WEBRTC_TURN_MONTHLY_LIMIT_GB",
+        "BONKIMALS_TURN_MONTHLY_LIMIT_GB",
+    ])
+    .and_then(|s| s.trim().parse::<f64>().ok())
+    .filter(|v| v.is_finite() && *v > 0.0)
+    .unwrap_or(DEFAULT_TURN_MONTHLY_LIMIT_GB);
 
-    let baseline_used_gb = std::env::var("BONKIMALS_TURN_USED_GB")
-        .ok()
+    let baseline_used_gb = env_first(&["WEBRTC_TURN_USED_GB", "BONKIMALS_TURN_USED_GB"])
         .and_then(|s| s.trim().parse::<f64>().ok())
         .filter(|v| v.is_finite() && *v >= 0.0)
         .unwrap_or(0.0);
 
     let mut servers = vec![IceServerEntry {
-        urls: vec![stun_url],
+        urls: if stun_urls.is_empty() {
+            vec!["stun:stun.l.google.com:19302".to_string()]
+        } else {
+            stun_urls
+        },
         username: None,
         credential: None,
     }];
@@ -491,15 +511,18 @@ async fn get_ice_servers() -> Json<serde_json::Value> {
     let mut turn_quota_exceeded = false;
     let mut turn_used_gb_estimate = baseline_used_gb;
 
-    if let Ok(turn_url) = std::env::var("BONKIMALS_TURN_URL") {
-        if !turn_url.trim().is_empty() {
+    if let Some(turn_raw) =
+        env_first(&["WEBRTC_TURN_URLS", "WEBRTC_TURN_URL", "BONKIMALS_TURN_URL"])
+    {
+        let turn_urls = parse_ice_urls(&turn_raw);
+        if !turn_urls.is_empty() {
             let (allowed, used, _) = check_and_record_turn_quota(limit_gb, baseline_used_gb);
             turn_used_gb_estimate = used;
             if allowed {
                 servers.push(IceServerEntry {
-                    urls: vec![turn_url],
-                    username: std::env::var("BONKIMALS_TURN_USERNAME").ok(),
-                    credential: std::env::var("BONKIMALS_TURN_CREDENTIAL").ok(),
+                    urls: turn_urls,
+                    username: env_first(&["WEBRTC_TURN_USERNAME", "BONKIMALS_TURN_USERNAME"]),
+                    credential: env_first(&["WEBRTC_TURN_CREDENTIAL", "BONKIMALS_TURN_CREDENTIAL"]),
                 });
                 turn_enabled = true;
             } else {
@@ -507,7 +530,7 @@ async fn get_ice_servers() -> Json<serde_json::Value> {
                 tracing::warn!(
                     used_gb = used,
                     limit_gb = limit_gb,
-                    "Bonkimals TURN quota cap reached; falling back to STUN-only"
+                    "WebRTC TURN quota cap reached; falling back to STUN-only"
                 );
             }
         }
@@ -524,7 +547,7 @@ async fn get_ice_servers() -> Json<serde_json::Value> {
 
 #[cfg(test)]
 mod turn_quota_tests {
-    use super::check_and_record_turn_quota;
+    use super::{check_and_record_turn_quota, parse_ice_urls};
 
     #[test]
     fn turn_quota_blocks_when_usage_reaches_900gb_cap() {
@@ -536,6 +559,18 @@ mod turn_quota_tests {
         let (allowed_over, used_over, _) = check_and_record_turn_quota(900.0, 900.0);
         assert!(!allowed_over, "TURN must be disabled at or above 900 GB");
         assert!(used_over >= 900.0);
+    }
+
+    #[test]
+    fn parse_ice_urls_accepts_comma_separated_and_json_array() {
+        let csv = parse_ice_urls(
+            "turn:turn.cloudflare.com:3478?transport=udp, turn:turn.cloudflare.com:3478?transport=tcp",
+        );
+        assert_eq!(csv.len(), 2);
+        assert_eq!(csv[0], "turn:turn.cloudflare.com:3478?transport=udp");
+
+        let arr = parse_ice_urls(r#"["turn:a.example:3478", "turns:b.example:5349"]"#);
+        assert_eq!(arr, vec!["turn:a.example:3478", "turns:b.example:5349"]);
     }
 }
 

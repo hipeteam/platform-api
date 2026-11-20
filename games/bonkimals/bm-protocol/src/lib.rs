@@ -738,6 +738,7 @@ pub fn render_protocol_ts() -> String {
         SelectTeamPayload::decl(),
         ConfigureBotsPayload::decl(),
         EmotePayload::decl(),
+        BMMutatorConfig::decl(),
         RoomConfig::decl(),
     ];
 
