@@ -421,7 +421,7 @@ pub fn build_bm_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Clone, Debug)]
 struct IceServerEntry {
     urls: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -429,6 +429,15 @@ struct IceServerEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     credential: Option<String>,
 }
+
+#[derive(Clone, Debug)]
+struct CachedTurnCredentials {
+    server: IceServerEntry,
+    expires_at: std::time::Instant,
+}
+
+static DYNAMIC_TURN_CACHE: parking_lot::RwLock<Option<CachedTurnCredentials>> =
+    parking_lot::RwLock::new(None);
 
 const DEFAULT_TURN_MONTHLY_LIMIT_GB: f64 = 900.0;
 const ESTIMATED_GB_PER_TURN_SESSION: f64 = 0.05;
@@ -477,8 +486,126 @@ fn parse_ice_urls(raw: &str) -> Vec<String> {
         .collect()
 }
 
+fn parse_ice_entry_from_json(val: &serde_json::Value) -> Result<IceServerEntry, String> {
+    let urls = if let Some(arr) = val.get("urls").and_then(|u| u.as_array()) {
+        arr.iter()
+            .filter_map(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<String>>()
+    } else if let Some(s) = val.get("urls").and_then(|u| u.as_str()) {
+        parse_ice_urls(s)
+    } else {
+        Vec::new()
+    };
+
+    if urls.is_empty() {
+        return Err("No valid URLs found in Cloudflare iceServers entry".to_string());
+    }
+
+    let username = val
+        .get("username")
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string());
+    let credential = val
+        .get("credential")
+        .and_then(|c| c.as_str())
+        .map(|s| s.to_string());
+
+    Ok(IceServerEntry {
+        urls,
+        username,
+        credential,
+    })
+}
+
+/// Fetch ephemeral TURN credentials from Cloudflare Calls API
+/// `POST https://rtc.live.cloudflare.com/v1/turn/keys/{key_id}/credentials/generate`
+/// Cached in memory for `ttl / 2` to reduce API roundtrips and avoid rate limits.
+async fn fetch_cloudflare_dynamic_turn(
+    key_id: &str,
+    api_token: &str,
+    ttl_seconds: u64,
+) -> Result<IceServerEntry, String> {
+    // 1. Check in-memory cache first
+    {
+        let cache = DYNAMIC_TURN_CACHE.read();
+        if let Some(cached) = &*cache {
+            if std::time::Instant::now() < cached.expires_at {
+                return Ok(cached.server.clone());
+            }
+        }
+    }
+
+    // 2. Request new credentials from Cloudflare Calls
+    let url = format!(
+        "https://rtc.live.cloudflare.com/v1/turn/keys/{}/credentials/generate",
+        key_id.trim()
+    );
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    let res = client
+        .post(&url)
+        .header(
+            reqwest::header::AUTHORIZATION,
+            format!("Bearer {}", api_token.trim()),
+        )
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .json(&serde_json::json!({ "ttl": ttl_seconds }))
+        .send()
+        .await
+        .map_err(|e| format!("Cloudflare TURN API request error: {e}"))?;
+
+    if !res.status().is_success() {
+        let status = res.status();
+        let body = res.text().await.unwrap_or_default();
+        return Err(format!("Cloudflare TURN API responded {status}: {body}"));
+    }
+
+    let payload: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse Cloudflare TURN JSON: {e}"))?;
+
+    let ice_val = payload
+        .get("iceServers")
+        .ok_or_else(|| "Missing iceServers field in Cloudflare response".to_string())?;
+
+    let entry = if let Some(arr) = ice_val.as_array() {
+        let first = arr
+            .first()
+            .ok_or_else(|| "Empty iceServers array in Cloudflare response".to_string())?;
+        parse_ice_entry_from_json(first)?
+    } else {
+        parse_ice_entry_from_json(ice_val)?
+    };
+
+    // Cache valid credentials for half of TTL (e.g. 12 hours)
+    let cache_ttl = std::time::Duration::from_secs(ttl_seconds.saturating_div(2).max(60));
+    {
+        let mut cache = DYNAMIC_TURN_CACHE.write();
+        *cache = Some(CachedTurnCredentials {
+            server: entry.clone(),
+            expires_at: std::time::Instant::now() + cache_ttl,
+        });
+    }
+
+    tracing::info!(
+        username = ?entry.username,
+        urls_count = entry.urls.len(),
+        "Generated fresh dynamic WebRTC TURN credentials from Cloudflare Calls"
+    );
+
+    Ok(entry)
+}
+
 /// Phase 8.3: WebRTC STUN/TURN ICE server configuration sourced from common `WEBRTC_*` env vars
 /// (with `BONKIMALS_*` fallback), guarded by a < 900 GB/month quota cap.
+/// Supports both dynamic Cloudflare Calls credentials generation and static fallback.
 async fn get_ice_servers() -> Json<serde_json::Value> {
     let stun_raw = env_first(&["WEBRTC_STUN_URL", "BONKIMALS_STUN_URL"])
         .unwrap_or_else(|| "stun:stun.l.google.com:19302".to_string());
@@ -510,35 +637,69 @@ async fn get_ice_servers() -> Json<serde_json::Value> {
     let mut turn_enabled = false;
     let mut turn_quota_exceeded = false;
     let mut turn_used_gb_estimate = baseline_used_gb;
+    let mut turn_mode = "none";
 
-    if let Some(turn_raw) =
-        env_first(&["WEBRTC_TURN_URLS", "WEBRTC_TURN_URL", "BONKIMALS_TURN_URL"])
-    {
-        let turn_urls = parse_ice_urls(&turn_raw);
-        if !turn_urls.is_empty() {
-            let (allowed, used, _) = check_and_record_turn_quota(limit_gb, baseline_used_gb);
-            turn_used_gb_estimate = used;
-            if allowed {
-                servers.push(IceServerEntry {
-                    urls: turn_urls,
-                    username: env_first(&["WEBRTC_TURN_USERNAME", "BONKIMALS_TURN_USERNAME"]),
-                    credential: env_first(&["WEBRTC_TURN_CREDENTIAL", "BONKIMALS_TURN_CREDENTIAL"]),
-                });
-                turn_enabled = true;
-            } else {
-                turn_quota_exceeded = true;
-                tracing::warn!(
-                    used_gb = used,
-                    limit_gb = limit_gb,
-                    "WebRTC TURN quota cap reached; falling back to STUN-only"
-                );
+    let dynamic_key_id = env_first(&["WEBRTC_TURN_KEY_ID", "BONKIMALS_TURN_KEY_ID"]);
+    let dynamic_api_token = env_first(&["WEBRTC_TURN_API_TOKEN", "BONKIMALS_TURN_API_TOKEN"]);
+    let static_turn_raw = env_first(&["WEBRTC_TURN_URLS", "WEBRTC_TURN_URL", "BONKIMALS_TURN_URL"]);
+
+    let has_turn_configured =
+        (dynamic_key_id.is_some() && dynamic_api_token.is_some()) || static_turn_raw.is_some();
+
+    if has_turn_configured {
+        let (allowed, used, _) = check_and_record_turn_quota(limit_gb, baseline_used_gb);
+        turn_used_gb_estimate = used;
+
+        if allowed {
+            let mut dynamic_server: Option<IceServerEntry> = None;
+
+            if let (Some(key_id), Some(api_token)) = (dynamic_key_id, dynamic_api_token) {
+                match fetch_cloudflare_dynamic_turn(&key_id, &api_token, 86400).await {
+                    Ok(entry) => {
+                        dynamic_server = Some(entry);
+                        turn_mode = "dynamic";
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            "Failed to generate dynamic TURN credentials, falling back to static config"
+                        );
+                    }
+                }
             }
+
+            if let Some(entry) = dynamic_server {
+                servers.push(entry);
+                turn_enabled = true;
+            } else if let Some(turn_raw) = static_turn_raw {
+                let turn_urls = parse_ice_urls(&turn_raw);
+                if !turn_urls.is_empty() {
+                    servers.push(IceServerEntry {
+                        urls: turn_urls,
+                        username: env_first(&["WEBRTC_TURN_USERNAME", "BONKIMALS_TURN_USERNAME"]),
+                        credential: env_first(&[
+                            "WEBRTC_TURN_CREDENTIAL",
+                            "BONKIMALS_TURN_CREDENTIAL",
+                        ]),
+                    });
+                    turn_enabled = true;
+                    turn_mode = "static";
+                }
+            }
+        } else {
+            turn_quota_exceeded = true;
+            tracing::warn!(
+                used_gb = used,
+                limit_gb = limit_gb,
+                "WebRTC TURN quota cap reached; falling back to STUN-only"
+            );
         }
     }
 
     Json(serde_json::json!({
         "ice_servers": servers,
         "turn_enabled": turn_enabled,
+        "turn_mode": turn_mode,
         "turn_quota_exceeded": turn_quota_exceeded,
         "turn_used_gb_estimate": (turn_used_gb_estimate * 100.0).round() / 100.0,
         "turn_limit_gb": limit_gb,
@@ -604,7 +765,10 @@ pub async fn graceful_shutdown(state: Arc<AppState>, timeout: std::time::Duratio
 
 #[cfg(test)]
 mod turn_quota_tests {
-    use super::{check_and_record_turn_quota, parse_ice_urls};
+    use super::{
+        check_and_record_turn_quota, parse_ice_entry_from_json, parse_ice_urls,
+        CachedTurnCredentials, IceServerEntry, DYNAMIC_TURN_CACHE,
+    };
 
     #[test]
     fn turn_quota_blocks_when_usage_reaches_900gb_cap() {
@@ -628,5 +792,87 @@ mod turn_quota_tests {
 
         let arr = parse_ice_urls(r#"["turn:a.example:3478", "turns:b.example:5349"]"#);
         assert_eq!(arr, vec!["turn:a.example:3478", "turns:b.example:5349"]);
+    }
+
+    #[test]
+    fn parse_ice_entry_from_json_supports_cloudflare_shape() {
+        let json_obj = serde_json::json!({
+            "urls": [
+                "stun:stun.cloudflare.com:3478",
+                "turn:turn.cloudflare.com:3478?transport=udp",
+                "turns:turn.cloudflare.com:5349?transport=tcp"
+            ],
+            "username": "dynamic-user-123",
+            "credential": "dynamic-credential-abc"
+        });
+
+        let entry = parse_ice_entry_from_json(&json_obj).expect("must parse successfully");
+        assert_eq!(entry.urls.len(), 3);
+        assert_eq!(entry.username.as_deref(), Some("dynamic-user-123"));
+        assert_eq!(entry.credential.as_deref(), Some("dynamic-credential-abc"));
+    }
+
+    #[test]
+    fn parse_ice_entry_from_json_supports_comma_separated_urls() {
+        let json_obj = serde_json::json!({
+            "urls": "turn:turn1.example.com:3478, turn:turn2.example.com:3478",
+            "username": "user",
+            "credential": "pass"
+        });
+
+        let entry = parse_ice_entry_from_json(&json_obj).expect("must parse comma-separated urls");
+        assert_eq!(entry.urls.len(), 2);
+        assert_eq!(entry.urls[0], "turn:turn1.example.com:3478");
+        assert_eq!(entry.urls[1], "turn:turn2.example.com:3478");
+    }
+
+    #[test]
+    fn cached_turn_credentials_stores_and_expires() {
+        let server = IceServerEntry {
+            urls: vec!["turn:test.cloudflare.com:3478".to_string()],
+            username: Some("cached-user".to_string()),
+            credential: Some("cached-cred".to_string()),
+        };
+
+        // Write an expired entry
+        {
+            let mut cache = DYNAMIC_TURN_CACHE.write();
+            *cache = Some(CachedTurnCredentials {
+                server: server.clone(),
+                expires_at: std::time::Instant::now() - std::time::Duration::from_secs(10),
+            });
+        }
+
+        // Must report expired
+        {
+            let cache = DYNAMIC_TURN_CACHE.read();
+            let is_valid = cache
+                .as_ref()
+                .map(|c| c.expires_at > std::time::Instant::now())
+                .unwrap_or(false);
+            assert!(
+                !is_valid,
+                "Expired cache entry should not be considered valid"
+            );
+        }
+
+        // Write a valid future entry
+        {
+            let mut cache = DYNAMIC_TURN_CACHE.write();
+            *cache = Some(CachedTurnCredentials {
+                server,
+                expires_at: std::time::Instant::now() + std::time::Duration::from_secs(3600),
+            });
+        }
+
+        // Must report valid
+        {
+            let cache = DYNAMIC_TURN_CACHE.read();
+            let is_valid = cache
+                .as_ref()
+                .map(|c| c.expires_at > std::time::Instant::now())
+                .unwrap_or(false);
+            assert!(is_valid, "Fresh cache entry should be valid");
+        }
     }
 }

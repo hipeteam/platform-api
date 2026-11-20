@@ -30,6 +30,7 @@ parking_lot = { workspace = true }
 dashmap = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
+reqwest = { workspace = true }
 
 [lib]
 name = "bm_realtime"
