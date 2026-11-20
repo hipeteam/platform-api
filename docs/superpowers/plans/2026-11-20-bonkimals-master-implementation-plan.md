@@ -239,11 +239,11 @@
 ### 8.3 Dedicated Server + WebRTC TURN Relay
 **Files:** `bin/platform-api`, new `network-relay` crate
 
-### 8.4 Host Migration with State Transfer
-**Files:** `bm-realtime/src/room_manager.rs`, `match_actor.rs`
+### 8.4 Host Migration with State Transfer ✅ DONE
+**Files:** `bm-realtime/src/room_manager.rs`, `bm-realtime/src/http_routes.rs` (`try_migrate_host`)
 
-### 8.5 Replay System (Seed + Input Log → Viewer)
-**Files:** `core_db` (match_input_log), platform-web replay viewer
+### 8.5 Replay System (Seed + Input Log → Viewer) ✅ BACKEND DONE
+**Files:** `bm-protocol/src/delta.rs` (`MatchReplayLog`), `bm-realtime/src/simulation.rs` (`replay_log`, `export_replay_bytes`)
 
 ### 8.6 Full Audio System
 - Footsteps (material-based, velocity-scaled)

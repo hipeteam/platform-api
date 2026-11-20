@@ -1,6 +1,6 @@
 use bm_protocol::{
-    BMGameMode, BMMapId, ClientInput, PlayerSnapshot, RoomConfig, RoomSnapshot, ServerMessage,
-    ServerMessageType,
+    delta::MatchReplayLog, BMGameMode, BMMapId, ClientInput, PlayerSnapshot, RoomConfig,
+    RoomSnapshot, ServerMessage, ServerMessageType,
 };
 use bm_sim::{BMWorld, SimEvent, Vector3};
 use chrono::{DateTime, Utc};
@@ -22,6 +22,7 @@ pub struct RoomSimulation {
     pub bot_count: u8,
     pub bot_difficulty: String,
     pub started_at: DateTime<Utc>,
+    pub replay_log: MatchReplayLog,
 }
 
 impl RoomSimulation {
@@ -80,6 +81,7 @@ impl RoomSimulation {
             bot_count: config.bot_count,
             bot_difficulty,
             started_at: Utc::now(),
+            replay_log: MatchReplayLog::new(seed, config.map_id),
         }
     }
 
@@ -117,10 +119,25 @@ impl RoomSimulation {
             let _ = self.world.do_haunt_with_target(pid, target);
         }
         let inputs: Vec<ClientInput> = self.pending_inputs.drain(..).collect();
+        let current_tick = self.world.snapshot().tick;
+        for inp in &inputs {
+            self.replay_log.record_input(
+                current_tick,
+                inp.player_id,
+                inp.move_x,
+                inp.move_z,
+                inp.look_yaw,
+                inp.flags.bits(),
+            );
+        }
         self.world
             .step(inputs)
             .map_err(|_| RoomError::InvalidStateTransition)?;
         Ok(())
+    }
+
+    pub fn export_replay_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec(&self.replay_log)
     }
 
     pub fn drain_events(&mut self) -> Vec<SimEvent> {

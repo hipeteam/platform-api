@@ -352,7 +352,7 @@ async fn test_actor_20hz_binary_snapshot_and_all_server_events() {
                                 saw_input_ack_binary = true;
                             }
                         }
-                        BinaryPacketPayload::Input(_) => {}
+                        BinaryPacketPayload::Input(_) | BinaryPacketPayload::DeltaSnapshot(_) => {}
                     }
                 }
                 RoomBroadcast::Text(txt) => {
