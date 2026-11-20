@@ -1434,19 +1434,19 @@ impl RigBuilder {
             impulse_joint_set,
             rig.joints[joint_idx::FOREARM_L_HAND_L],
             pose.wrist_l,
-            0.45,
+            0.35,
         );
         set_revolute(
             impulse_joint_set,
             rig.joints[joint_idx::FOREARM_R_HAND_R],
             pose.wrist_r,
-            0.45,
+            0.35,
         );
         set_revolute(
             impulse_joint_set,
             rig.joints[joint_idx::SHIN_L_FOOT_L],
             pose.ankle_l,
-            0.55,
+            0.25,
         );
         set_revolute(
             impulse_joint_set,
@@ -1458,7 +1458,7 @@ impl RigBuilder {
             impulse_joint_set,
             rig.joints[joint_idx::SHIN_R_FOOT_R],
             pose.ankle_r,
-            0.55,
+            0.25,
         );
         set_revolute(
             impulse_joint_set,
