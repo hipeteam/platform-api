@@ -51,13 +51,33 @@ fn friendly_fire_mutator_controls_teammate_hits() {
     );
     let p1 = Uuid::new_v4();
     let p2 = Uuid::new_v4();
-    world.add_player(p1, "Red1".into(), "bo".into(), false, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world.add_player(p2, "Red2".into(), "miu".into(), false, Vector3::new(0.0, 1.0, 1.1)).unwrap();
+    world
+        .add_player(
+            p1,
+            "Red1".into(),
+            "bo".into(),
+            false,
+            Vector3::new(0.0, 1.0, 0.0),
+        )
+        .unwrap();
+    world
+        .add_player(
+            p2,
+            "Red2".into(),
+            "miu".into(),
+            false,
+            Vector3::new(0.0, 1.0, 1.1),
+        )
+        .unwrap();
     world.set_player_team(p1, Some(0)).unwrap();
     world.set_player_team(p2, Some(0)).unwrap();
     world.start_match().unwrap();
-    world.teleport_player(p1, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world.teleport_player(p2, Vector3::new(0.0, 1.0, 1.1)).unwrap();
+    world
+        .teleport_player(p1, Vector3::new(0.0, 1.0, 0.0))
+        .unwrap();
+    world
+        .teleport_player(p2, Vector3::new(0.0, 1.0, 1.1))
+        .unwrap();
 
     // Default: friendly_fire = false -> teammate should NOT gain dizzy
     assert!(!world.mutators().friendly_fire);
@@ -81,8 +101,12 @@ fn friendly_fire_mutator_controls_teammate_hits() {
         friendly_fire: true,
         ..Default::default()
     });
-    world.teleport_player(p1, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world.teleport_player(p2, Vector3::new(0.0, 1.0, 1.1)).unwrap();
+    world
+        .teleport_player(p1, Vector3::new(0.0, 1.0, 0.0))
+        .unwrap();
+    world
+        .teleport_player(p2, Vector3::new(0.0, 1.0, 1.1))
+        .unwrap();
     world
         .step(vec![make_input(p1, 2, BMInputFlags::LIGHT_ATTACK)])
         .unwrap();
@@ -111,11 +135,31 @@ fn one_hit_ko_and_insta_kill_mutators_affect_combat() {
     });
     let p1 = Uuid::new_v4();
     let p2 = Uuid::new_v4();
-    world.add_player(p1, "Attacker".into(), "bo".into(), false, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world.add_player(p2, "Victim".into(), "miu".into(), false, Vector3::new(0.0, 1.0, 1.1)).unwrap();
+    world
+        .add_player(
+            p1,
+            "Attacker".into(),
+            "bo".into(),
+            false,
+            Vector3::new(0.0, 1.0, 0.0),
+        )
+        .unwrap();
+    world
+        .add_player(
+            p2,
+            "Victim".into(),
+            "miu".into(),
+            false,
+            Vector3::new(0.0, 1.0, 1.1),
+        )
+        .unwrap();
     world.start_match().unwrap();
-    world.teleport_player(p1, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world.teleport_player(p2, Vector3::new(0.0, 1.0, 1.1)).unwrap();
+    world
+        .teleport_player(p1, Vector3::new(0.0, 1.0, 0.0))
+        .unwrap();
+    world
+        .teleport_player(p2, Vector3::new(0.0, 1.0, 1.1))
+        .unwrap();
 
     world
         .step(vec![make_input(p1, 1, BMInputFlags::LIGHT_ATTACK)])
@@ -145,11 +189,31 @@ fn one_hit_ko_and_insta_kill_mutators_affect_combat() {
     });
     let a1 = Uuid::new_v4();
     let a2 = Uuid::new_v4();
-    world2.add_player(a1, "Attacker".into(), "bo".into(), false, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world2.add_player(a2, "Victim".into(), "miu".into(), false, Vector3::new(0.0, 1.0, 1.1)).unwrap();
+    world2
+        .add_player(
+            a1,
+            "Attacker".into(),
+            "bo".into(),
+            false,
+            Vector3::new(0.0, 1.0, 0.0),
+        )
+        .unwrap();
+    world2
+        .add_player(
+            a2,
+            "Victim".into(),
+            "miu".into(),
+            false,
+            Vector3::new(0.0, 1.0, 1.1),
+        )
+        .unwrap();
     world2.start_match().unwrap();
-    world2.teleport_player(a1, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world2.teleport_player(a2, Vector3::new(0.0, 1.0, 1.1)).unwrap();
+    world2
+        .teleport_player(a1, Vector3::new(0.0, 1.0, 0.0))
+        .unwrap();
+    world2
+        .teleport_player(a2, Vector3::new(0.0, 1.0, 1.1))
+        .unwrap();
     world2
         .step(vec![make_input(a1, 1, BMInputFlags::LIGHT_ATTACK)])
         .unwrap();
@@ -174,8 +238,24 @@ fn low_gravity_and_no_weapons_mutators_affect_world() {
     );
     let p1 = Uuid::new_v4();
     let p2 = Uuid::new_v4();
-    world.add_player(p1, "P1".into(), "bo".into(), false, Vector3::new(-2.0, 1.0, 0.0)).unwrap();
-    world.add_player(p2, "P2".into(), "miu".into(), false, Vector3::new(2.0, 1.0, 0.0)).unwrap();
+    world
+        .add_player(
+            p1,
+            "P1".into(),
+            "bo".into(),
+            false,
+            Vector3::new(-2.0, 1.0, 0.0),
+        )
+        .unwrap();
+    world
+        .add_player(
+            p2,
+            "P2".into(),
+            "miu".into(),
+            false,
+            Vector3::new(2.0, 1.0, 0.0),
+        )
+        .unwrap();
     world.start_match().unwrap();
     world.set_mutators(MutatorConfig {
         no_weapons: true,
@@ -209,7 +289,10 @@ fn projectile_arc_follows_ballistic_parabola() {
     assert!((pts[0] - origin).magnitude() < 1e-5);
     // Mid-arc should rise above origin, then fall back down
     let peak_y = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
-    assert!(peak_y > origin.y + 0.5, "arc should rise above launch height");
+    assert!(
+        peak_y > origin.y + 0.5,
+        "arc should rise above launch height"
+    );
     assert!(pts[19].y < peak_y, "arc should descend after apex");
 }
 
@@ -226,14 +309,30 @@ fn throw_held_weapon_launches_projectile_and_hits_target() {
     let p1 = Uuid::new_v4();
     let p2 = Uuid::new_v4();
     world
-        .add_player(p1, "Thrower".into(), "bo".into(), false, Vector3::new(0.0, 1.0, 0.0))
+        .add_player(
+            p1,
+            "Thrower".into(),
+            "bo".into(),
+            false,
+            Vector3::new(0.0, 1.0, 0.0),
+        )
         .unwrap();
     world
-        .add_player(p2, "Target".into(), "miu".into(), false, Vector3::new(0.0, 1.0, 2.2))
+        .add_player(
+            p2,
+            "Target".into(),
+            "miu".into(),
+            false,
+            Vector3::new(0.0, 1.0, 2.2),
+        )
         .unwrap();
     world.start_match().unwrap();
-    world.teleport_player(p1, Vector3::new(0.0, 1.0, 0.0)).unwrap();
-    world.teleport_player(p2, Vector3::new(0.0, 1.0, 2.2)).unwrap();
+    world
+        .teleport_player(p1, Vector3::new(0.0, 1.0, 0.0))
+        .unwrap();
+    world
+        .teleport_player(p2, Vector3::new(0.0, 1.0, 2.2))
+        .unwrap();
 
     // Spawn a toy_hammer right in front of p1 and have p1 grab it
     let hammer_id = Uuid::new_v4();
@@ -244,7 +343,11 @@ fn throw_held_weapon_launches_projectile_and_hits_target() {
 
     // Throw the held weapon toward +Z (look_yaw = 0.0 -> forward = (0, 0, 1))
     let thrown = world.throw_held_weapon(p1).unwrap();
-    assert_eq!(thrown, Some(hammer_id), "p1 should throw the held toy_hammer");
+    assert_eq!(
+        thrown,
+        Some(hammer_id),
+        "p1 should throw the held toy_hammer"
+    );
 
     // Step physics so the thrown hammer flies along its arc and impacts p2
     let mut target_hit = false;
@@ -256,5 +359,8 @@ fn throw_held_weapon_launches_projectile_and_hits_target() {
             break;
         }
     }
-    assert!(target_hit, "thrown toy_hammer should arc into target and deal dizzy");
+    assert!(
+        target_hit,
+        "thrown toy_hammer should arc into target and deal dizzy"
+    );
 }

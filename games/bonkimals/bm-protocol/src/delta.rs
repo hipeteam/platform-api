@@ -290,7 +290,10 @@ mod tests {
             full_bytes.len()
         );
         let decoded = decode_binary_packet(&delta_bytes).expect("decode delta");
-        assert!(matches!(decoded.payload, BinaryPacketPayload::DeltaSnapshot(_)));
+        assert!(matches!(
+            decoded.payload,
+            BinaryPacketPayload::DeltaSnapshot(_)
+        ));
 
         // Frame 3: delta
         let p3 = enc.encode_next(sample_compact(3, 0.5, pid));

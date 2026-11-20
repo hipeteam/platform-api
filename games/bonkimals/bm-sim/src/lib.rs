@@ -589,7 +589,11 @@ impl BMWorld {
     }
 
     /// Phase 8.2: Lag-compensation server rewind lookup (up to 60 ticks / 1.0s history).
-    pub fn rewind_player_position(&self, player_id: Uuid, target_tick: u32) -> Option<Vector3<f32>> {
+    pub fn rewind_player_position(
+        &self,
+        player_id: Uuid,
+        target_tick: u32,
+    ) -> Option<Vector3<f32>> {
         self.position_history
             .iter()
             .min_by_key(|(t, _)| t.abs_diff(target_tick))
@@ -612,10 +616,12 @@ impl BMWorld {
 
     /// Phase 4.6: Launch a player's currently held weapon/item along a ballistic projectile arc.
     pub fn throw_held_weapon(&mut self, player_id: Uuid) -> SimResult<Option<Uuid>> {
-        let Some((held_id, joint_handle, look_yaw)) = self.players.get_mut(&player_id).and_then(|p| {
-            let (id, jh) = p.held_item.take()?;
-            Some((id, jh, p.last_look_yaw))
-        }) else {
+        let Some((held_id, joint_handle, look_yaw)) =
+            self.players.get_mut(&player_id).and_then(|p| {
+                let (id, jh) = p.held_item.take()?;
+                Some((id, jh, p.last_look_yaw))
+            })
+        else {
             return Ok(None);
         };
         self.impulse_joint_set.remove(joint_handle, true);
@@ -2161,12 +2167,13 @@ impl BMWorld {
         let held_item_type = held_item_id
             .and_then(|id| self.ground_items.get(&id))
             .map(|it| it.item_type.clone());
-        let melee_spec = held_item_type.as_deref().and_then(|item_type| {
-            match classify_weapon(item_type) {
-                WeaponKind::Melee(spec) => Some(spec),
-                _ => None,
-            }
-        });
+        let melee_spec =
+            held_item_type
+                .as_deref()
+                .and_then(|item_type| match classify_weapon(item_type) {
+                    WeaponKind::Melee(spec) => Some(spec),
+                    _ => None,
+                });
         let combo_step = self
             .players
             .get(&attacker_id)
@@ -4903,8 +4910,14 @@ impl BMWorld {
         let mut to_consume: Vec<(Uuid, String, Vector3<f32>)> = Vec::new();
         let mut expired_projectiles: Vec<Uuid> = Vec::new();
         let mut bolt_hits: Vec<(Uuid, Option<Uuid>, Uuid, Vector3<f32>)> = Vec::new();
-        let mut thrown_weapon_hits: Vec<(Uuid, Option<Uuid>, Uuid, String, Vector3<f32>, Vector3<f32>)> =
-            Vec::new();
+        let mut thrown_weapon_hits: Vec<(
+            Uuid,
+            Option<Uuid>,
+            Uuid,
+            String,
+            Vector3<f32>,
+            Vector3<f32>,
+        )> = Vec::new();
         let floor_y = self.map_config.arena.floor_y;
 
         let item_ids: Vec<Uuid> = self.ground_items.keys().copied().collect();

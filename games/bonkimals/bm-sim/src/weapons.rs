@@ -89,7 +89,10 @@ pub fn resolve_weapon_attack(
 ) -> Option<ResolvedWeaponAttack> {
     let moveset = weapon_moveset(item_type)?;
     let frame = if is_heavy {
-        moveset.heavy_attack.as_ref().or_else(|| moveset.light_combo.last())?
+        moveset
+            .heavy_attack
+            .as_ref()
+            .or_else(|| moveset.light_combo.last())?
     } else if !moveset.light_combo.is_empty() {
         let idx = combo_step.min(moveset.light_combo.len() - 1);
         &moveset.light_combo[idx]
