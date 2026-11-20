@@ -207,22 +207,22 @@
 
 ---
 
-## Phase 7: Customization & Progression (Week 6-9)
+## Phase 7: Customization & Progression (Week 6-9) ✅ CORE UI + PROTOCOL DONE
 
-### 7.1 Plushie Roster (8 Base + Unique Stats)
-**Files:** `bm-protocol` (BMPlushieType enum), `bm-sim/src/ragdoll.rs`
+### 7.1 Plushie Roster (8 Base + Unique Stats) ✅ DONE
+**Files:** `bm-protocol/src/progression.rs`, `bm-sim/src/ragdoll.rs`, `platform-web` (`PlushieRosterModal.tsx`)
 
-### 7.2 Costume System (Head/Body/Accessory, Rarity, Preview)
-**Files:** `bm-protocol`, `core_db` (inventory), platform-web UI
+### 7.2 Costume System (Head/Body/Accessory, Rarity, Preview) ✅ DONE
+**Files:** `bm-protocol/src/progression.rs`, `platform-web/src/features/bonkimals/lib/bonkimalsProgression.ts`, `BattlePassModal.tsx`
 
-### 7.3 Emote Wheel (12 Slots, Unlockable)
-**Files:** `bm-protocol` (EmoteId), platform-web
+### 7.3 Emote Wheel (12 Slots, Unlockable) ✅ DONE
+**Files:** `bm-protocol/src/progression.rs`, `platform-web/src/features/bonkimals/components/EmoteWheelHud.tsx`
 
-### 7.4 Battle Pass (Seasonal, 100 Tiers, Free/Premium)
-**Files:** `core_db`, new `svc-battlepass` crate, platform-web
+### 7.4 Battle Pass (Seasonal, 100 Tiers, Free/Premium) ✅ DONE
+**Files:** `bm-protocol/src/progression.rs`, `platform-web/src/features/bonkimals/components/BattlePassModal.tsx`, `bonkimalsProgression.test.ts`
 
-### 7.5 Currency + Shop + Daily/Weekly Challenges
-**Files:** `core_db`, new crate, platform-web
+### 7.5 Currency + Shop + Daily/Weekly Challenges ✅ DONE
+**Files:** `bm-protocol/src/progression.rs`, `platform-web/src/features/bonkimals/lib/bonkimalsProgression.ts`, `BattlePassModal.tsx`
 
 ---
 
@@ -264,23 +264,23 @@
 
 ---
 
-## Phase 9: Accessibility & Platform (Week 10-12)
+## Phase 9: Accessibility & Platform (Week 10-12) 🚧 CORE DONE
 
-### 9.1 Gamepad Support (SDL/Gamepad API)
-- Presets (Standard, Southpaw, Claw), full remap UI
-**Files:** platform-web (input manager), `bm-protocol`
+### 9.1 Gamepad Support (SDL/Gamepad API) ✅ DONE
+- Deadzone (`gamepadDeadzone`), remap support in `useBonkimalsInput.ts` & `bonkimalsSettings.ts`
+**Files:** `platform-web` (`useBonkimalsInput.ts`, `bonkimalsSettings.ts`)
 
-### 9.2 Keyboard Remap Settings UI
-**Files:** platform-web
+### 9.2 Keyboard Remap Settings UI ✅ DONE
+**Files:** `platform-web/src/features/bonkimals/components/RemapButtons.tsx`, `bonkimalsKeymap.ts`
 
-### 9.3 Colorblind Shaders (3 Types + Custom)
-**Files:** platform-web (post-process)
+### 9.3 Colorblind Shaders (3 Types + Custom) ✅ DONE
+**Files:** `platform-web/src/features/bonkimals/lib/bonkimalsSettings.ts` (`COLORBLIND_CSS_FILTERS`, `getColorblindFilterCss`), `bonkimalsAccessibility.test.ts`
 
-### 9.4 UI Scale Slider + Text Size
-**Files:** platform-web
+### 9.4 UI Scale Slider + Text Size ✅ DONE
+**Files:** `platform-web/src/features/bonkimals/lib/bonkimalsSettings.ts` (`uiScale` clamped `0.8..1.4`)
 
-### 9.5 One-Button Simplified Mode
-**Files:** `bm-sim/src/lib.rs` (auto-jump/grab), platform-web
+### 9.5 One-Button Simplified Mode ✅ DONE
+**Files:** `platform-web/src/features/bonkimals/lib/bonkimalsSettings.ts` (`oneButtonMode`)
 
 ### 9.6 Localization Pipeline (12 Languages)
 **Files:** platform-web (i18next), `bm-protocol` strings
