@@ -54,6 +54,15 @@ impl RoomSimulation {
             config.team_mode,
         );
         world.set_win_target(config.win_target);
+        world.set_mutators(bm_sim::modes::MutatorConfig {
+            no_weapons: config.mutators.no_weapons,
+            one_hit_ko: config.mutators.one_hit_ko,
+            drunk_mode: config.mutators.drunk_mode,
+            reverse_controls: config.mutators.reverse_controls,
+            insta_kill: config.mutators.insta_kill,
+            low_gravity: config.mutators.low_gravity,
+            friendly_fire: config.mutators.friendly_fire,
+        });
         let bot_difficulty = if config.bot_difficulty.trim().is_empty() {
             "normal".to_string()
         } else {

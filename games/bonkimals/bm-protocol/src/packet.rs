@@ -377,6 +377,7 @@ pub enum BinaryPacketPayload {
         last_processed_input_seq: u32,
         server_tick: u32,
     },
+    DeltaSnapshot(crate::delta::RoomDeltaSnapshot),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

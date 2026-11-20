@@ -84,6 +84,49 @@ pub fn apply_room_delta(
     next
 }
 
+/// Phase 8.1: Stateful keyframe + delta encoder for 20Hz room broadcasts.
+/// Emits a full `Snapshot` on the first frame and every `keyframe_interval` frames,
+/// and a compact `DeltaSnapshot` on intermediate frames.
+#[derive(Debug, Clone)]
+pub struct SnapshotDeltaEncoder {
+    keyframe_interval: u32,
+    frames_since_keyframe: u32,
+    last_snapshot: Option<CompactRoomSnapshot>,
+}
+
+impl SnapshotDeltaEncoder {
+    pub fn new(keyframe_interval: u32) -> Self {
+        Self {
+            keyframe_interval: keyframe_interval.max(1),
+            frames_since_keyframe: 0,
+            last_snapshot: None,
+        }
+    }
+
+    pub fn encode_next(&mut self, curr: CompactRoomSnapshot) -> crate::packet::BinaryPacketPayload {
+        let should_keyframe = match &self.last_snapshot {
+            None => true,
+            Some(prev) => {
+                self.frames_since_keyframe >= self.keyframe_interval
+                    || prev.phase != curr.phase
+                    || prev.round_number != curr.round_number
+            }
+        };
+
+        if should_keyframe {
+            self.frames_since_keyframe = 1;
+            self.last_snapshot = Some(curr.clone());
+            crate::packet::BinaryPacketPayload::Snapshot(curr)
+        } else {
+            let prev = self.last_snapshot.as_ref().unwrap();
+            let delta = compute_room_delta(prev, &curr);
+            self.frames_since_keyframe += 1;
+            self.last_snapshot = Some(curr);
+            crate::packet::BinaryPacketPayload::DeltaSnapshot(delta)
+        }
+    }
+}
+
 /// Phase 8.5: Deterministic Match Replay Log (Seed + Input Stream).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReplayInputEntry {
@@ -222,5 +265,39 @@ mod tests {
         let bytes = bincode::serialize(&log).expect("serialize replay");
         let decoded: MatchReplayLog = bincode::deserialize(&bytes).expect("deserialize replay");
         assert_eq!(decoded, log);
+    }
+
+    #[test]
+    fn snapshot_delta_encoder_emits_keyframes_and_smaller_deltas() {
+        use crate::packet::{decode_binary_packet, encode_binary_packet, BinaryPacketPayload};
+
+        let pid = Uuid::new_v4();
+        let mut enc = SnapshotDeltaEncoder::new(3);
+
+        // Frame 1: full keyframe
+        let p1 = enc.encode_next(sample_compact(1, 0.0, pid));
+        assert!(matches!(p1, BinaryPacketPayload::Snapshot(_)));
+        let full_bytes = encode_binary_packet(&p1).expect("encode full");
+
+        // Frame 2: idle delta (should be strictly smaller than full snapshot)
+        let p2 = enc.encode_next(sample_compact(2, 0.0, pid));
+        assert!(matches!(p2, BinaryPacketPayload::DeltaSnapshot(_)));
+        let delta_bytes = encode_binary_packet(&p2).expect("encode delta");
+        assert!(
+            delta_bytes.len() < full_bytes.len(),
+            "delta ({}) should be smaller than full ({})",
+            delta_bytes.len(),
+            full_bytes.len()
+        );
+        let decoded = decode_binary_packet(&delta_bytes).expect("decode delta");
+        assert!(matches!(decoded.payload, BinaryPacketPayload::DeltaSnapshot(_)));
+
+        // Frame 3: delta
+        let p3 = enc.encode_next(sample_compact(3, 0.5, pid));
+        assert!(matches!(p3, BinaryPacketPayload::DeltaSnapshot(_)));
+
+        // Frame 4: keyframe again (interval = 3)
+        let p4 = enc.encode_next(sample_compact(4, 0.5, pid));
+        assert!(matches!(p4, BinaryPacketPayload::Snapshot(_)));
     }
 }

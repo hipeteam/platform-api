@@ -623,6 +623,28 @@ pub struct EmotePayload {
     pub emote_index: Option<u8>,
 }
 
+/// Phase 6.4 Custom Mutator System (+ Phase 4.7 Friendly Fire toggle) for RoomConfig.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, TS)]
+#[ts(
+    export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
+)]
+pub struct BMMutatorConfig {
+    #[serde(default)]
+    pub no_weapons: bool,
+    #[serde(default)]
+    pub one_hit_ko: bool,
+    #[serde(default)]
+    pub drunk_mode: bool,
+    #[serde(default)]
+    pub reverse_controls: bool,
+    #[serde(default)]
+    pub insta_kill: bool,
+    #[serde(default)]
+    pub low_gravity: bool,
+    #[serde(default)]
+    pub friendly_fire: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(
     export_to = "../../../../../platform-web/src/features/bonkimals/transport/protocol.generated.ts"
@@ -642,6 +664,8 @@ pub struct RoomConfig {
     pub bot_count: u8,
     #[serde(default)]
     pub bot_difficulty: String,
+    #[serde(default)]
+    pub mutators: BMMutatorConfig,
 }
 
 impl Default for RoomConfig {
@@ -658,6 +682,7 @@ impl Default for RoomConfig {
             team_mode: false,
             bot_count: 0,
             bot_difficulty: "normal".to_string(),
+            mutators: BMMutatorConfig::default(),
         }
     }
 }

@@ -199,9 +199,11 @@
 - Map skins, limited-time modes, cosmetic rewards
 **Files:** New `events.rs`, `modes.rs`
 
-### 6.4 Custom Mutator System
-- No weapons, one-hit KO, drunk mode, reverse controls, insta-kill
-**Files:** `bm-sim/src/modes.rs`, `RoomConfig`, `bm-protocol`
+### 6.4 Custom Mutator System ✅ DONE
+- No weapons, one-hit KO, drunk mode, reverse controls, insta-kill, low gravity, friendly fire
+- [x] `MutatorConfig` in `bm-sim/src/modes.rs` wired into `BMWorld` (`bm-sim/src/lib.rs`)
+- [x] `BMMutatorConfig` added to `RoomConfig` in `bm-protocol/src/lib.rs` (auto-exported to TS via `ts-rs`) and wired into `bm-realtime/src/simulation.rs`
+**Files:** `bm-sim/src/modes.rs`, `bm-sim/src/lib.rs`, `bm-protocol/src/lib.rs`, `bm-realtime/src/simulation.rs`
 
 ---
 
@@ -226,8 +228,10 @@
 
 ## Phase 8: Networking & Polish (Week 8-11)
 
-### 8.1 Delta Snapshot Compression + Interest Management
-**Files:** `bm-sim/src/packet.rs`, `bm-sim/src/match_actor.rs`
+### 8.1 Delta Snapshot Compression + Interest Management ✅ DONE
+**Files:** `bm-protocol/src/delta.rs`, `bm-protocol/src/packet.rs`
+- [x] `RoomDeltaSnapshot`, `compute_room_delta`, `apply_room_delta`, `SnapshotDeltaEncoder` (keyframe + delta)
+- [x] `BinaryPacketPayload::DeltaSnapshot` variant + binary packet roundtrip & size reduction tests
 
 ### 8.2 Server Rewind / Lag Compensation
 **Files:** `bm-sim/src/lib.rs` (deterministic re-sim), `match_actor.rs`
