@@ -236,8 +236,11 @@
 ### 8.2 Server Rewind / Lag Compensation ✅ DONE
 **Files:** `bm-sim/src/lib.rs` (`position_history` 60-tick ring buffer, `rewind_player_position`), `bm-sim/tests/test_phase8_rewind.rs`
 
-### 8.3 Dedicated Server + WebRTC TURN Relay ✅ CONFIG READY
-**Files:** `bm-realtime/src/http_routes.rs` (`GET /api/bonkimals/ice-servers` via `BONKIMALS_STUN_URL` / `BONKIMALS_TURN_*` env)
+### 8.3 Dedicated Server + WebRTC TURN Relay ✅ DONE
+**Files:** `bm-realtime/src/http_routes.rs` (`GET /api/bonkimals/ice-servers` via `WEBRTC_STUN_URL` / `WEBRTC_TURN_URLS` / `WEBRTC_TURN_USERNAME` / `WEBRTC_TURN_CREDENTIAL` with fallback to `BONKIMALS_*`, 900 GB monthly quota protection)
+- [x] Endpoint `GET /api/bonkimals/ice-servers` with multi-format URL parser (comma-separated & JSON array)
+- [x] In-memory quota guard (auto-disables TURN when monthly limit reaches 900 GB to prevent surprise billing)
+- [x] Unit tests in `http_routes.rs` verifying 900 GB threshold and multi-format URL parsing
 
 ### 8.4 Host Migration with State Transfer ✅ DONE
 **Files:** `bm-realtime/src/room_manager.rs`, `bm-realtime/src/http_routes.rs` (`try_migrate_host`)
