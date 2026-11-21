@@ -3,11 +3,31 @@
 > **Universal Compatibility:** Applies to **all** coding agents (Antigravity/Gemini, Claude Code, OpenAI Codex, Kilo Code, Cursor, Cline, Windsurf, OpenCode, GitHub Copilot). This file is the single authoritative agent policy for all `platform-api` changes.
 > **Strategic Direction (100% Pure Rust, Zero Python / No Hybrid):** The backend is migrating completely to a **Pure Rust Cargo Workspace (`axum` + `tokio` + `sqlx` + `rapier3d`)** compiled into a single binary (`bin/platform-api`). Do **not** introduce `PyO3`/`maturin` hybrid bridges or new Python features when building Rust crates; build native Rust crates under `crates/` and `games/` directly.
 
+## 0. Mandatory Skill Loading (Universal Protocol)
+
+Before executing ANY non-trivial task (feature, bug fix, refactor, planning), all agents **MUST** read these skill files in order:
+1. Master Workflow: `.agents/skills/superpowers/SKILL.md`
+2. Session Bootstrap: `.agents/skills/superpowers/using-superpowers/SKILL.md`
+3. Plan Creation: `.agents/skills/superpowers/writing-plans/SKILL.md`
+4. Design & YAGNI: `.agents/skills/superpowers/brainstorming/SKILL.md` + `.agents/skills/anti-overengineering/SKILL.md`
+5. Systematic Debugging: `.agents/skills/superpowers/systematic-debugging/SKILL.md`
+
+> **Bonkimals Core Architecture & Gap References:**
+> - System Index: [`docs/superpowers/SYSTEM_INDEX.md`](./docs/superpowers/SYSTEM_INDEX.md)
+> - Gap Master vs Party Animals & Fall Guys: [`docs/superpowers/BONKIMALS_GAP_MASTER.md`](./docs/superpowers/BONKIMALS_GAP_MASTER.md)
+
 ## 1. Mandatory Default Execution Workflow (Always-On)
 
 Even when the user prompt does **NOT** specify a skill name, you **MUST** automatically follow this workflow for any non-trivial backend task:
 
-1. **Plan & Anti-Overengineering Check (`superpowers:writing-plans` + `anti-overengineering`):**
+1. **Mandatory Planning with Superpowers (`superpowers:writing-plans` + `anti-overengineering`):**
+   - **BẮT BUỘC:** Bất cứ khi nào được yêu cầu tạo kế hoạch (plan, improvement plan, feature plan, roadmap, refactor plan), agent **PHẢI LUÔN LUÔN** kích hoạt và áp dụng kỹ năng `superpowers:writing-plans` (`.agents/skills/superpowers/writing-plans/SKILL.md`) để tạo plan chi tiết trước khi bắt đầu code.
+   - **Cấu trúc Plan chi tiết chuẩn Superpowers:**
+     - Header: Mục tiêu (Goal), Kiến trúc (Architecture), Công nghệ/Crates (Tech stack), và Tài liệu đặc tả.
+     - Phân rã công việc thành các task nhỏ độc lập, theo dõi bằng checkbox (`- [ ]`).
+     - Liệt kê chính xác đường dẫn tệp/crates bị ảnh hưởng (tệp mới và tệp sửa đổi).
+     - Định rõ kiểm thử TDD cho từng bước (tên file test/module cụ thể, số lượng test case dự kiến, kịch bản test).
+     - Lệnh xác minh chi tiết (`cargo test`, `cargo clippy`, `cargo fmt`) và Definition of Done (DoD) rõ ràng cho từng task.
    - Inspect target crates/files, router registrations, schemas/types, callers, and tests first (`token-optimization`).
    - Apply the **Ponytail 7-Rung Ladder of Laziness** (`.agents/skills/anti-overengineering/SKILL.md`): reuse existing crates/services/schemas, use standard library or approved workspace dependencies in `Cargo.toml` (or `requirements.txt` for legacy maintenance), and **never** add unapproved dependencies or speculative abstractions.
    - Formulate a clear step-by-step plan before editing code. For new features or breaking changes, confirm the design/plan with the user first (`superpowers:brainstorming`).
