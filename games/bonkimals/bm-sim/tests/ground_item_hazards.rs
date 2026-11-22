@@ -96,7 +96,9 @@ fn banana_slips_a_moving_grounded_player_into_ragdoll() {
         Vector3::new(a_pos[0] + 0.5, 0.1, a_pos[2]),
     );
 
-    world.step(vec![move_input(a, 1.0, 0.0)]).unwrap();
+    for _ in 0..4 {
+        world.step(vec![move_input(a, 1.0, 0.0)]).unwrap();
+    }
 
     assert_eq!(
         state_of(&world, a),

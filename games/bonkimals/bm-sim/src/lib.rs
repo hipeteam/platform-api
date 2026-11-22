@@ -26,6 +26,7 @@ pub use weapons::*;
 pub const FIXED_TIMESTEP: f32 = 1.0 / 60.0;
 pub const ARENA_HALF_EXTENTS: Vector3<f32> = Vector3::new(6.0, 0.5, 4.0);
 pub const JUMP_IMPULSE: f32 = 8.0;
+pub const AIR_CONTROL_FACTOR: f32 = 0.45; // Damping trên không trung (giảm 55% so với mặt đất)
 pub const COYOTE_TIME: f32 = 0.12; // 120ms coyote time after leaving ground
 pub const JUMP_BUFFER_TIME: f32 = 0.1; // 100ms jump input buffer
 pub const MAX_JUMP_HOLD_TIME: f32 = 0.3; // Max hold time for variable jump (0.3s)
@@ -37,9 +38,66 @@ pub const SLAP_IMPULSE: f32 = 13.5;
 pub const SLAP_COOLDOWN: f32 = 0.5;
 pub const GRAB_RANGE: f32 = 1.5;
 pub const THROW_IMPULSE: f32 = 15.0;
+pub const SPIN_THROW_MULT: f32 = 4.0; // Hệ số lực ly tâm từ vận tốc góc quay của người ném
 pub const GHOST_MOVE_SPEED: f32 = 8.0;
 pub const DEFAULT_BOMB_FUSE_SECS: f32 = 2.5;
 pub const BOMB_RAIN_FUSE_SECS: f32 = 2.0;
+
+/// Compute next frame's horizontal velocity with acceleration, braking inertia,
+/// airborne control damping, and low-friction surface (ice) slip while preserving
+/// vertical velocity and avoiding instant cancellation of high knockback.
+pub fn compute_inertial_velocity(
+    current: Vector3<f32>,
+    desired: Vector3<f32>,
+    is_grounded: bool,
+    surface_friction: f32,
+    dt: f32,
+) -> Vector3<f32> {
+    let cur_xz = Vector3::new(current.x, 0.0, current.z);
+    let des_xz = Vector3::new(desired.x, 0.0, desired.z);
+    let mut base_rate = if !is_grounded {
+        AIR_ACCEL
+    } else if des_xz.magnitude_squared() < 0.01 {
+        GROUND_DECEL
+    } else {
+        GROUND_ACCEL
+    };
+
+    if is_grounded && surface_friction < ICE_FRICTION_THRESHOLD {
+        base_rate *= ICE_CONTROL_MULT;
+    }
+
+    let max_step = (base_rate * dt).max(0.0);
+    let delta = des_xz - cur_xz;
+    let delta_mag = delta.magnitude();
+    let applied = if delta_mag > max_step && delta_mag > 1e-6 {
+        delta * (max_step / delta_mag)
+    } else {
+        delta
+    };
+
+    Vector3::new(cur_xz.x + applied.x, current.y, cur_xz.z + applied.z)
+}
+
+/// Weight class of a plushie — affects knockback resistance, jump height, and throw difficulty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WeightClass {
+    Light,  // Nhảy cao hơn, bay xa hơn khi bị đánh, dễ bị vác ném hơn
+    Medium, // Cân bằng
+    Heavy,  // Nhảy thấp hơn, bay ít hơn khi bị đánh, khó bị vác ném hơn
+}
+
+/// Knockback multiplier per weight class (index by WeightClass as usize).
+/// Light = 1.3x knockback, Medium = 1.0x, Heavy = 0.7x.
+pub const WEIGHT_KNOCKBACK_MULT: [f32; 3] = [1.3, 1.0, 0.7];
+
+/// Jump multiplier per weight class (index by WeightClass as usize).
+/// Light jumps higher, Heavy jumps lower.
+pub const WEIGHT_JUMP_MULT: [f32; 3] = [1.2, 1.0, 0.85];
+
+/// Throw difficulty multiplier per weight class.
+/// Higher = harder to throw (requires more spin/force).
+pub const WEIGHT_THROW_MULT: [f32; 3] = [0.8, 1.0, 1.4];
 
 mod json_value_codec {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -472,6 +530,7 @@ pub struct BMWorld {
     party_cup: PartyCupState,
     bot_difficulties: BTreeMap<Uuid, BotDifficulty>,
     tether_pulls: Vec<TetherPull>,
+    spectator_targets: BTreeMap<Uuid, Uuid>,
     pending_events: Vec<SimEvent>,
     hit_pause_timer: f32,
     mutators: MutatorConfig,
@@ -567,6 +626,7 @@ impl BMWorld {
             party_cup: PartyCupState::default(),
             bot_difficulties: BTreeMap::new(),
             tether_pulls: Vec::new(),
+            spectator_targets: BTreeMap::new(),
             pending_events: Vec::new(),
             hit_pause_timer: 0.0,
             mutators: MutatorConfig::default(),
@@ -963,6 +1023,48 @@ impl BMWorld {
         Ok(())
     }
 
+    /// Set a player's weight class (Light/Medium/Heavy). Affects knockback, jump, throw.
+    pub fn set_player_weight_class(
+        &mut self,
+        player_id: Uuid,
+        weight_class: WeightClass,
+    ) -> SimResult<()> {
+        let player = self
+            .players
+            .get_mut(&player_id)
+            .ok_or(SimError::PlayerNotFound(player_id))?;
+        player.weight_class = weight_class;
+        Ok(())
+    }
+
+    /// Set a spectator's camera target to another player. Used for spectate mode.
+    pub fn spectate_target(&mut self, spectator_id: Uuid, target_id: Uuid) -> SimResult<()> {
+        if spectator_id == target_id {
+            self.spectator_targets.remove(&spectator_id);
+            return Ok(());
+        }
+        // Validate target exists and is not eliminated/ghost
+        let target = self
+            .players
+            .get(&target_id)
+            .ok_or(SimError::PlayerNotFound(target_id))?;
+        if target.state == BMPlayerState::Eliminated || target.state == BMPlayerState::Ghost {
+            return Err(SimError::InvalidStateTransition);
+        }
+        self.spectator_targets.insert(spectator_id, target_id);
+        Ok(())
+    }
+
+    /// Get the spectator's current camera target, if any.
+    pub fn spectator_target_for(&self, spectator_id: Uuid) -> Option<Uuid> {
+        self.spectator_targets.get(&spectator_id).copied()
+    }
+
+    /// Clear a spectator's target.
+    pub fn spectator_clear_target(&mut self, spectator_id: Uuid) {
+        self.spectator_targets.remove(&spectator_id);
+    }
+
     pub fn add_bot(
         &mut self,
         bot_id: Uuid,
@@ -1106,6 +1208,7 @@ impl BMWorld {
             color: None,
             accessory: "none".to_string(),
             is_bot: false,
+            weight_class: WeightClass::Medium,
             // Phase 4: Combat Depth
             combo_count: 0,
             combo_timer: 0.0,
@@ -1620,14 +1723,48 @@ impl BMWorld {
                 current_speed
             };
 
-            let body = self
-                .rigid_body_set
-                .get_mut(body_handle)
-                .ok_or(SimError::Physics("Body not found".into()))?;
+            let (is_grounded, spine_02_handle) = self
+                .players
+                .get(&player_id)
+                .map(|p| (p.is_grounded, p.rig.spine_02))
+                .unwrap_or((false, body_handle));
+            let surface_friction = self
+                .arena_floor_collider
+                .and_then(|ch| self.collider_set.get(ch))
+                .map(|c| c.friction())
+                .unwrap_or(0.6);
+
             let target_vel = move_dir * current_speed;
-            let linvel = body.linvel();
-            let new_linvel = Vector3::new(target_vel.x, linvel.y, target_vel.z);
-            body.set_linvel(new_linvel, true);
+            let (old_linvel, new_linvel) = {
+                let body = self
+                    .rigid_body_set
+                    .get_mut(body_handle)
+                    .ok_or(SimError::Physics("Body not found".into()))?;
+                let linvel = *body.linvel();
+                let next = compute_inertial_velocity(
+                    linvel,
+                    target_vel,
+                    is_grounded,
+                    surface_friction,
+                    FIXED_TIMESTEP,
+                );
+                body.set_linvel(next, true);
+                (linvel, next)
+            };
+
+            if is_grounded && spine_02_handle != body_handle {
+                let accel_xz = Vector3::new(
+                    new_linvel.x - old_linvel.x,
+                    0.0,
+                    new_linvel.z - old_linvel.z,
+                );
+                if accel_xz.magnitude_squared() > 1e-5 {
+                    if let Some(spine_body) = self.rigid_body_set.get_mut(spine_02_handle) {
+                        let lean_torque = Vector3::new(accel_xz.z, 0.0, -accel_xz.x) * 0.18;
+                        spine_body.apply_torque_impulse(lean_torque, true);
+                    }
+                }
+            }
 
             if input.flags.contains(BMInputFlags::JUMP) {
                 if let Some(player) = self.players.get_mut(&player_id) {
@@ -1642,16 +1779,20 @@ impl BMWorld {
 
                         if can_jump_now || can_coyote_jump {
                             // Execute jump immediately
-                            let mut vel = *body.linvel();
-                            let jump_mult = if player.jump_hold_timer > 0.0 {
-                                // Variable jump: scale by hold time (up to VARIABLE_JUMP_MULT)
-                                1.0 + (VARIABLE_JUMP_MULT - 1.0)
-                                    * (player.jump_hold_timer / MAX_JUMP_HOLD_TIME).min(1.0)
-                            } else {
-                                1.0
-                            };
-                            vel.y = JUMP_IMPULSE * jump_mult;
-                            body.set_linvel(vel, true);
+                            if let Some(body) = self.rigid_body_set.get_mut(body_handle) {
+                                let mut vel = *body.linvel();
+                                let jump_mult = if player.jump_hold_timer > 0.0 {
+                                    // Variable jump: scale by hold time (up to VARIABLE_JUMP_MULT)
+                                    1.0 + (VARIABLE_JUMP_MULT - 1.0)
+                                        * (player.jump_hold_timer / MAX_JUMP_HOLD_TIME).min(1.0)
+                                } else {
+                                    1.0
+                                };
+                                vel.y = JUMP_IMPULSE
+                                    * jump_mult
+                                    * WEIGHT_JUMP_MULT[player.weight_class as usize];
+                                body.set_linvel(vel, true);
+                            }
                             player.is_grounded = false;
                             player.jump_cooldown = 0.3;
                             player.state = BMPlayerState::Jumping;
@@ -2337,6 +2478,13 @@ impl BMWorld {
             } else {
                 force_dir * force + Vector3::new(0.0, lift_y, 0.0)
             };
+            // Weight class knockback resistance: Light flies farther, Heavy resists.
+            let weight_mult = self
+                .players
+                .get(target_id)
+                .map(|p| WEIGHT_KNOCKBACK_MULT[p.weight_class as usize])
+                .unwrap_or(1.0);
+            impulse *= weight_mult;
             if mv == CombatMove::Kick {
                 impulse *= 0.85;
             }
@@ -2354,12 +2502,65 @@ impl BMWorld {
             if !is_blocking {
                 if let Some(target_player_mut) = self.players.get_mut(target_id) {
                     if target_player_mut.ko_remaining <= 0.0 {
+                        // Directional hit react: determine hit direction relative to target facing.
+                        let target_yaw = target_player_mut.last_look_yaw;
+                        let target_fwd = forward_vec_from_yaw(target_yaw);
+                        // Direction FROM target TO attacker (where hit comes from).
+                        let hit_from_dir = -(*force_dir);
+                        let hit_from_flat = Vector3::new(hit_from_dir.x, 0.0, hit_from_dir.z);
+                        let hit_from_norm = if hit_from_flat.magnitude_squared() > 1e-4 {
+                            hit_from_flat.normalize()
+                        } else {
+                            Vector3::new(0.0, 0.0, 1.0)
+                        };
+                        let target_fwd_flat = Vector3::new(target_fwd.x, 0.0, target_fwd.z);
+                        let target_fwd_norm = if target_fwd_flat.magnitude_squared() > 1e-4 {
+                            target_fwd_flat.normalize()
+                        } else {
+                            Vector3::new(0.0, 0.0, 1.0)
+                        };
+                        let dot = hit_from_norm.dot(&target_fwd_norm);
+                        let cross = target_fwd_norm.x * hit_from_norm.z
+                            - target_fwd_norm.z * hit_from_norm.x;
+
+                        let (_hit_state, stun_mult) = if dot > 0.7 {
+                            // Hit from front
+                            if cross.abs() > 0.3 {
+                                if cross > 0.0 {
+                                    (BMPlayerState::FlinchFrontRight, 1.0)
+                                } else {
+                                    (BMPlayerState::FlinchFrontLeft, 1.0)
+                                }
+                            } else {
+                                (BMPlayerState::FlinchFront, 1.0)
+                            }
+                        } else if dot < -0.7 {
+                            // Hit from back — longer stun
+                            if cross.abs() > 0.3 {
+                                if cross > 0.0 {
+                                    (BMPlayerState::FlinchBackRight, 1.25)
+                                } else {
+                                    (BMPlayerState::FlinchBackLeft, 1.25)
+                                }
+                            } else {
+                                (BMPlayerState::FlinchBack, 1.25)
+                            }
+                        } else if cross > 0.0 {
+                            (BMPlayerState::FlinchRight, 1.1)
+                        } else {
+                            (BMPlayerState::FlinchLeft, 1.1)
+                        };
+
+                        // Preserve original tumbling/ragdoll behavior for slaps/heavy hits.
+                        // Flinch states are for lighter hits (bump, light hit).
+                        // Regular slaps (force ~13.5) still go to Tumbling, heavy hits (>15) to Ragdoll.
                         target_player_mut.state = if force > 15.0 {
                             BMPlayerState::Ragdoll
                         } else {
                             BMPlayerState::Tumbling
                         };
-                        target_player_mut.stun_timer = if force > 15.0 { 0.75 } else { 0.6 };
+                        target_player_mut.stun_timer =
+                            (if force > 15.0 { 0.75 } else { 0.6 }) * stun_mult;
                         target_player_mut.upright_correction = 0.0;
                         target_player_mut.muscle_strength =
                             default_target_muscle_strength(target_player_mut.state);
@@ -2931,12 +3132,6 @@ impl BMWorld {
             .unwrap_or(0.0);
 
         if let Some(target_id) = target_id {
-            let torque_impulse = Vector3::new(
-                self.rng.gen_range(-5.0..5.0),
-                self.rng.gen_range(-5.0..5.0),
-                self.rng.gen_range(-5.0..5.0),
-            );
-
             if let Some(target_player) = self.players.get(&target_id) {
                 let target_rig = target_player.rig.clone();
                 let thrower_pos = *self
@@ -2963,7 +3158,37 @@ impl BMWorld {
                 };
                 let impulse = dir * THROW_IMPULSE + Vector3::new(0.0, 7.5, 0.0);
 
-                apply_rig_impulse(&target_rig, &mut self.rigid_body_set, impulse * 0.55, 0.45);
+                // Weight class throw resistance: Heavy is harder to throw (shorter distance).
+                let throw_weight_mult = self
+                    .players
+                    .get(&target_id)
+                    .map(|p| 1.0 / WEIGHT_THROW_MULT[p.weight_class as usize])
+                    .unwrap_or(1.0);
+
+                // Centrifugal throw: lấy vận tốc góc quay (yaw) của người ném để thêm lực ly tâm
+                let thrower_ang_y = self
+                    .rigid_body_set
+                    .get(thrower_body)
+                    .map(|b| b.angvel().y)
+                    .unwrap_or(0.0);
+                let spin_impulse = Vector3::new(
+                    thrower_ang_y * SPIN_THROW_MULT,
+                    0.0,
+                    -thrower_ang_y * SPIN_THROW_MULT,
+                );
+
+                let torque_impulse = Vector3::new(
+                    self.rng.gen_range(-5.0..5.0),
+                    self.rng.gen_range(-5.0..5.0),
+                    self.rng.gen_range(-5.0..5.0),
+                );
+
+                apply_rig_impulse(
+                    &target_rig,
+                    &mut self.rigid_body_set,
+                    impulse * 0.55 * throw_weight_mult + spin_impulse,
+                    0.45,
+                );
                 if let Some(target_body_mut) = self.rigid_body_set.get_mut(target_rig.pelvis) {
                     target_body_mut.apply_torque_impulse(torque_impulse, true);
                 }
@@ -4762,7 +4987,7 @@ impl BMWorld {
                     let body_handle = player.rig.pelvis;
                     if let Some(body) = self.rigid_body_set.get_mut(body_handle) {
                         let mut vel = *body.linvel();
-                        vel.y = JUMP_IMPULSE;
+                        vel.y = JUMP_IMPULSE * WEIGHT_JUMP_MULT[player.weight_class as usize];
                         body.set_linvel(vel, true);
                         player.is_grounded = false;
                         player.jump_cooldown = 0.3;
@@ -5953,6 +6178,7 @@ impl BMWorld {
             hit_pause_timer: snap.hit_pause_timer,
             mutators: snap.mutators,
             position_history: std::collections::VecDeque::with_capacity(64),
+            spectator_targets: BTreeMap::new(),
         })
     }
 
@@ -6089,6 +6315,22 @@ fn map_id_from_wasm_index(map_id: u8) -> BMMapId {
     }
 }
 
+pub fn game_mode_from_wasm_index(mode: u8) -> BMGameMode {
+    match mode {
+        0 => BMGameMode::PlushieKnockout,
+        1 => BMGameMode::ColorRush,
+        2 => BMGameMode::GummyCandyRush,
+        3 => BMGameMode::PartyCup,
+        _ => BMGameMode::PlushieKnockout,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WasmStepResult {
+    pub snapshot: SimSnapshot,
+    pub events: Vec<SimEvent>,
+}
+
 #[cfg(test)]
 mod map_id_tests {
     use super::{map_id_from_wasm_index, BMMapId};
@@ -6140,6 +6382,51 @@ mod wasm_bindings {
             WasmWorld {
                 inner: Mutex::new(BMWorld::new(map, max_rounds, round_duration, seed)),
             }
+        }
+
+        #[wasm_bindgen]
+        pub fn new_with_mode(
+            mode: u8,
+            map_id: u8,
+            max_rounds: u32,
+            round_duration: f32,
+            seed: u64,
+            team_mode: bool,
+        ) -> WasmWorld {
+            console_error_panic_hook::set_once();
+            let game_mode = game_mode_from_wasm_index(mode);
+            let map = map_id_from_wasm_index(map_id);
+            WasmWorld {
+                inner: Mutex::new(BMWorld::new_with_mode(
+                    game_mode,
+                    map,
+                    max_rounds,
+                    round_duration,
+                    seed,
+                    team_mode,
+                )),
+            }
+        }
+
+        #[wasm_bindgen]
+        pub fn set_player_customization(
+            &mut self,
+            player_id: String,
+            color: Option<String>,
+            accessory: Option<String>,
+            team_id: Option<u8>,
+        ) -> std::result::Result<(), JsValue> {
+            let id = Uuid::parse_str(&player_id).map_err(|e| JsValue::from_str(&e.to_string()))?;
+            let mut inner = self.inner.lock().unwrap();
+            inner
+                .set_player_customization(id, None, color, accessory)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            if team_id.is_some() {
+                inner
+                    .set_player_team(id, team_id)
+                    .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            }
+            Ok(())
         }
 
         #[wasm_bindgen]
@@ -6202,6 +6489,26 @@ mod wasm_bindings {
             let snapshot = inner.snapshot();
             let json =
                 serde_json::to_string(&snapshot).map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Ok(json)
+        }
+
+        #[wasm_bindgen]
+        pub fn step_with_events(
+            &mut self,
+            inputs_json: String,
+        ) -> std::result::Result<String, JsValue> {
+            let mut inner = self.inner.lock().unwrap();
+            let inputs: Vec<ClientInput> = serde_json::from_str(&inputs_json)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            inner
+                .step(inputs)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            let result = WasmStepResult {
+                snapshot: inner.snapshot(),
+                events: inner.drain_events(),
+            };
+            let json =
+                serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()))?;
             Ok(json)
         }
 

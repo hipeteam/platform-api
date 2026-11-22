@@ -556,3 +556,66 @@ fn joint_idx_module_exports_all_27_indices() {
     let _ = joint_idx::HEAD_EAR_R;
     // If this compiles, all constants exist
 }
+
+#[test]
+fn test_spine_and_head_joints_use_distinct_pose_targets() {
+    use bm_sim::ragdoll::{joint_idx, PoseTargets};
+
+    let mut rigid_body_set = RigidBodySet::new();
+    let mut collider_set = ColliderSet::new();
+    let mut impulse_joint_set = ImpulseJointSet::new();
+    let rig = RigBuilder::create_with_slot(
+        &mut rigid_body_set,
+        &mut collider_set,
+        &mut impulse_joint_set,
+        Vector3::zeros(),
+        0,
+    );
+
+    let pose = PoseTargets {
+        spine: [0.1, 0.0, 0.0],
+        chest: [0.2, 0.0, 0.0],
+        neck: [0.35, 0.0, 0.0],
+        head: [0.9, 0.0, 0.0],
+        ..PoseTargets::default()
+    };
+
+    RigBuilder::apply_pose_targets(&rig, &mut impulse_joint_set, &pose, 1.0);
+
+    let motor_target_x = |idx: usize| {
+        impulse_joint_set
+            .get(rig.joints[idx])
+            .expect("joint must exist")
+            .data
+            .motor(JointAxis::AngX)
+            .expect("AngX motor must be configured")
+            .target_pos
+    };
+
+    let pelvis_spine01 = motor_target_x(joint_idx::PELVIS_SPINE_01);
+    let spine01_spine02 = motor_target_x(joint_idx::SPINE_01_SPINE_02);
+    let spine02_spine03 = motor_target_x(joint_idx::SPINE_02_SPINE_03);
+    let spine03_neck = motor_target_x(joint_idx::SPINE_03_NECK);
+    let neck_head = motor_target_x(joint_idx::NECK_HEAD);
+
+    assert!(
+        (pelvis_spine01 - 0.1).abs() < 1e-4,
+        "PELVIS_SPINE_01 should target pose.spine (0.1), got {pelvis_spine01}"
+    );
+    assert!(
+        (spine01_spine02 - 0.15).abs() < 1e-4,
+        "SPINE_01_SPINE_02 should target midpoint of spine & chest (0.15), got {spine01_spine02}"
+    );
+    assert!(
+        (spine02_spine03 - 0.2).abs() < 1e-4,
+        "SPINE_02_SPINE_03 should target pose.chest (0.2), NOT pose.head (0.9), got {spine02_spine03}"
+    );
+    assert!(
+        (spine03_neck - 0.35).abs() < 1e-4,
+        "SPINE_03_NECK should target pose.neck (0.35), got {spine03_neck}"
+    );
+    assert!(
+        (neck_head - 0.9).abs() < 1e-4,
+        "NECK_HEAD should target pose.head (0.9), got {neck_head}"
+    );
+}

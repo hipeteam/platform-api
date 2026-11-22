@@ -394,10 +394,12 @@ fn test_snapshot_restore_world_fidelity() {
         "toy_hammer".into(),
         Vector3::new(2.5, 1.0, 1.0),
     );
-    let mut mv = ClientInput::new(p1, 15, 200);
-    mv.move_x = 1.0;
-    mv.look_yaw = 1.1;
-    world.step(vec![mv]).unwrap();
+    for seq in 13..=15 {
+        let mut mv = ClientInput::new(p1, seq, 200 + (seq - 13));
+        mv.move_x = 1.0;
+        mv.look_yaw = 1.1;
+        world.step(vec![mv]).unwrap();
+    }
 
     let pre_snap = world.snapshot();
     assert!(!pre_snap.ghosts.is_empty(), "ghost should exist");

@@ -1,4 +1,5 @@
 use crate::pose_library::{get_clip, sample_clip_quats, sample_pose_targets, ClipId};
+use crate::WeightClass;
 use bm_protocol::{BMPlayerState, RIG_BONE_COUNT};
 use nalgebra::{Point3, Unit, UnitQuaternion, Vector3};
 use rapier3d::prelude::*;
@@ -22,6 +23,11 @@ pub const ROLL_IFRAME_SECS: f32 = 0.3;
 pub const ROLL_COOLDOWN_SECS: f32 = 0.8;
 pub const ROLL_SPEED: f32 = 13.0;
 pub const MOVE_SPEED: f32 = 6.0;
+pub const GROUND_ACCEL: f32 = 26.0;
+pub const GROUND_DECEL: f32 = 18.0;
+pub const AIR_ACCEL: f32 = 9.0;
+pub const ICE_FRICTION_THRESHOLD: f32 = 0.15;
+pub const ICE_CONTROL_MULT: f32 = 0.22;
 pub const DASH_SPEED: f32 = 18.0;
 pub const JUMP_IMPULSE: f32 = 8.0;
 pub const SLAP_IMPULSE: f32 = 12.0;
@@ -530,6 +536,8 @@ pub struct PlayerPhysics {
     pub color: Option<String>,
     pub accessory: String,
     pub is_bot: bool,
+    /// Weight class of this plushie — affects knockback resistance, jump height, throw difficulty.
+    pub weight_class: WeightClass,
     // Phase 4: Combat Depth
     pub combo_count: u8,
     pub combo_timer: f32,
@@ -1259,7 +1267,16 @@ impl RigBuilder {
         pose
     }
 
-    fn apply_pose_targets(
+    pub fn apply_pose_targets(
+        rig: &RigHandles,
+        impulse_joint_set: &mut ImpulseJointSet,
+        pose: &PoseTargets,
+        muscle_strength: f32,
+    ) {
+        Self::apply_pose_targets_inner(rig, impulse_joint_set, pose, muscle_strength);
+    }
+
+    fn apply_pose_targets_inner(
         rig: &RigHandles,
         impulse_joint_set: &mut ImpulseJointSet,
         pose: &PoseTargets,
@@ -1312,23 +1329,29 @@ impl RigBuilder {
             }
         };
 
+        let mid_spine = [
+            pose.spine[0] * 0.5 + pose.chest[0] * 0.5,
+            pose.spine[1] * 0.5 + pose.chest[1] * 0.5,
+            pose.spine[2] * 0.5 + pose.chest[2] * 0.5,
+        ];
+
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::PELVIS_SPINE_01],
             pose.spine,
-            1.2,
+            1.25,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::SPINE_01_SPINE_02],
-            pose.chest, // chest maps to spine_02
+            mid_spine,
             1.2,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::SPINE_02_SPINE_03],
-            pose.head, // head maps to spine_03 for now
-            0.9,
+            pose.chest,
+            1.05,
         );
         set_spherical(
             impulse_joint_set,
@@ -1396,13 +1419,13 @@ impl RigBuilder {
             impulse_joint_set,
             rig.joints[joint_idx::SPINE_03_NECK],
             pose.neck,
-            0.55,
+            0.70,
         );
         set_spherical(
             impulse_joint_set,
             rig.joints[joint_idx::NECK_HEAD],
             pose.head,
-            0.65,
+            0.80,
         );
         set_spherical(
             impulse_joint_set,

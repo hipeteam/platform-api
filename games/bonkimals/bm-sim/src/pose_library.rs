@@ -586,8 +586,8 @@ pub fn sample_pose_targets(id: ClipId, time_sec: f32) -> PoseTargets {
     // SPINE_03 is the upper spine
     // NECK is between spine_03 and head
     PoseTargets {
-        spine: quat_to_euler_arr(q[bone_idx::SPINE_02]), // Use spine_02 as main spine
-        chest: quat_to_euler_arr(q[bone_idx::SPINE_03]), // spine_03 as chest
+        spine: quat_to_euler_arr(q[bone_idx::SPINE_02]), // Lower/mid spine -> PELVIS_SPINE_01
+        chest: quat_to_euler_arr(q[bone_idx::SPINE_03]), // Upper spine/chest -> SPINE_02_SPINE_03
         neck: quat_to_euler_arr(q[bone_idx::NECK]),
         head: quat_to_euler_arr(q[bone_idx::HEAD]),
         shoulder_l: quat_to_euler_arr(shoulder_l_q),
