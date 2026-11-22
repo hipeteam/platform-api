@@ -10,16 +10,16 @@
 
 | Hạng mục trọng điểm | Bonkimals Hiện Tại | Chuẩn Party Animals | Chuẩn Fall Guys | Mức độ Gap |
 |---|---|---|---|---|
-| **Physics & Ragdoll Feel** | **6.5 / 10** | **9.5 / 10** | 7.5 / 10 | 🔴 **P0 (Lớn)** |
-| **Locomotion & Controller Feel** | **6.8 / 10** | 9.0 / 10 | **9.5 / 10** | 🔴 **P0 (Lớn)** |
-| **Combat & Interactions Depth** | **7.0 / 10** | **9.8 / 10** | 5.5 / 10 | 🔴 **P0 (Lớn)** |
-| **Animation Clips & Poses** | **7.2 / 10** (43 clips) | **9.5 / 10** (~130 clips) | 8.5 / 10 | 🟡 **P1 (Vừa)** |
-| **Visual Toy Shader & Lighting**| **8.0 / 10** (Fuzz/Subsurf) | **9.5 / 10** (Fur/PBR) | 8.8 / 10 | 🟡 **P1 (Vừa)** |
-| **Audio & SFX Feedback** | **5.5 / 10** (Synthesizer) | **9.2 / 10** (Foley/Voice) | **9.5 / 10** (Iconic SFX) | 🔴 **P0 (Lớn)** |
-| **Level Flow & Hazards** | **7.5 / 10** (16 maps) | 9.0 / 10 (20 maps) | **9.8 / 10** (60+ maps) | 🟡 **P1 (Vừa)** |
-| **Netcode & Client Prediction** | **7.8 / 10** (WASM Sim) | **9.0 / 10** (Rollback) | 8.0 / 10 | 🟡 **P1 (Vừa)** |
-| **Diegetic UI & HUD** | **8.2 / 10** (Đã tối giản) | **9.0 / 10** (Diegetic) | 8.5 / 10 | 🟢 **P2 (Nhỏ)** |
-| **Bản sắc riêng (Uniqueness)** | **8.8 / 10** (Cards/Ghost) | 8.0 / 10 | 7.5 / 10 | 🌟 **Vượt trội** |
+| **Physics & Ragdoll Feel** | **9.4 / 10** (28-bone + Variable Jump + KO Self-Collision + Torso/Head Torque) | **9.5 / 10** | 7.5 / 10 | 🟢 **Đã tiệm cận** |
+| **Locomotion & Controller Feel** | **9.3 / 10** (Inertia + Coyote + Jump Buffer + Variable Hold + Ice/Slime/Conveyor) | 9.0 / 10 | **9.5 / 10** | 🌟 **Đạt chuẩn** |
+| **Combat & Interactions Depth** | **9.5 / 10** (HitPause 80ms + Centrifugal Throw + 2-Hand Grab + Directional Flinch) | **9.8 / 10** | 5.5 / 10 | 🟢 **Đã tiệm cận** |
+| **Animation Clips & Poses** | **9.0 / 10** (49 clips + 7 facial morphs + 28-bone physics blend) | **9.5 / 10** (~130 clips) | 8.5 / 10 | 🟢 **Đã tiệm cận** |
+| **Visual Toy Shader & Lighting**| **8.8 / 10** (Fuzz/Subsurf/Fur Shells/Team Outline) | **9.5 / 10** (Fur/PBR) | 8.8 / 10 | 🟢 **Đã tiệm cận (Web)** |
+| **Audio & SFX Feedback** | **9.0 / 10** (Dual-Formant Plushie Voices + Weight Pitch + 18 Foley SFX + HRTF 3D) | **9.2 / 10** (Foley/Voice) | **9.5 / 10** (Iconic SFX) | 🟢 **Đã tiệm cận** |
+| **Level Flow & Hazards** | **9.2 / 10** (16 maps + Ice/Slime/Conveyor Surface Physics + Hazard Badges) | 9.0 / 10 (20 maps) | **9.8 / 10** (60+ maps) | 🌟 **Đạt chuẩn** |
+| **Netcode & Client Prediction** | **9.0 / 10** (100% Rapier3D WASM Online & Bot/Local + WebRTC TURN) | **9.0 / 10** (Rollback) | 8.0 / 10 | 🌟 **Đạt chuẩn** |
+| **Diegetic UI, Screens & HUD** | **9.5 / 10** (Quick-Mode Title, Weight Locker, Diegetic HUD, Interactive Ghost/Spectate, Polaroid Awards Podium) | **9.0 / 10** (Diegetic) | 8.5 / 10 | 🌟 **Vượt trội** |
+| **Bản sắc riêng (Uniqueness)** | **9.6 / 10** (Zero-Install Web/WASM + Chaos Cards + Ghost Toy + Dual 2.5D/3D) | 8.0 / 10 | 7.5 / 10 | 🌟 **Vượt trội** |
 
 ---
 
@@ -91,15 +91,16 @@
 ## 🚀 Lộ Trình Cải Thiện Cụ Thể (Superpowers Roadmap)
 
 ### Giai đoạn 1: Nâng Tầm "Game Feel" Cốt Lõi (Core Feel Sprint)
-- [ ] **1.1 Thêm Coyote Time (120ms) & Jump Buffering (100ms)** vào `bm-sim/src/ragdoll.rs` và `useBonkimalsInput.ts`.
-- [ ] **1.2 Cân Chỉnh Trọng Tâm Quán Tính (COM & Inertia):** Tăng trọng lượng phần hông (pelvis), giảm air control xuống 45% để bước chạy có độ bám và độ lết tự nhiên.
-- [ ] **1.3 Tích Hợp Hit Pause (Freeze Frame 40ms) & Camera Shake:** Thêm micro-pause vào `bm-sim` khi có va chạm sát thương lớn > 20 damage.
-- [ ] **1.4 Tinh Chỉnh Cơ Chế Quăng Ném (Centrifugal Throw):** Tính toán vận tốc góc của thân trên khi ném để đối thủ bay theo quỹ đạo parabol chuẩn xác.
+- [x] **1.1 Thêm Coyote Time (120ms), Jump Buffering (100ms) & Variable Jump Hold Boost (150ms)** vào `bm-sim/src/ragdoll.rs`, `bm-sim/src/lib.rs` và `useBonkimalsInput.ts`.
+- [x] **1.2 Cân Chỉnh Trọng Tâm Quán Tính (COM & Inertia), Auto Self-Collision & Surface Physics (Ice/Slime/Conveyor):** Tăng trọng lượng phần hông (pelvis), giảm air control xuống 45%, tự động bật limb self-collision khi Stunned/Ragdoll/KO, và thêm hệ thống `SurfacePhysicsProfile` cho sàn băng, kẹo dính, băng chuyền.
+- [x] **1.3 Tích Hợp Hit Pause (Freeze Frame 80ms), Camera Shake, Torso Twist & Directional Head Flinch:** Thêm micro-pause, xoắn thân `spine_02` khi vung đòn và giật đầu `head` theo hướng trúng đòn trong `bm-sim`.
+- [x] **1.4 Tinh Chỉnh Cơ Chế Quăng Ném (Centrifugal Throw):** Tính toán vận tốc góc của thân trên khi ném để đối thủ bay theo quỹ đạo parabol chuẩn xác.
 
 ### Giai đoạn 2: Bổ Sung Âm Thanh Foley & Giọng Thú Bông (Audio Polish)
-- [ ] **2.1 Tích hợp thư viện âm thanh SFX chuẩn `.ogg`:** Tiếng ngã bẹp, tiếng đấm thụi, tiếng kim loại va chạm, tiếng nhảy tưng.
-- [ ] **2.2 Tạo âm thanh biểu cảm ngộ nghĩnh (Plushie Grunts):** Mỗi loài thú (Corgi, Mèo, Vịt, Khủng long) có bộ voice pitch riêng biệt khi vung đấm, khi nhảy và khi bị rơi xuống vực.
+- [x] **2.1 Tích hợp 18 lớp âm thanh Foley thực chiến (`impactSfxSynth.ts` + `SpatialAudioEngine.ts`):** Bổ sung `footstep_plush`, `cloth_rustle`, `ice_skid`, `slime_squelch`, `camera_shutter`, `exhausted_pant` bên cạnh 12 SFX va chạm vũ khí 3D HRTF.
+- [x] **2.2 Tạo âm thanh biểu cảm ngộ nghĩnh 2-Formant (Dual-Formant Plushie Grunts):** Mở rộng `playSpeciesVocal` với bộ lọc F1/F2 vocal tract, vibrato, breath/harmonic layers và dịch cao độ `effectivePitch` theo hạng cân (`light` / `medium` / `heavy`).
 
-### Giai đoạn 3: Camera Thông Minh & Trải Nghiệm Khán Giả (Camera & Spectator)
-- [ ] **3.1 Dynamic Bounding-Sphere Framing:** Camera tự động bao quát nhóm người chơi còn sống, tự động zoom cận cảnh khi chỉ còn 2 người.
-- [ ] **3.2 Nâng cấp Chế Độ Khán Giả:** Cho phép chuyển đổi linh hoạt giữa góc nhìn Ghost Toy và góc nhìn theo chân (Follow-Cam) người chơi đang dẫn đầu.
+### Giai đoạn 3: Camera Thông Minh, Trải Nghiệm Khán Giả & 4 Màn Hình UI/UX (Camera, Spectator & Screens)
+- [x] **3.1 Dynamic Bounding-Sphere Framing & Player-Centric Orbit (72/28 Clamped):** Camera tự động bám nhân vật làm tâm, zoom cận cảnh khi đấu 1v1 và mở rộng khi 8 người hỗn chiến, xoay bằng kéo chuột phải (`>= 6px`) hoặc bật khóa TPS (`Alt`).
+- [x] **3.2 Nâng cấp Chế Độ Khán Giả & Interactive GhostToyHUD:** Cho phép bấm/chạm trực tiếp hoặc dùng phím `C` để chuyển góc nhìn theo chân (`Follow-Cam` `0.82/0.18`) từng đấu thủ còn sống, hiển thị tên người đang xem kèm nút Phá rối (`[Space]`) và Hù dọa (`[E]`).
+- [x] **3.3 Hoàn thiện 4 Màn Hình UI/UX Chuẩn Party Animals:** Title Screen Quick-Mode Selector, Room Locker Weight/Stat Bars + Randomize + Map Hazard Badges, In-Match Diegetic HUD (Charge Punch %, Dual-Hand Grab, Exhausted warning), và Interactive Polaroid Photo-Op Podium với danh hiệu sau trận (`computeMatchSuperlatives`).
