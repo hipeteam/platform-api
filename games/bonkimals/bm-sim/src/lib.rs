@@ -43,6 +43,7 @@ pub const SPIN_THROW_MULT: f32 = 4.0; // Hệ số lực ly tâm từ vận tố
 pub const GHOST_MOVE_SPEED: f32 = 8.0;
 pub const DEFAULT_BOMB_FUSE_SECS: f32 = 2.5;
 pub const BOMB_RAIN_FUSE_SECS: f32 = 2.0;
+pub const DEFAULT_ROUND_DURATION_SECS: f32 = 90.0;
 
 /// Per-location surface physics modifiers (friction, movement speed cap, jump boost/penalty,
 /// and conveyor belt drift velocity) evaluated deterministically from map ID and world position.
@@ -167,6 +168,10 @@ pub const WEIGHT_JUMP_MULT: [f32; 3] = [1.2, 1.0, 0.85];
 /// Throw difficulty multiplier per weight class.
 /// Higher = harder to throw (requires more spin/force).
 pub const WEIGHT_THROW_MULT: [f32; 3] = [0.8, 1.0, 1.4];
+
+/// Dizzy accumulation multiplier per weight class (index by WeightClass as usize).
+/// Light = 1.12x dizzy, Medium = 1.0x, Heavy = 0.85x.
+pub const WEIGHT_DIZZY_MULT: [f32; 3] = [1.12, 1.0, 0.85];
 
 mod json_value_codec {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -1686,8 +1691,9 @@ impl BMWorld {
         if ko_remaining > 0.0 {
             if input.flags.contains(BMInputFlags::MASH) {
                 if let Some(player) = self.players.get_mut(&player_id) {
-                    player.ko_remaining = (player.ko_remaining - 0.12).max(0.05);
+                    player.ko_remaining = (player.ko_remaining - 0.16).max(0.05);
                     player.stun_timer = player.ko_remaining;
+                    player.mash_accumulator += 1.0;
                 }
             }
             return Ok(());
@@ -1696,15 +1702,18 @@ impl BMWorld {
         if freeze_t > 0.0 || taser_t > 0.0 {
             if input.flags.contains(BMInputFlags::MASH) {
                 if let Some(player) = self.players.get_mut(&player_id) {
-                    player.mash_accumulator += 0.5;
+                    player.freeze_timer = (player.freeze_timer - 0.14).max(0.0);
+                    player.taser_timer = (player.taser_timer - 0.14).max(0.0);
+                    player.mash_accumulator += 0.8;
                 }
             }
             return Ok(());
         }
 
-        if stun_timer > 0.0 || state == BMPlayerState::Ragdoll {
+        if stun_timer > 0.0 || state == BMPlayerState::Ragdoll || state == BMPlayerState::Stunned {
             if input.flags.contains(BMInputFlags::MASH) {
                 if let Some(player) = self.players.get_mut(&player_id) {
+                    player.stun_timer = (player.stun_timer - 0.12).max(0.0);
                     player.mash_accumulator += 1.0;
                 }
             }
@@ -2339,8 +2348,10 @@ impl BMWorld {
             if let Some(aid) = attacker_id {
                 player.last_attacker_id = Some(aid);
             }
+            let weight_mult = WEIGHT_DIZZY_MULT[player.weight_class as usize];
+            let weighted_amount = amount * weight_mult;
             let effective_amount = if player.is_blocking {
-                let block_stamina_cost = amount * 0.5;
+                let block_stamina_cost = weighted_amount * 0.5;
                 player.stamina = (player.stamina - block_stamina_cost).max(0.0);
                 if player.stamina <= 0.0 {
                     // Guard break!
@@ -2348,12 +2359,12 @@ impl BMWorld {
                     player.stun_timer = player.stun_timer.max(0.6);
                     player.state = BMPlayerState::Stunned;
                 }
-                amount * 0.30
+                weighted_amount * 0.30
             } else {
-                amount
+                weighted_amount
             };
             player.dizzy = (player.dizzy + effective_amount).clamp(0.0, 100.0);
-            player.dizzy_decay_delay = 1.0;
+            player.dizzy_decay_delay = DIZZY_DECAY_DELAY_SECS;
             if player.dizzy >= 100.0 {
                 became_ko = true;
             }
@@ -2367,7 +2378,7 @@ impl BMWorld {
         let (ko_duration, attacker_id) = {
             if let Some(p) = self.players.get_mut(&player_id) {
                 p.ko_count = p.ko_count.saturating_add(1);
-                let dur = (3.0 + (p.ko_count.saturating_sub(1) as f32) * 0.8).clamp(3.0, 5.0);
+                let dur = (3.0 + (p.ko_count.saturating_sub(1) as f32) * 0.8).clamp(3.0, 6.0);
                 (dur, p.last_attacker_id)
             } else {
                 (3.0, None)
@@ -4396,7 +4407,7 @@ impl BMWorld {
                 if player.dizzy_decay_delay > 0.0 {
                     player.dizzy_decay_delay -= FIXED_TIMESTEP;
                 } else if player.dizzy > 0.0 {
-                    player.dizzy = (player.dizzy - 8.0 * FIXED_TIMESTEP).max(0.0);
+                    player.dizzy = (player.dizzy - DIZZY_DECAY_PER_SEC * FIXED_TIMESTEP).max(0.0);
                 }
 
                 if player.stun_timer > 0.0 {

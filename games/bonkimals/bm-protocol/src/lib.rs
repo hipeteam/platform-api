@@ -676,7 +676,7 @@ impl Default for RoomConfig {
             max_players: 8,
             max_rounds: 3,
             win_target: 2,
-            round_duration_seconds: 120.0,
+            round_duration_seconds: 90.0,
             is_private: false,
             password: None,
             team_mode: false,

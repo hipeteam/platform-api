@@ -1136,7 +1136,7 @@ fn test_p1_block_guard_break_roll_iframes_and_ko_scaling() {
         "Roll i-frames must ignore incoming dizzy"
     );
 
-    // 3. Release block, then KO wake-up resets dizzy to 40 and grants 1.5s invulnerability (anti-chain-KO)
+    // 3. Release block, then KO wake-up resets dizzy to 0 and grants 1.5s invulnerability (anti-chain-KO)
     let mut unblk = ClientInput::new(b, 2, 0);
     unblk.flags = BMInputFlags::NONE;
     world.step(vec![unblk]).unwrap();
@@ -1151,9 +1151,10 @@ fn test_p1_block_guard_break_roll_iframes_and_ko_scaling() {
         world.step(vec![]).unwrap();
     }
     let awake_dizzy = world.snapshot().players[&b].dizzy;
-    assert!(
-        (35.0..=41.0).contains(&awake_dizzy),
-        "Wake-up dizzy should reset to ~40 (got {awake_dizzy})"
+    assert_eq!(
+        awake_dizzy,
+        bm_sim::KO_WAKEUP_DIZZY,
+        "Wake-up dizzy should reset to KO_WAKEUP_DIZZY (0.0) (got {awake_dizzy})"
     );
     // Immediate hit during 1.5s invuln should not add dizzy
     world.apply_contact_dizzy(b, 80.0).unwrap();
