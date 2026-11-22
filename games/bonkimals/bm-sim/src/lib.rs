@@ -44,6 +44,54 @@ pub const GHOST_MOVE_SPEED: f32 = 8.0;
 pub const DEFAULT_BOMB_FUSE_SECS: f32 = 2.5;
 pub const BOMB_RAIN_FUSE_SECS: f32 = 2.0;
 
+/// Per-location surface physics modifiers (friction, movement speed cap, jump boost/penalty,
+/// and conveyor belt drift velocity) evaluated deterministically from map ID and world position.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfacePhysicsProfile {
+    pub friction: f32,
+    pub speed_mult: f32,
+    pub jump_mult: f32,
+    pub conveyor_vel: Vector3<f32>,
+}
+
+impl Default for SurfacePhysicsProfile {
+    fn default() -> Self {
+        Self {
+            friction: 0.6,
+            speed_mult: 1.0,
+            jump_mult: 1.0,
+            conveyor_vel: Vector3::zeros(),
+        }
+    }
+}
+
+/// Resolve the arena surface physics profile for `map_id` at world position `pos`.
+pub fn surface_profile_for_map_at(map_id: BMMapId, pos: Vector3<f32>) -> SurfacePhysicsProfile {
+    match map_id {
+        BMMapId::CottonPeaks => SurfacePhysicsProfile {
+            friction: 0.03,
+            speed_mult: 1.05,
+            jump_mult: 1.0,
+            conveyor_vel: Vector3::zeros(),
+        },
+        BMMapId::BobaMilkTeaFactory if pos.z.abs() < 2.2 => SurfacePhysicsProfile {
+            friction: 0.55,
+            speed_mult: 1.0,
+            jump_mult: 1.0,
+            conveyor_vel: Vector3::new(1.85, 0.0, 0.0),
+        },
+        BMMapId::SweetCanyon | BMMapId::MarshmallowMaze if pos.x.hypot(pos.z) > 4.2 => {
+            SurfacePhysicsProfile {
+                friction: 0.95,
+                speed_mult: 0.58,
+                jump_mult: 0.75,
+                conveyor_vel: Vector3::zeros(),
+            }
+        }
+        _ => SurfacePhysicsProfile::default(),
+    }
+}
+
 /// Compute next frame's horizontal velocity with acceleration, braking inertia,
 /// airborne control damping, and low-friction surface (ice) slip while preserving
 /// vertical velocity and avoiding instant cancellation of high knockback.
@@ -78,6 +126,26 @@ pub fn compute_inertial_velocity(
     };
 
     Vector3::new(cur_xz.x + applied.x, current.y, cur_xz.z + applied.z)
+}
+
+/// Surface-aware variant of `compute_inertial_velocity` that applies grounded
+/// speed scaling (e.g., sticky slime/mud) and conveyor belt drift velocity.
+pub fn compute_inertial_velocity_with_surface(
+    current: Vector3<f32>,
+    desired: Vector3<f32>,
+    is_grounded: bool,
+    profile: SurfacePhysicsProfile,
+    dt: f32,
+) -> Vector3<f32> {
+    if !is_grounded {
+        return compute_inertial_velocity(current, desired, false, profile.friction, dt);
+    }
+    let effective_desired = Vector3::new(
+        desired.x * profile.speed_mult + profile.conveyor_vel.x,
+        0.0,
+        desired.z * profile.speed_mult + profile.conveyor_vel.z,
+    );
+    compute_inertial_velocity(current, effective_desired, true, profile.friction, dt)
 }
 
 /// Weight class of a plushie — affects knockback resistance, jump height, and throw difficulty.
@@ -1134,7 +1202,6 @@ impl BMWorld {
             position,
             slot,
         );
-        rig.set_self_collision_enabled(&mut self.collider_set, false);
         let body_handle = rig.pelvis;
         let collider_handle = rig.colliders[bone_idx::PELVIS];
 
@@ -1749,11 +1816,18 @@ impl BMWorld {
                 .get(&player_id)
                 .map(|p| (p.is_grounded, p.rig.spine_02))
                 .unwrap_or((false, body_handle));
-            let surface_friction = self
+            let collider_friction = self
                 .arena_floor_collider
                 .and_then(|ch| self.collider_set.get(ch))
                 .map(|c| c.friction())
                 .unwrap_or(0.6);
+            let player_pos = self
+                .rigid_body_set
+                .get(body_handle)
+                .map(|b| *b.translation())
+                .unwrap_or_else(Vector3::zeros);
+            let mut surface_profile = surface_profile_for_map_at(self.map_id, player_pos);
+            surface_profile.friction = surface_profile.friction.min(collider_friction);
 
             let target_vel = move_dir * current_speed;
             let (old_linvel, new_linvel) = {
@@ -1762,11 +1836,11 @@ impl BMWorld {
                     .get_mut(body_handle)
                     .ok_or(SimError::Physics("Body not found".into()))?;
                 let linvel = *body.linvel();
-                let next = compute_inertial_velocity(
+                let next = compute_inertial_velocity_with_surface(
                     linvel,
                     target_vel,
                     is_grounded,
-                    surface_friction,
+                    surface_profile,
                     FIXED_TIMESTEP,
                 );
                 body.set_linvel(next, true);
@@ -1798,7 +1872,7 @@ impl BMWorld {
                         if can_jump_now || can_coyote_jump {
                             // Execute base jump impulse cohesively across core rig bones
                             let weight_jump = WEIGHT_JUMP_MULT[player.weight_class as usize];
-                            let takeoff_vy = JUMP_IMPULSE * weight_jump;
+                            let takeoff_vy = JUMP_IMPULSE * weight_jump * surface_profile.jump_mult;
                             if let Some(body) = self.rigid_body_set.get_mut(body_handle) {
                                 let mut vel = *body.linvel();
                                 vel.y = takeoff_vy;
@@ -2469,13 +2543,15 @@ impl BMWorld {
                 -1.0
             };
             let twist_strength = match mv {
-                CombatMove::ChargedPunch | CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => 2.6,
+                CombatMove::ChargedPunch | CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => {
+                    0.14
+                }
                 CombatMove::Throw
                 | CombatMove::ThrowF
                 | CombatMove::ThrowB
                 | CombatMove::ThrowU
-                | CombatMove::ThrowD => 2.2,
-                CombatMove::PunchL | CombatMove::PunchR => 1.6,
+                | CombatMove::ThrowD => 0.11,
+                CombatMove::PunchL | CombatMove::PunchR => 0.08,
                 _ => 0.0,
             };
             if twist_strength > 0.0 {
@@ -2570,13 +2646,13 @@ impl BMWorld {
                 if let Some(head_body) = self.rigid_body_set.get_mut(rig.head) {
                     let head_mass = head_body.mass().max(0.1);
                     let flinch_scale = if is_heavy_move { 1.35 } else { 1.0 };
-                    let head_flinch_impulse = (*force_dir * (3.2 * flinch_scale)
-                        + Vector3::new(0.0, 0.9 * flinch_scale, 0.0))
+                    let head_flinch_impulse = (*force_dir * (1.8 * flinch_scale)
+                        + Vector3::new(0.0, 0.6 * flinch_scale, 0.0))
                         * head_mass
                         * weight_mult;
                     head_body.apply_impulse(head_flinch_impulse, true);
                     let flinch_torque = Vector3::new(force_dir.z, 0.0, -force_dir.x)
-                        * (1.2 * flinch_scale * weight_mult);
+                        * (0.12 * flinch_scale * weight_mult);
                     head_body.apply_torque_impulse(flinch_torque, true);
                 }
             }
@@ -4187,7 +4263,51 @@ impl BMWorld {
                     .collect()
             };
             for bot_input in bot_inputs {
+                supplied_ids.push(bot_input.player_id);
                 let _ = self.process_input(bot_input.player_id, &bot_input);
+            }
+        }
+
+        // Apply passive conveyor surface drift to idle grounded players that did not send input this tick.
+        let collider_friction = self
+            .arena_floor_collider
+            .and_then(|ch| self.collider_set.get(ch))
+            .map(|c| c.friction())
+            .unwrap_or(0.6);
+        let idle_conveyor_targets: Vec<(RigidBodyHandle, SurfacePhysicsProfile)> = self
+            .players
+            .iter()
+            .filter_map(|(pid, player)| {
+                if supplied_ids.contains(pid)
+                    || !player.is_grounded
+                    || player.ko_remaining > 0.0
+                    || player.stun_timer > 0.0
+                    || player.state == BMPlayerState::Eliminated
+                    || player.state == BMPlayerState::Ghost
+                {
+                    return None;
+                }
+                let pos = *self.rigid_body_set.get(player.body_handle)?.translation();
+                let mut profile = surface_profile_for_map_at(self.map_id, pos);
+                profile.friction = profile.friction.min(collider_friction);
+                if profile.conveyor_vel.magnitude_squared() > 1e-6 {
+                    Some((player.body_handle, profile))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (body_handle, profile) in idle_conveyor_targets {
+            if let Some(body) = self.rigid_body_set.get_mut(body_handle) {
+                let linvel = *body.linvel();
+                let next = compute_inertial_velocity_with_surface(
+                    linvel,
+                    Vector3::zeros(),
+                    true,
+                    profile,
+                    FIXED_TIMESTEP,
+                );
+                body.set_linvel(next, true);
             }
         }
 
@@ -4412,8 +4532,6 @@ impl BMWorld {
                         player.state,
                         BMPlayerState::Stunned
                             | BMPlayerState::Ragdoll
-                            | BMPlayerState::Tumbling
-                            | BMPlayerState::Tumble
                             | BMPlayerState::Recovering
                             | BMPlayerState::KoFront
                             | BMPlayerState::KoBack
@@ -5107,9 +5225,18 @@ impl BMWorld {
                 if player.jump_buffer_timer > 0.0 {
                     // Auto-jump on landing (buffer consumed)
                     let body_handle = player.rig.pelvis;
+                    let surface_jump = self
+                        .rigid_body_set
+                        .get(body_handle)
+                        .map(|b| {
+                            surface_profile_for_map_at(self.map_id, *b.translation()).jump_mult
+                        })
+                        .unwrap_or(1.0);
                     if let Some(body) = self.rigid_body_set.get_mut(body_handle) {
                         let mut vel = *body.linvel();
-                        vel.y = JUMP_IMPULSE * WEIGHT_JUMP_MULT[player.weight_class as usize];
+                        vel.y = JUMP_IMPULSE
+                            * WEIGHT_JUMP_MULT[player.weight_class as usize]
+                            * surface_jump;
                         body.set_linvel(vel, true);
                         player.is_grounded = false;
                         player.jump_cooldown = 0.3;
@@ -5846,7 +5973,7 @@ impl BMWorld {
                 player.self_collision_active = false;
                 player
                     .rig
-                    .set_self_collision_enabled(&mut self.collider_set, false);
+                    .set_collision_enabled(&mut self.collider_set, true);
                 player.rig.translate_cohesively(
                     &mut self.rigid_body_set,
                     spawn_pos,

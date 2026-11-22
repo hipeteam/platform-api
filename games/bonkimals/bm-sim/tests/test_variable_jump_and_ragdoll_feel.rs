@@ -37,10 +37,7 @@ fn setup_grounded_world() -> (BMWorld, Uuid) {
 
 #[test]
 fn test_holding_jump_flag_reaches_higher_apex_than_single_tap_jump() {
-    assert!(
-        VARIABLE_JUMP_HOLD_ACCEL > 0.0,
-        "VARIABLE_JUMP_HOLD_ACCEL must be positive"
-    );
+    const { assert!(VARIABLE_JUMP_HOLD_ACCEL > 0.0) };
 
     // Tap jumper: sends JUMP for 1 tick, then releases immediately.
     let (mut tap_world, tap_id) = setup_grounded_world();
