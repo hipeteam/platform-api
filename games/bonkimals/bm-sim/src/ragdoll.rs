@@ -321,18 +321,34 @@ impl RigHandles {
         }
     }
 
-    /// Toggle self-collision only (keep world collision enabled).
-    /// When enabled: bones can collide with each other (player_collision_groups)
-    /// When disabled: bones pass through each other but still hit world (ghost_collision_groups)
+    /// Toggle limb self-collision only (keep world collision enabled and keep core spine
+    /// colliders in steady rest equilibrium so flipping self-collision ON during Ragdoll/KO
+    /// never triggers violent spine depenetration impulses).
+    /// When enabled: limb bones collide with torso and each other (player_collision_groups)
+    /// When disabled: limb bones pass through own rig without snagging PD motors (ghost_collision_groups)
     pub fn set_self_collision_enabled(&self, collider_set: &mut ColliderSet, enabled: bool) {
+        const LIMB_INDICES: [usize; 10] = [
+            bone_idx::FOREARM_L,
+            bone_idx::HAND_L,
+            bone_idx::FOREARM_R,
+            bone_idx::HAND_R,
+            bone_idx::SHIN_L,
+            bone_idx::FOOT_L,
+            bone_idx::TOE_L,
+            bone_idx::SHIN_R,
+            bone_idx::FOOT_R,
+            bone_idx::TOE_R,
+        ];
         let groups = if enabled {
             player_collision_groups(self.player_group_slot)
         } else {
             ghost_collision_groups(self.player_group_slot)
         };
-        for &ch in &self.colliders {
-            if let Some(col) = collider_set.get_mut(ch) {
-                col.set_collision_groups(groups);
+        for idx in LIMB_INDICES {
+            if let Some(&ch) = self.colliders.get(idx) {
+                if let Some(col) = collider_set.get_mut(ch) {
+                    col.set_collision_groups(groups);
+                }
             }
         }
     }
@@ -550,6 +566,8 @@ pub struct PlayerPhysics {
     pub heavy_breathing_timer: f32,
     pub pummel_count: u8,
     pub pummel_timer: f32,
+    #[serde(default)]
+    pub self_collision_active: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

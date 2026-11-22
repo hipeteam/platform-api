@@ -29,8 +29,9 @@ pub const JUMP_IMPULSE: f32 = 8.0;
 pub const AIR_CONTROL_FACTOR: f32 = 0.45; // Damping trên không trung (giảm 55% so với mặt đất)
 pub const COYOTE_TIME: f32 = 0.12; // 120ms coyote time after leaving ground
 pub const JUMP_BUFFER_TIME: f32 = 0.1; // 100ms jump input buffer
-pub const MAX_JUMP_HOLD_TIME: f32 = 0.3; // Max hold time for variable jump (0.3s)
+pub const MAX_JUMP_HOLD_TIME: f32 = 0.15; // Max hold time for variable jump boost (150ms)
 pub const VARIABLE_JUMP_MULT: f32 = 1.8; // Variable jump multiplier (up to 1.8x)
+pub const VARIABLE_JUMP_HOLD_ACCEL: f32 = 19.5; // Upward hold acceleration while rising with JUMP held
 pub const CROUCH_SPEED_MULT: f32 = 0.4; // Crouch speed multiplier (40%)
 pub const CROUCH_HEIGHT_MULT: f32 = 0.5; // Crouch capsule height multiplier (50%)
 pub const CROUCH_COOLDOWN: f32 = 0.15; // Crouch/uncrouch cooldown
@@ -1133,6 +1134,7 @@ impl BMWorld {
             position,
             slot,
         );
+        rig.set_self_collision_enabled(&mut self.collider_set, false);
         let body_handle = rig.pelvis;
         let collider_handle = rig.colliders[bone_idx::PELVIS];
 
@@ -1221,6 +1223,7 @@ impl BMWorld {
             heavy_breathing_timer: 0.0,
             pummel_count: 0,
             pummel_timer: 0.0,
+            self_collision_active: false,
         };
 
         self.players.insert(player_id, player_physics);
@@ -1492,6 +1495,24 @@ impl BMWorld {
 
     pub fn is_player_grounded(&self, player_id: Uuid) -> Option<bool> {
         self.players.get(&player_id).map(|p| p.is_grounded)
+    }
+
+    pub fn is_player_self_collision_active(&self, player_id: Uuid) -> bool {
+        self.players
+            .get(&player_id)
+            .map(|p| p.self_collision_active)
+            .unwrap_or(false)
+    }
+
+    pub fn player_bone_velocities(
+        &self,
+        player_id: Uuid,
+        bone_index: usize,
+    ) -> Option<(Vector3<f32>, Vector3<f32>)> {
+        let player = self.players.get(&player_id)?;
+        let bh = *player.rig.bones.get(bone_index)?;
+        let body = self.rigid_body_set.get(bh)?;
+        Some((*body.linvel(), *body.angvel()))
     }
 
     /// Enable or disable collision (including self-collision) for a player's rig.
@@ -1769,44 +1790,68 @@ impl BMWorld {
             if input.flags.contains(BMInputFlags::JUMP) {
                 if let Some(player) = self.players.get_mut(&player_id) {
                     // Prevent jumping while crouching
-                    if player.is_crouching {
-                        // Don't jump while crouching
-                    } else {
-                        // Handle jump input - set jump buffer if airborne, or jump immediately if grounded
+                    if !player.is_crouching {
                         let can_jump_now = player.is_grounded && player.jump_cooldown <= 0.0;
                         let can_coyote_jump =
                             player.coyote_timer > 0.0 && player.jump_cooldown <= 0.0;
 
                         if can_jump_now || can_coyote_jump {
-                            // Execute jump immediately
+                            // Execute base jump impulse cohesively across core rig bones
+                            let weight_jump = WEIGHT_JUMP_MULT[player.weight_class as usize];
+                            let takeoff_vy = JUMP_IMPULSE * weight_jump;
                             if let Some(body) = self.rigid_body_set.get_mut(body_handle) {
                                 let mut vel = *body.linvel();
-                                let jump_mult = if player.jump_hold_timer > 0.0 {
-                                    // Variable jump: scale by hold time (up to VARIABLE_JUMP_MULT)
-                                    1.0 + (VARIABLE_JUMP_MULT - 1.0)
-                                        * (player.jump_hold_timer / MAX_JUMP_HOLD_TIME).min(1.0)
-                                } else {
-                                    1.0
-                                };
-                                vel.y = JUMP_IMPULSE
-                                    * jump_mult
-                                    * WEIGHT_JUMP_MULT[player.weight_class as usize];
+                                vel.y = takeoff_vy;
                                 body.set_linvel(vel, true);
+                            }
+                            for bh in [
+                                player.rig.spine_01,
+                                player.rig.spine_02,
+                                player.rig.spine_03,
+                                player.rig.head,
+                            ] {
+                                if let Some(b) = self.rigid_body_set.get_mut(bh) {
+                                    let mut v = *b.linvel();
+                                    v.y = v.y.max(takeoff_vy * 0.65);
+                                    b.set_linvel(v, true);
+                                }
                             }
                             player.is_grounded = false;
                             player.jump_cooldown = 0.3;
                             player.state = BMPlayerState::Jumping;
-                            // Reset jump hold timer on jump
                             player.jump_hold_timer = 0.0;
                             player.coyote_timer = 0.0;
                             player.jump_buffer_timer = 0.0;
                         } else if !player.is_grounded {
-                            // Airborne: buffer the jump input
-                            player.jump_buffer_timer = JUMP_BUFFER_TIME;
+                            let cur_vy = self
+                                .rigid_body_set
+                                .get(body_handle)
+                                .map(|b| b.linvel().y)
+                                .unwrap_or(0.0);
+                            if cur_vy > 0.0 && player.jump_hold_timer < MAX_JUMP_HOLD_TIME {
+                                // Sustained JUMP hold boost while rising (variable jump height)
+                                let boost_dv = VARIABLE_JUMP_HOLD_ACCEL
+                                    * FIXED_TIMESTEP
+                                    * WEIGHT_JUMP_MULT[player.weight_class as usize];
+                                for &bh in &player.rig.bones {
+                                    if let Some(b) = self.rigid_body_set.get_mut(bh) {
+                                        let mut v = *b.linvel();
+                                        v.y += boost_dv;
+                                        b.set_linvel(v, true);
+                                    }
+                                }
+                                player.jump_hold_timer += FIXED_TIMESTEP;
+                            } else if cur_vy <= 0.0 {
+                                // Falling airborne: buffer the jump input for landing
+                                player.jump_buffer_timer = JUMP_BUFFER_TIME;
+                            }
                         }
-                        // Reset jump hold timer when jump is pressed (starts variable jump hold)
-                        player.jump_hold_timer = 0.0;
                     }
+                }
+            } else if let Some(player) = self.players.get_mut(&player_id) {
+                if !player.is_grounded {
+                    // Releasing JUMP early cuts off the variable jump hold boost
+                    player.jump_hold_timer = MAX_JUMP_HOLD_TIME;
                 }
             }
         }
@@ -2414,6 +2459,35 @@ impl BMWorld {
             }
         }
 
+        // Apply torso twist torque impulse on attacker's spine_02 during punch/slap/throw swings
+        if let Some(attacker) = self.players.get(&attacker_id) {
+            let twist_sign = if matches!(mv, CombatMove::PunchL | CombatMove::PunchLHeavy)
+                || (mv == CombatMove::ChargedPunch && attacker.next_punch_left)
+            {
+                1.0
+            } else {
+                -1.0
+            };
+            let twist_strength = match mv {
+                CombatMove::ChargedPunch | CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => 2.6,
+                CombatMove::Throw
+                | CombatMove::ThrowF
+                | CombatMove::ThrowB
+                | CombatMove::ThrowU
+                | CombatMove::ThrowD => 2.2,
+                CombatMove::PunchL | CombatMove::PunchR => 1.6,
+                _ => 0.0,
+            };
+            if twist_strength > 0.0 {
+                if let Some(spine_body) = self.rigid_body_set.get_mut(attacker.rig.spine_02) {
+                    spine_body.apply_torque_impulse(
+                        Vector3::new(0.0, twist_sign * twist_strength, 0.0),
+                        true,
+                    );
+                }
+            }
+        }
+
         if deflects {
             let item_ids: Vec<Uuid> = self.ground_items.keys().copied().collect();
             for iid in item_ids {
@@ -2492,6 +2566,20 @@ impl BMWorld {
                 impulse *= 0.30;
             }
             apply_rig_impulse(rig, &mut self.rigid_body_set, impulse * 0.45, 0.8);
+            if !is_blocking {
+                if let Some(head_body) = self.rigid_body_set.get_mut(rig.head) {
+                    let head_mass = head_body.mass().max(0.1);
+                    let flinch_scale = if is_heavy_move { 1.35 } else { 1.0 };
+                    let head_flinch_impulse = (*force_dir * (3.2 * flinch_scale)
+                        + Vector3::new(0.0, 0.9 * flinch_scale, 0.0))
+                        * head_mass
+                        * weight_mult;
+                    head_body.apply_impulse(head_flinch_impulse, true);
+                    let flinch_torque = Vector3::new(force_dir.z, 0.0, -force_dir.x)
+                        * (1.2 * flinch_scale * weight_mult);
+                    head_body.apply_torque_impulse(flinch_torque, true);
+                }
+            }
             if mv == CombatMove::Kick && !is_blocking {
                 for leg in [rig.shin_l, rig.shin_r] {
                     if let Some(lb) = self.rigid_body_set.get_mut(leg) {
@@ -4314,6 +4402,31 @@ impl BMWorld {
         for (pid, player) in self.players.iter_mut() {
             update_player_muscle_strength(player, FIXED_TIMESTEP);
 
+            // Auto-toggle limb self-collision: ON during Stunned / Ragdoll / Tumbling / KO
+            // to prevent limb-torso interpenetration, OFF during active movement/idle so limbs
+            // don't snag against PD motors.
+            let should_enable_self_collision = player.state != BMPlayerState::Eliminated
+                && player.state != BMPlayerState::Ghost
+                && (player.ko_remaining > 0.0
+                    || matches!(
+                        player.state,
+                        BMPlayerState::Stunned
+                            | BMPlayerState::Ragdoll
+                            | BMPlayerState::Tumbling
+                            | BMPlayerState::Tumble
+                            | BMPlayerState::Recovering
+                            | BMPlayerState::KoFront
+                            | BMPlayerState::KoBack
+                            | BMPlayerState::KoSide
+                    ));
+            if player.self_collision_active != should_enable_self_collision {
+                player.self_collision_active = should_enable_self_collision;
+                player.rig.set_self_collision_enabled(
+                    &mut self.collider_set,
+                    should_enable_self_collision,
+                );
+            }
+
             if player.taser_timer > 0.0 {
                 let sign = if ((self.tick as u128 ^ pid.as_u128()) & 1) == 0 {
                     1.0
@@ -4934,46 +5047,55 @@ impl BMWorld {
                 .exclude_sensors()
                 .predicate(&filter_fn);
 
-            let mut grounded = false;
-            if let Some(pelvis_body) = self.rigid_body_set.get(rig.pelvis) {
-                let ray = Ray::new(
-                    Point::from(*pelvis_body.translation()),
-                    Vector3::new(0.0, -1.0, 0.0),
-                );
-                grounded = self
-                    .query_pipeline
-                    .cast_ray(
-                        &self.rigid_body_set,
-                        &self.collider_set,
-                        &ray,
-                        1.08 * scale,
-                        true,
-                        filter,
-                    )
-                    .is_some();
-            }
+            let pelvis_vy = self
+                .rigid_body_set
+                .get(rig.pelvis)
+                .map(|b| b.linvel().y)
+                .unwrap_or(0.0);
+            let ascending_jump = player.state == BMPlayerState::Jumping && pelvis_vy > 0.25;
 
-            if !grounded {
-                for shin_handle in [rig.shin_l, rig.shin_r] {
-                    if let Some(shin_body) = self.rigid_body_set.get(shin_handle) {
-                        let ray = Ray::new(
-                            Point::from(*shin_body.translation()),
-                            Vector3::new(0.0, -1.0, 0.0),
-                        );
-                        if self
-                            .query_pipeline
-                            .cast_ray(
-                                &self.rigid_body_set,
-                                &self.collider_set,
-                                &ray,
-                                0.36 * scale,
-                                true,
-                                filter,
-                            )
-                            .is_some()
-                        {
-                            grounded = true;
-                            break;
+            let mut grounded = false;
+            if !ascending_jump {
+                if let Some(pelvis_body) = self.rigid_body_set.get(rig.pelvis) {
+                    let ray = Ray::new(
+                        Point::from(*pelvis_body.translation()),
+                        Vector3::new(0.0, -1.0, 0.0),
+                    );
+                    grounded = self
+                        .query_pipeline
+                        .cast_ray(
+                            &self.rigid_body_set,
+                            &self.collider_set,
+                            &ray,
+                            1.08 * scale,
+                            true,
+                            filter,
+                        )
+                        .is_some();
+                }
+
+                if !grounded {
+                    for shin_handle in [rig.shin_l, rig.shin_r] {
+                        if let Some(shin_body) = self.rigid_body_set.get(shin_handle) {
+                            let ray = Ray::new(
+                                Point::from(*shin_body.translation()),
+                                Vector3::new(0.0, -1.0, 0.0),
+                            );
+                            if self
+                                .query_pipeline
+                                .cast_ray(
+                                    &self.rigid_body_set,
+                                    &self.collider_set,
+                                    &ray,
+                                    0.36 * scale,
+                                    true,
+                                    filter,
+                                )
+                                .is_some()
+                            {
+                                grounded = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -5721,9 +5843,10 @@ impl BMWorld {
                 player.ledge_hang_timer = 0.0;
                 player.wants_climb = false;
 
+                player.self_collision_active = false;
                 player
                     .rig
-                    .set_collision_enabled(&mut self.collider_set, true);
+                    .set_self_collision_enabled(&mut self.collider_set, false);
                 player.rig.translate_cohesively(
                     &mut self.rigid_body_set,
                     spawn_pos,
