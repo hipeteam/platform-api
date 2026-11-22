@@ -3724,6 +3724,29 @@ impl BMWorld {
 
             let banana_id = self.next_deterministic_uuid();
             self.spawn_ground_item(banana_id, "banana".into(), spawn_pos);
+            if let Some(item_body_handle) = self.ground_items.get(&banana_id).map(|i| i.body_handle)
+            {
+                let aim_target = target_player_id
+                    .and_then(|tid| self.players.get(&tid))
+                    .and_then(|p| self.rigid_body_set.get(p.body_handle))
+                    .map(|b| *b.translation())
+                    .unwrap_or_else(|| Vector3::new(0.0, self.map_config.arena.floor_y, 0.0));
+                let mut horiz =
+                    Vector3::new(aim_target.x - spawn_pos.x, 0.0, aim_target.z - spawn_pos.z);
+                let dist = horiz.magnitude();
+                if dist > 0.25 {
+                    horiz /= dist;
+                } else {
+                    horiz = Vector3::new(0.0, 0.0, 1.0);
+                }
+                let launch_speed = (dist * 1.15).clamp(4.5, 9.5);
+                if let Some(ib) = self.rigid_body_set.get_mut(item_body_handle) {
+                    ib.set_linvel(
+                        Vector3::new(horiz.x * launch_speed, 5.2, horiz.z * launch_speed),
+                        true,
+                    );
+                }
+            }
 
             // Apply a light spooky nudge to target or nearby players.
             let mut haunted_targets = Vec::new();
@@ -4331,7 +4354,8 @@ impl BMWorld {
             .map(|(id, _)| *id)
             .collect();
 
-        for player in self.players.values_mut() {
+        let mut exhausted_grabbers: Vec<Uuid> = Vec::new();
+        for (pid, player) in self.players.iter_mut() {
             player.anim_time += FIXED_TIMESTEP;
             if player.last_slap_time > 0.0 {
                 player.last_slap_time -= FIXED_TIMESTEP;
@@ -4445,9 +4469,38 @@ impl BMWorld {
                     player.stun_timer = player.stun_timer.max(0.6);
                     player.state = BMPlayerState::Stunned;
                 }
+            } else if player.ledge_grab_state == LedgeGrabState::Hang {
+                player.stamina =
+                    (player.stamina - STAMINA_LEDGE_DRAIN_PER_SEC * FIXED_TIMESTEP).max(0.0);
+                if player.stamina <= 0.0 {
+                    player.ledge_grab_state = LedgeGrabState::Fall;
+                }
+            } else if player.left_grab.is_some()
+                || player.right_grab.is_some()
+                || player.grab_target.is_some()
+            {
+                player.stamina =
+                    (player.stamina - STAMINA_GRAB_DRAIN_PER_SEC * FIXED_TIMESTEP).max(0.0);
+                if player.stamina <= 0.0 {
+                    exhausted_grabbers.push(*pid);
+                }
             } else if player.stamina < player.max_stamina {
                 player.stamina =
                     (player.stamina + STAMINA_REGEN_RATE * FIXED_TIMESTEP).min(player.max_stamina);
+            }
+        }
+
+        for pid in exhausted_grabbers {
+            self.release_hand_grab(pid, true);
+            self.release_hand_grab(pid, false);
+            if let Some(grabber) = self.players.get_mut(&pid) {
+                if let Some(grab_joint) = grabber.grab_joint.take() {
+                    self.impulse_joint_set.remove(grab_joint, true);
+                }
+                grabber.grab_target = None;
+                if grabber.state == BMPlayerState::Grabbing {
+                    grabber.state = BMPlayerState::Idle;
+                }
             }
         }
 
