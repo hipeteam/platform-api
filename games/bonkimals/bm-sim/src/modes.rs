@@ -196,6 +196,16 @@ impl PartyCupState {
     }
 }
 
+pub fn is_cylindrical_knockout_map(map_id: BMMapId) -> bool {
+    matches!(
+        map_id,
+        BMMapId::SteamingDimsumTable
+            | BMMapId::CottonPeaks
+            | BMMapId::FloatingDuckyTub
+            | BMMapId::BouncyArena
+    )
+}
+
 pub fn initial_knockout_zone(half_extents: [f32; 3], floor_y: f32) -> KnockoutZoneSnapshot {
     KnockoutZoneSnapshot {
         min_x: -half_extents[0],
@@ -225,10 +235,19 @@ pub fn compute_knockout_zone(
         0.0
     };
 
-    let min_half_x = (half_extents[0] * 0.38).max(2.2);
-    let min_half_z = (half_extents[2] * 0.38).max(2.0);
-    let cur_half_x = half_extents[0] - (half_extents[0] - min_half_x) * shrink_t;
-    let cur_half_z = half_extents[2] - (half_extents[2] - min_half_z) * shrink_t;
+    let (cur_half_x, cur_half_z) = if is_cylindrical_knockout_map(map_id) {
+        let initial_r = half_extents[0].max(half_extents[2]);
+        let min_r = 2.2f32.min(initial_r);
+        let cur_r = initial_r - (initial_r - min_r) * shrink_t;
+        (cur_r, cur_r)
+    } else {
+        let min_half_x = (half_extents[0] * 0.38).max(2.2);
+        let min_half_z = (half_extents[2] * 0.38).max(2.0);
+        (
+            half_extents[0] - (half_extents[0] - min_half_x) * shrink_t,
+            half_extents[2] - (half_extents[2] - min_half_z) * shrink_t,
+        )
+    };
 
     let base_water = floor_y - 3.5;
     let peak_water = if map_id == BMMapId::FloatingDuckyTub {

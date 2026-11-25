@@ -162,12 +162,21 @@ pub fn compute_bot_input(
             ctx.arena.half_extents[2],
         )
     };
-    let margin = 1.15;
-    if bot_pos.x < min_x + margin
-        || bot_pos.x > max_x - margin
-        || bot_pos.z < min_z + margin
-        || bot_pos.z > max_z - margin
-    {
+    let cur_r = max_x.min(max_z).max(1.5);
+    let is_circular = (max_x - max_z).abs() < 0.05 && ctx.mode == BMGameMode::PlushieKnockout;
+    let bot_r = bot_pos.x.hypot(bot_pos.z);
+
+    let near_edge = if is_circular {
+        bot_r > cur_r - 0.85
+    } else {
+        let margin = 1.15;
+        bot_pos.x < min_x + margin
+            || bot_pos.x > max_x - margin
+            || bot_pos.z < min_z + margin
+            || bot_pos.z > max_z - margin
+    };
+
+    if near_edge {
         let center = Vector3::new(0.0, ctx.arena.floor_y, 0.0);
         let (mx, mz, yaw) = dir_and_yaw(center - bot_pos);
         input.move_x = mx * speed_scale;
@@ -175,6 +184,29 @@ pub fn compute_bot_input(
         input.look_yaw = yaw;
         if difficulty == BotDifficulty::Chaotic && bot.stamina > 45.0 {
             input.flags |= BMInputFlags::DASH;
+        }
+        return Some(input);
+    }
+
+    // 2b. If currently carrying/grabbing a rival in PlushieKnockout, haul them to the circular rim and throw!
+    if ctx.mode == BMGameMode::PlushieKnockout
+        && difficulty != BotDifficulty::Chill
+        && (bot.left_grab.is_some() || bot.right_grab.is_some() || bot.grab_target.is_some())
+    {
+        let outward = if bot_r > 0.25 {
+            Vector3::new(bot_pos.x / bot_r, 0.0, bot_pos.z / bot_r)
+        } else {
+            let angle = (slot_seed as f32) * 1.25;
+            Vector3::new(angle.cos(), 0.0, angle.sin())
+        };
+        let (mx, mz, yaw) = dir_and_yaw(outward);
+        input.move_x = mx * speed_scale;
+        input.move_z = mz * speed_scale;
+        input.look_yaw = yaw;
+        if bot_r >= (cur_r - 1.65).max(1.0) {
+            input.flags |= BMInputFlags::THROW;
+        } else {
+            input.flags |= BMInputFlags::GRAB_LEFT | BMInputFlags::GRAB_RIGHT;
         }
         return Some(input);
     }
@@ -281,6 +313,7 @@ pub fn compute_bot_input(
 
     // 6. Combat & weapon pickup against nearest rival
     if bot.held_item.is_none() && difficulty != BotDifficulty::Chill {
+        let safe_weapon_r = (cur_r - 0.70).max(1.0);
         let nearby_weapon = ctx
             .ground_items
             .values()
@@ -290,7 +323,10 @@ pub fn compute_bot_input(
                     .get(g.body_handle)
                     .map(|b| *b.translation())
             })
-            .filter(|pos| (*pos - bot_pos).magnitude() < 3.2)
+            .filter(|pos| {
+                (*pos - bot_pos).magnitude() < 3.2
+                    && (!is_circular || pos.x.hypot(pos.z) <= safe_weapon_r)
+            })
             .min_by(|a, b| {
                 (*a - bot_pos)
                     .magnitude_squared()
@@ -355,13 +391,16 @@ pub fn compute_bot_input(
                 BotDifficulty::Normal => {
                     if bot.dizzy >= 45.0 && bot.stamina >= 30.0 && phase_tick.is_multiple_of(12) {
                         input.flags |= BMInputFlags::BLOCK;
-                    } else if bot.skill_cooldown <= 0.0
+                    } else if ctx.mode != BMGameMode::PlushieKnockout
+                        && bot.skill_cooldown <= 0.0
                         && bot.stamina >= 25.0
                         && phase_tick.is_multiple_of(35)
                     {
                         input.flags |= BMInputFlags::SKILL;
+                    } else if phase_tick.is_multiple_of(20) && bot.stamina >= 30.0 {
+                        input.flags |= BMInputFlags::DROPKICK;
                     } else if phase_tick.is_multiple_of(15) {
-                        input.flags |= BMInputFlags::KICK;
+                        input.flags |= BMInputFlags::HEADBUTT;
                     } else {
                         input.flags |= BMInputFlags::SLAP;
                     }
@@ -378,7 +417,8 @@ pub fn compute_bot_input(
                         && phase_tick.is_multiple_of(9)
                     {
                         input.flags |= BMInputFlags::BLOCK;
-                    } else if bot.skill_cooldown <= 0.0
+                    } else if ctx.mode != BMGameMode::PlushieKnockout
+                        && bot.skill_cooldown <= 0.0
                         && bot.stamina >= 25.0
                         && phase_tick.is_multiple_of(18)
                     {

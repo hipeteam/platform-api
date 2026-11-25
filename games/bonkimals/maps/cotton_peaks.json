@@ -1,21 +1,19 @@
 {
   "id": "cotton_peaks",
   "name": "Cotton Peaks",
-  "arena": { "half_extents": [5.5, 0.5, 4.0], "floor_y": 2.0, "friction": 0.55, "restitution": 0.2 },
+  "arena": { "half_extents": [5.6, 0.5, 5.6], "floor_y": 0.0, "friction": 0.18, "restitution": 0.15 },
   "hazards": [
-    { "type": "tilt_platform", "position": [0.0, 2.0, 0.0], "params": { "tilt_angle": 0.22, "tilt_period": 3.5 } },
-    { "type": "wind_fan", "position": [-5.2, 2.8, 0.0], "params": { "direction": [1.0, 0.0, 0.0], "force": 12.0, "range": 7.0, "radius": 2.2 } }
+    { "type": "tilt_platform", "position": [0.0, 0.0, 0.0], "params": { "tilt_angle": 0.22, "tilt_period": 3.5 } },
+    { "type": "wind_fan", "position": [-4.8, 0.8, 0.0], "params": { "direction": [1.0, 0.0, 0.0], "force": 12.0, "range": 7.0, "radius": 2.2 } }
   ],
   "spawn_points": [
-    [-4.0, 3.0, -2.5],
-    [4.0, 3.0, -2.5],
-    [-4.0, 3.0, 2.5],
-    [4.0, 3.0, 2.5],
-    [-1.5, 3.0, -2.7],
-    [1.5, 3.0, -2.7],
-    [-1.5, 3.0, 2.7],
-    [1.5, 3.0, 2.7],
-    [-4.2, 3.0, 0.0],
-    [4.2, 3.0, 0.0]
+    [-3.25, 1.08, 0.0],
+    [3.25, 1.08, 0.0],
+    [0.0, 1.08, -3.25],
+    [0.0, 1.08, 3.25],
+    [-2.30, 1.08, -2.30],
+    [2.30, 1.08, 2.30],
+    [2.30, 1.08, -2.30],
+    [-2.30, 1.08, 2.30]
   ]
 }

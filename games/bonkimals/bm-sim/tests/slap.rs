@@ -200,7 +200,7 @@ fn toy_hammer_slam_is_aoe_and_spares_targets_beyond_range() {
             "Outside".into(),
             "bep".into(),
             false,
-            Vector3::new(5.5, 1.0, -1.5),
+            Vector3::new(3.5, 1.0, -1.5),
         )
         .unwrap();
     advance(&mut world, 150);

@@ -852,7 +852,15 @@ impl BMWorld {
         } else {
             arena_collision_groups()
         };
-        let floor_collider = ColliderBuilder::cuboid(half.x, half.y, half.z)
+        let floor_builder = if self.active_mode != BMGameMode::ColorRush
+            && is_cylindrical_knockout_map(self.map_id)
+        {
+            let radius = half.x.max(half.z);
+            ColliderBuilder::cylinder(half.y, radius)
+        } else {
+            ColliderBuilder::cuboid(half.x, half.y, half.z)
+        };
+        let floor_collider = floor_builder
             .friction(map_config.arena.friction)
             .restitution(map_config.arena.restitution)
             .collision_groups(floor_groups)
@@ -2478,12 +2486,12 @@ impl BMWorld {
                 )
             } else {
                 match mv {
-                    CombatMove::ChargedPunch => (2.15, SLAP_IMPULSE * 1.85, 3.5, 45.0, 0.0, false),
-                    CombatMove::Dropkick => (2.05, SLAP_IMPULSE * 1.45, 2.8, 38.0, 0.0, false),
-                    CombatMove::Headbutt => (2.05, SLAP_IMPULSE * 1.45, 2.8, 34.0, 0.0, false),
+                    CombatMove::ChargedPunch => (2.25, SLAP_IMPULSE * 1.95, 3.6, 52.0, 0.0, false),
+                    CombatMove::Dropkick => (2.20, SLAP_IMPULSE * 1.65, 3.2, 42.0, 0.0, false),
+                    CombatMove::Headbutt => (2.05, SLAP_IMPULSE * 1.45, 2.4, 38.0, 0.0, false),
                     CombatMove::Kick => (2.0, SLAP_IMPULSE * 1.25, 1.8, 22.0, 0.0, false),
                     CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => {
-                        (1.6, SLAP_IMPULSE * 1.3, 1.4, 15.0, 0.0, false)
+                        (1.75, SLAP_IMPULSE * 1.35, 1.6, 18.0, 0.0, false)
                     }
                     CombatMove::ThrowF
                     | CombatMove::ThrowB
@@ -2491,7 +2499,7 @@ impl BMWorld {
                     | CombatMove::ThrowD => (1.7, SLAP_IMPULSE * 1.1, 1.2, 20.0, 5.0, false),
                     CombatMove::Pummel => (1.0, SLAP_IMPULSE * 0.5, 0.5, 5.0, 0.0, false),
                     CombatMove::Parry => (0.0, 0.0, 0.0, 0.0, 0.0, true),
-                    _ => (1.8, SLAP_IMPULSE, 1.6, 18.0, 0.0, false),
+                    _ => (1.85, SLAP_IMPULSE * 1.05, 1.7, 20.0, 0.0, false),
                 }
             };
 
@@ -2506,16 +2514,21 @@ impl BMWorld {
                 | CombatMove::ThrowD
         ) {
             let lunge = match mv {
-                CombatMove::Dropkick => fwd * 6.5 + Vector3::new(0.0, 2.2, 0.0),
-                CombatMove::Headbutt => fwd * 5.0,
+                CombatMove::Dropkick => fwd * 9.5 + Vector3::new(0.0, 2.8, 0.0),
+                CombatMove::Headbutt => fwd * 6.0,
                 CombatMove::ThrowF => fwd * 4.0 + Vector3::new(0.0, 1.5, 0.0),
                 CombatMove::ThrowB => -fwd * 4.0 + Vector3::new(0.0, 1.5, 0.0),
                 CombatMove::ThrowU => fwd * 3.0 + Vector3::new(0.0, 4.0, 0.0),
                 CombatMove::ThrowD => fwd * 2.0 + Vector3::new(0.0, -1.0, 0.0),
                 _ => Vector3::zeros(),
             };
+            let lunge_scale = if mv == CombatMove::Dropkick {
+                0.42
+            } else {
+                0.35
+            };
             if let Some(p) = self.players.get(&attacker_id) {
-                apply_rig_impulse(&p.rig, &mut self.rigid_body_set, lunge * 0.35, 0.4);
+                apply_rig_impulse(&p.rig, &mut self.rigid_body_set, lunge * lunge_scale, 0.4);
             }
         }
 
@@ -2785,6 +2798,15 @@ impl BMWorld {
             });
             // Activate global hit pause time dilation (starts NEXT step)
             self.hit_pause_timer = 80.0 + FIXED_TIMESTEP; // ms
+        } else if mv == CombatMove::Dropkick {
+            // Committed Party Animals Dropkick: whiffing leaves the attacker briefly tumbling.
+            if let Some(attacker) = self.players.get_mut(&attacker_id) {
+                if attacker.ko_remaining <= 0.0 {
+                    attacker.state = BMPlayerState::Tumbling;
+                    attacker.stun_timer = attacker.stun_timer.max(0.35);
+                    attacker.muscle_strength = 0.25;
+                }
+            }
         }
 
         if hit_any {
@@ -3331,7 +3353,7 @@ impl BMWorld {
                 } else {
                     Vector3::new(0.0, 0.0, 1.0)
                 };
-                let impulse = dir * THROW_IMPULSE + Vector3::new(0.0, 7.5, 0.0);
+                let impulse = dir * (THROW_IMPULSE * 1.15) + Vector3::new(0.0, 8.2, 0.0);
 
                 // Weight class throw resistance: Heavy is harder to throw (shorter distance).
                 let throw_weight_mult = self
@@ -4563,7 +4585,10 @@ impl BMWorld {
             }
         }
 
-        if self.phase == BMPhase::Scramble && self.active_chaos_card.is_none() {
+        if self.phase == BMPhase::Scramble
+            && self.active_mode != BMGameMode::PlushieKnockout
+            && self.active_chaos_card.is_none()
+        {
             self.next_chaos_card_timer -= FIXED_TIMESTEP;
             if self.next_chaos_card_timer <= 0.0 {
                 self.next_chaos_card_timer = 25.0 + self.rng.gen_range(0.0..10.0);
@@ -5199,13 +5224,29 @@ impl BMWorld {
             }
             BMGameMode::PlushieKnockout | BMGameMode::PartyCup => {
                 if self.active_mode == BMGameMode::PlushieKnockout {
-                    self.knockout_zone = Some(compute_knockout_zone(
+                    let zone = compute_knockout_zone(
                         self.map_id,
                         self.map_config.arena.half_extents,
                         self.map_config.arena.floor_y,
                         self.round_duration,
                         self.round_timer,
-                    ));
+                    );
+                    if is_cylindrical_knockout_map(self.map_id) {
+                        let cur_r = zone.max_x.max(0.5);
+                        let half_y = self.map_config.arena.half_extents[1];
+                        if let Some(ch) = self.arena_floor_collider {
+                            if let Some(col) = self.collider_set.get_mut(ch) {
+                                let needs_update = col
+                                    .shape()
+                                    .as_cylinder()
+                                    .is_some_and(|cyl| (cyl.radius - cur_r).abs() > 0.01);
+                                if needs_update {
+                                    col.set_shape(SharedShape::cylinder(half_y, cur_r));
+                                }
+                            }
+                        }
+                    }
+                    self.knockout_zone = Some(zone);
                 }
             }
         }
@@ -5745,11 +5786,16 @@ impl BMWorld {
                 let ring_knockout = self.active_mode == BMGameMode::PlushieKnockout
                     && ring_shrunk
                     && self.knockout_zone.as_ref().is_some_and(|zone| {
-                        pos.y < floor_y - 1.5
-                            && (pos.x < zone.min_x - 1.0
+                        let outside = if is_cylindrical_knockout_map(self.map_id) {
+                            let cur_r = zone.max_x + 0.85;
+                            pos.x * pos.x + pos.z * pos.z > cur_r * cur_r
+                        } else {
+                            pos.x < zone.min_x - 1.0
                                 || pos.x > zone.max_x + 1.0
                                 || pos.z < zone.min_z - 1.0
-                                || pos.z > zone.max_z + 1.0)
+                                || pos.z > zone.max_z + 1.0
+                        };
+                        pos.y < floor_y - 1.5 && outside
                     });
                 if out_of_bounds || water_knockout || ring_knockout {
                     eliminated.push(*player_id);
@@ -6085,6 +6131,16 @@ impl BMWorld {
         self.candy_rush.giant_candy_id = None;
         self.candy_rush.last_giant_candy_snapshot = None;
         self.candy_rush.team_scores = [0, 0];
+        if is_cylindrical_knockout_map(self.map_id) && self.active_mode != BMGameMode::ColorRush {
+            let initial_r =
+                self.map_config.arena.half_extents[0].max(self.map_config.arena.half_extents[2]);
+            let half_y = self.map_config.arena.half_extents[1];
+            if let Some(ch) = self.arena_floor_collider {
+                if let Some(col) = self.collider_set.get_mut(ch) {
+                    col.set_shape(SharedShape::cylinder(half_y, initial_r));
+                }
+            }
+        }
         self.setup_mode_objects();
         self.query_pipeline.update(&self.collider_set);
     }
@@ -6790,6 +6846,21 @@ mod wasm_bindings {
                 .start_match()
                 .map_err(|e| JsValue::from_str(&e.to_string()))?;
             Ok(())
+        }
+
+        #[wasm_bindgen]
+        pub fn reset_match(&mut self) -> std::result::Result<(), JsValue> {
+            let mut inner = self.inner.lock().unwrap();
+            inner
+                .restart_match()
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Ok(())
+        }
+
+        #[wasm_bindgen]
+        pub fn set_win_target(&mut self, win_target: u32) {
+            let mut inner = self.inner.lock().unwrap();
+            inner.set_win_target(win_target);
         }
 
         #[wasm_bindgen]
