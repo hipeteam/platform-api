@@ -39,8 +39,8 @@ fn spherical_joints_have_per_dof_spring_damper() {
         }
     }
 
-    // Test spine joint (index 0: pelvis -> spine_01)
-    let joint_handle = rig.joints[joint_idx::PELVIS_SPINE_01];
+    // Test spine joint (index 0: pelvis -> spine)
+    let joint_handle = rig.joints[joint_idx::PELVIS_SPINE];
     let joint = impulse_joint_set
         .get(joint_handle)
         .expect("Joint should exist");
@@ -55,8 +55,8 @@ fn spherical_joints_have_per_dof_spring_damper() {
         );
     }
 
-    // Test shoulder joint (clavicle_l -> upper_arm_l)
-    let shoulder_handle = rig.joints[joint_idx::CLAVICLE_L_UPPER_ARM_L];
+    // Test shoulder joint (chest -> upper_arm_l)
+    let shoulder_handle = rig.joints[joint_idx::CHEST_UPPER_ARM_L];
     let shoulder_joint = impulse_joint_set
         .get(shoulder_handle)
         .expect("Shoulder joint should exist");
@@ -96,7 +96,7 @@ fn per_joint_spring_tuning() {
     let (rig, _, _, impulse_joint_set) = create_test_rig();
 
     // Spine: stiff upright, low damping
-    let spine_handle = rig.joints[joint_idx::PELVIS_SPINE_01];
+    let spine_handle = rig.joints[joint_idx::PELVIS_SPINE];
     let spine_joint = impulse_joint_set
         .get(spine_handle)
         .expect("Spine joint should exist");
@@ -105,7 +105,7 @@ fn per_joint_spring_tuning() {
     assert!(spine_joint.data.motor_model(JointAxis::AngX) == Some(MotorModel::AccelerationBased));
 
     // Shoulder: loose, high damping for floppy arms
-    let shoulder_handle = rig.joints[joint_idx::CLAVICLE_L_UPPER_ARM_L];
+    let shoulder_handle = rig.joints[joint_idx::CHEST_UPPER_ARM_L];
     let shoulder_joint = impulse_joint_set
         .get(shoulder_handle)
         .expect("Shoulder joint should exist");

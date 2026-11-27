@@ -188,13 +188,13 @@ fn launch_velocity_scales_with_force() {
     let (mut world, attacker, victim) = create_test_world_with_two_players();
 
     world
-        .teleport_player(attacker, Vector3::new(0.0, 1.0, -2.0))
+        .teleport_player(attacker, Vector3::new(0.0, 1.0, -1.5))
         .unwrap();
     world
         .teleport_player(victim, Vector3::new(0.0, 1.0, 0.0))
         .unwrap();
 
-    for _ in 0..10 {
+    for _ in 0..45 {
         world.step(vec![]).unwrap();
     }
 
@@ -216,9 +216,16 @@ fn launch_velocity_scales_with_force() {
         0.0
     };
 
+    // Release slap and wait cooldown
+    let release = ClientInput::new(attacker, 2, 2);
+    world.process_input(attacker, &release).unwrap();
+    for _ in 0..35 {
+        world.step(vec![]).unwrap();
+    }
+
     // Reset
     world
-        .teleport_player(attacker, Vector3::new(0.0, 1.0, -2.0))
+        .teleport_player(attacker, Vector3::new(0.0, 1.0, -1.5))
         .unwrap();
     world
         .teleport_player(victim, Vector3::new(0.0, 1.0, 0.0))
@@ -228,8 +235,8 @@ fn launch_velocity_scales_with_force() {
     }
 
     // Charged slap (should launch further)
-    let mut input = ClientInput::new(attacker, 2, 2);
-    input.flags = BMInputFlags::SLAP | BMInputFlags::CHARGED_SLAP;
+    let mut input = ClientInput::new(attacker, 3, 3);
+    input.flags = BMInputFlags::CHARGED_SLAP;
     input.look_yaw = 0.0;
     world.process_input(attacker, &input).unwrap();
     world.step(vec![]).unwrap();

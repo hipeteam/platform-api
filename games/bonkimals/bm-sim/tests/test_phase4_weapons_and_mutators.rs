@@ -57,7 +57,7 @@ fn friendly_fire_mutator_controls_teammate_hits() {
             "Red1".into(),
             "bo".into(),
             false,
-            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(-2.0, 1.0, 0.0),
         )
         .unwrap();
     world
@@ -66,17 +66,17 @@ fn friendly_fire_mutator_controls_teammate_hits() {
             "Red2".into(),
             "miu".into(),
             false,
-            Vector3::new(0.0, 1.0, 1.1),
+            Vector3::new(-2.0, 1.0, 1.1),
         )
         .unwrap();
     world.set_player_team(p1, Some(0)).unwrap();
     world.set_player_team(p2, Some(0)).unwrap();
     world.start_match().unwrap();
     world
-        .teleport_player(p1, Vector3::new(0.0, 1.0, 0.0))
+        .teleport_player(p1, Vector3::new(-2.0, 1.0, 0.0))
         .unwrap();
     world
-        .teleport_player(p2, Vector3::new(0.0, 1.0, 1.1))
+        .teleport_player(p2, Vector3::new(-2.0, 1.0, 1.1))
         .unwrap();
 
     // Default: friendly_fire = false -> teammate should NOT gain dizzy
@@ -102,10 +102,10 @@ fn friendly_fire_mutator_controls_teammate_hits() {
         ..Default::default()
     });
     world
-        .teleport_player(p1, Vector3::new(0.0, 1.0, 0.0))
+        .teleport_player(p1, Vector3::new(-2.0, 1.0, 0.0))
         .unwrap();
     world
-        .teleport_player(p2, Vector3::new(0.0, 1.0, 1.1))
+        .teleport_player(p2, Vector3::new(-2.0, 1.0, 1.1))
         .unwrap();
     world
         .step(vec![make_input(p1, 2, BMInputFlags::LIGHT_ATTACK)])

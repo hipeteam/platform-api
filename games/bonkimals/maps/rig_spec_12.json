@@ -1,0 +1,211 @@
+{
+  "version": 2,
+  "rig_bone_count": 12,
+  "height_m": 1.08,
+  "resting_pelvis_y": 0.34,
+  "coordinate_system": "+Y up, +Z forward, -X left, +X right, soles at y = 0.0",
+  "bones": [
+    {
+      "index": 0,
+      "name": "pelvis",
+      "parent": null,
+      "rest_world_pos": [0.0, 0.34, 0.0],
+      "rest_offset_from_pelvis": [0.0, 0.0, 0.0],
+      "collider": { "shape": "capsule_y", "half_height": 0.04, "radius": 0.15 },
+      "density": 5.5,
+      "joint": null
+    },
+    {
+      "index": 1,
+      "name": "spine",
+      "parent": 0,
+      "rest_world_pos": [0.0, 0.48, 0.0],
+      "rest_offset_from_pelvis": [0.0, 0.14, 0.0],
+      "collider": { "shape": "capsule_y", "half_height": 0.03, "radius": 0.14 },
+      "density": 2.8,
+      "joint": {
+        "kind": "spherical",
+        "anchor_parent": [0.0, 0.07, 0.0],
+        "anchor_child": [0.0, -0.07, 0.0],
+        "limits_x": [-0.55, 0.55],
+        "limits_y": [-0.45, 0.45],
+        "limits_z": [-0.45, 0.45]
+      }
+    },
+    {
+      "index": 2,
+      "name": "chest",
+      "parent": 1,
+      "rest_world_pos": [0.0, 0.62, 0.0],
+      "rest_offset_from_pelvis": [0.0, 0.28, 0.0],
+      "collider": { "shape": "capsule_y", "half_height": 0.04, "radius": 0.15 },
+      "density": 2.6,
+      "joint": {
+        "kind": "spherical",
+        "anchor_parent": [0.0, 0.07, 0.0],
+        "anchor_child": [0.0, -0.07, 0.0],
+        "limits_x": [-0.6, 0.6],
+        "limits_y": [-0.65, 0.65],
+        "limits_z": [-0.5, 0.5]
+      }
+    },
+    {
+      "index": 3,
+      "name": "head",
+      "parent": 2,
+      "rest_world_pos": [0.0, 0.86, 0.0],
+      "rest_offset_from_pelvis": [0.0, 0.52, 0.0],
+      "collider": { "shape": "ball", "radius": 0.22 },
+      "density": 1.6,
+      "joint": {
+        "kind": "spherical",
+        "anchor_parent": [0.0, 0.10, 0.0],
+        "anchor_child": [0.0, -0.14, 0.0],
+        "limits_x": [-0.65, 0.65],
+        "limits_y": [-0.9, 0.9],
+        "limits_z": [-0.55, 0.55]
+      }
+    },
+    {
+      "index": 4,
+      "name": "upper_arm_l",
+      "parent": 2,
+      "rest_world_pos": [-0.24, 0.60, 0.0],
+      "rest_offset_from_pelvis": [-0.24, 0.26, 0.0],
+      "collider": { "shape": "capsule_x", "half_height": 0.05, "radius": 0.07 },
+      "density": 0.95,
+      "joint": {
+        "kind": "spherical",
+        "anchor_parent": [-0.14, -0.02, 0.0],
+        "anchor_child": [0.10, 0.0, 0.0],
+        "limits_x": [-2.2, 2.2],
+        "limits_y": [-1.8, 1.8],
+        "limits_z": [-1.5, 1.5]
+      }
+    },
+    {
+      "index": 5,
+      "name": "forearm_l",
+      "parent": 4,
+      "rest_world_pos": [-0.42, 0.60, 0.0],
+      "rest_offset_from_pelvis": [-0.42, 0.26, 0.0],
+      "collider": { "shape": "capsule_x", "half_height": 0.05, "radius": 0.075 },
+      "density": 0.85,
+      "joint": {
+        "kind": "revolute_y",
+        "anchor_parent": [-0.09, 0.0, 0.0],
+        "anchor_child": [0.09, 0.0, 0.0],
+        "limits": [0.0, 2.35]
+      }
+    },
+    {
+      "index": 6,
+      "name": "upper_arm_r",
+      "parent": 2,
+      "rest_world_pos": [0.24, 0.60, 0.0],
+      "rest_offset_from_pelvis": [0.24, 0.26, 0.0],
+      "collider": { "shape": "capsule_x", "half_height": 0.05, "radius": 0.07 },
+      "density": 0.95,
+      "joint": {
+        "kind": "spherical",
+        "anchor_parent": [0.14, -0.02, 0.0],
+        "anchor_child": [-0.10, 0.0, 0.0],
+        "limits_x": [-2.2, 2.2],
+        "limits_y": [-1.8, 1.8],
+        "limits_z": [-1.5, 1.5]
+      }
+    },
+    {
+      "index": 7,
+      "name": "forearm_r",
+      "parent": 6,
+      "rest_world_pos": [0.42, 0.60, 0.0],
+      "rest_offset_from_pelvis": [0.42, 0.26, 0.0],
+      "collider": { "shape": "capsule_x", "half_height": 0.05, "radius": 0.075 },
+      "density": 0.85,
+      "joint": {
+        "kind": "revolute_neg_y",
+        "anchor_parent": [0.09, 0.0, 0.0],
+        "anchor_child": [-0.09, 0.0, 0.0],
+        "limits": [0.0, 2.35]
+      }
+    },
+    {
+      "index": 8,
+      "name": "thigh_l",
+      "parent": 0,
+      "rest_world_pos": [-0.13, 0.22, 0.0],
+      "rest_offset_from_pelvis": [-0.13, -0.12, 0.0],
+      "collider": { "shape": "capsule_y", "half_height": 0.04, "radius": 0.075 },
+      "density": 1.2,
+      "joint": {
+        "kind": "spherical",
+        "anchor_parent": [-0.13, -0.06, 0.0],
+        "anchor_child": [0.0, 0.06, 0.0],
+        "limits_x": [-1.2, 1.2],
+        "limits_y": [-0.4, 0.4],
+        "limits_z": [-0.55, 0.55]
+      }
+    },
+    {
+      "index": 9,
+      "name": "shin_l",
+      "parent": 8,
+      "rest_world_pos": [-0.13, 0.09, 0.0],
+      "rest_offset_from_pelvis": [-0.13, -0.25, 0.0],
+      "collider": { "shape": "capsule_y", "half_height": 0.02, "radius": 0.07 },
+      "density": 1.1,
+      "joint": {
+        "kind": "revolute_x",
+        "anchor_parent": [0.0, -0.07, 0.0],
+        "anchor_child": [0.0, 0.06, 0.0],
+        "limits": [0.0, 2.35]
+      }
+    },
+    {
+      "index": 10,
+      "name": "thigh_r",
+      "parent": 0,
+      "rest_world_pos": [0.13, 0.22, 0.0],
+      "rest_offset_from_pelvis": [0.13, -0.12, 0.0],
+      "collider": { "shape": "capsule_y", "half_height": 0.04, "radius": 0.075 },
+      "density": 1.2,
+      "joint": {
+        "kind": "spherical",
+        "anchor_parent": [0.13, -0.06, 0.0],
+        "anchor_child": [0.0, 0.06, 0.0],
+        "limits_x": [-1.2, 1.2],
+        "limits_y": [-0.4, 0.4],
+        "limits_z": [-0.55, 0.55]
+      }
+    },
+    {
+      "index": 11,
+      "name": "shin_r",
+      "parent": 10,
+      "rest_world_pos": [0.13, 0.09, 0.0],
+      "rest_offset_from_pelvis": [0.13, -0.25, 0.0],
+      "collider": { "shape": "capsule_y", "half_height": 0.02, "radius": 0.07 },
+      "density": 1.1,
+      "joint": {
+        "kind": "revolute_x",
+        "anchor_parent": [0.0, -0.07, 0.0],
+        "anchor_child": [0.0, 0.06, 0.0],
+        "limits": [0.0, 2.35]
+      }
+    }
+  ],
+  "tier2_cosmetic_bones": [
+    { "name": "fx_ear_l", "parent": "head", "rest_world_pos": [-0.15, 1.04, 0.0] },
+    { "name": "fx_ear_r", "parent": "head", "rest_world_pos": [0.15, 1.04, 0.0] },
+    { "name": "fx_tail_1", "parent": "pelvis", "rest_world_pos": [0.0, 0.31, -0.17] },
+    { "name": "fx_tail_2", "parent": "fx_tail_1", "rest_world_pos": [0.0, 0.36, -0.29] },
+    { "name": "fx_belly", "parent": "spine", "rest_world_pos": [0.0, 0.44, 0.14] },
+    { "name": "socket_head", "parent": "head", "rest_world_pos": [0.0, 1.08, 0.0] },
+    { "name": "socket_eyes", "parent": "head", "rest_world_pos": [0.0, 0.87, 0.21] },
+    { "name": "socket_neck", "parent": "chest", "rest_world_pos": [0.0, 0.69, 0.12] },
+    { "name": "socket_back", "parent": "chest", "rest_world_pos": [0.0, 0.60, -0.16] },
+    { "name": "socket_hand_l", "parent": "forearm_l", "rest_world_pos": [-0.49, 0.60, 0.02] },
+    { "name": "socket_hand_r", "parent": "forearm_r", "rest_world_pos": [0.49, 0.60, 0.02] }
+  ]
+}

@@ -12,54 +12,32 @@ This skill defines the **single shared contract** between `C:\laragon\www\platfo
 
 ## 1. Canonical Two-Tier Skeleton Contract
 
-### 1.1 Tier 1 — Server-Authoritative Gameplay Bones (28 Bones in `bm-protocol` / `bm-sim`)
-Every character armature in Blender and every `rig_poses` array in `bm-sim` MUST use this exact bone naming and fixed index order (`0..=27`):
+### 1.1 Tier 1 — Server-Authoritative Gameplay Bones (12 Bones in `bm-protocol` / `bm-sim` / `rig_spec_12.json`)
+Every character armature in Blender and every `rig_poses` array in `bm-sim` MUST use this exact bone naming, fixed index order (`0..=11`), and chibi `1.08m` proportions from `games/bonkimals/maps/rig_spec_12.json`:
 
-**Spine Chain (6):**
-1. `pelvis` (root body)
-2. `spine_01` (child of `pelvis`; lower spine)
-3. `spine_02` (child of `spine_01`; mid spine)
-4. `spine_03` (child of `spine_02`; upper spine)
-5. `neck` (child of `spine_03`)
-6. `head` (child of `neck`)
+**Spine Chain (4):**
+1. `pelvis` (index 0, root body at `y = 0.34m`)
+2. `spine` (index 1, child of `pelvis`)
+3. `chest` (index 2, child of `spine`)
+4. `head` (index 3, child of `chest`, center at `y = 0.86m`)
 
-**Left Arm Chain (4):**
-7. `clavicle_l` (child of `spine_03`; shoulder girdle)
-8. `upper_arm_l` (child of `clavicle_l`, shoulder `SphericalJoint`)
-9. `forearm_l` (child of `upper_arm_l`, elbow `RevoluteJoint` `0°..140°`)
-10. `hand_l` (child of `forearm_l`, wrist `RevoluteJoint` `-30°..30°`)
+**Left Arm Chain (2):**
+5. `upper_arm_l` (index 4, child of `chest`, shoulder `SphericalJoint`)
+6. `forearm_l` (index 5, child of `upper_arm_l`, elbow `RevoluteJoint` `0°..135°`)
 
-**Right Arm Chain (4):**
-11. `clavicle_r` (child of `spine_03`; shoulder girdle)
-12. `upper_arm_r` (child of `clavicle_r`, shoulder `SphericalJoint`)
-13. `forearm_r` (child of `upper_arm_r`, elbow `RevoluteJoint` `0°..140°`)
-14. `hand_r` (child of `forearm_r`, wrist `RevoluteJoint` `-30°..30°`)
+**Right Arm Chain (2):**
+7. `upper_arm_r` (index 6, child of `chest`, shoulder `SphericalJoint`)
+8. `forearm_r` (index 7, child of `upper_arm_r`, elbow `RevoluteJoint` `0°..135°`)
 
-**Left Leg Chain (4):**
-15. `thigh_l` (child of `pelvis`, hip `SphericalJoint`)
-16. `shin_l` (child of `thigh_l`, knee `RevoluteJoint` `0°..140°`)
-17. `foot_l` (child of `shin_l`, ankle `RevoluteJoint` `-30°..50°`)
-18. `toe_l` (child of `foot_l`, toe `RevoluteJoint` `-20°..30°`)
+**Left Leg Chain (2):**
+9. `thigh_l` (index 8, child of `pelvis`, hip `SphericalJoint`)
+10. `shin_l` (index 9, child of `thigh_l`, knee `RevoluteJoint` `0°..135°`, sole at `y = 0.00m`)
 
-**Right Leg Chain (4):**
-19. `thigh_r` (child of `pelvis`, hip `SphericalJoint`)
-20. `shin_r` (child of `thigh_r`, knee `RevoluteJoint` `0°..140°`)
-21. `foot_r` (child of `shin_r`, ankle `RevoluteJoint` `-30°..50°`)
-22. `toe_r` (child of `foot_r`, toe `RevoluteJoint` `-20°..30°`)
+**Right Leg Chain (2):**
+11. `thigh_r` (index 10, child of `pelvis`, hip `SphericalJoint`)
+12. `shin_r` (index 11, child of `thigh_r`, knee `RevoluteJoint` `0°..135°`, sole at `y = 0.00m`)
 
-**Tail Chain (2):**
-23. `tail_01` (child of `pelvis`, `SphericalJoint`)
-24. `tail_02` (child of `tail_01`, `SphericalJoint`)
-
-**Ears (2):**
-25. `ear_l` (child of `head`, `SphericalJoint`)
-26. `ear_r` (child of `head`, `SphericalJoint`)
-
-**Reserved (2):**
-27. `reserved_26` (future: finger metacarpal prox L)
-28. `reserved_27` (future: finger metacarpal prox R)
-
-*(Note: when `rig_v2` packs `smallest-three` quaternions [4 B/bone], indices remain strictly deterministic across native `x86_64` and `wasm32`.)*
+*(Note: `rig_poses` packs 12 `smallest-three` quaternions [48 B/player], strictly deterministic across native `x86_64` and `wasm32`.)*
 
 ### 1.2 Tier 2 — Cosmetic Spring Bones & Attachment Sockets (Client-Only, Never Sent Over Network)
 - Spring-physics bones (prefix `fx_`): `fx_ear_l`, `fx_ear_r`, `fx_tail_1`, `fx_tail_2`, `fx_cheek_l`, `fx_cheek_r`, `fx_belly`.

@@ -31,7 +31,7 @@ pub const COYOTE_TIME: f32 = 0.12; // 120ms coyote time after leaving ground
 pub const JUMP_BUFFER_TIME: f32 = 0.1; // 100ms jump input buffer
 pub const MAX_JUMP_HOLD_TIME: f32 = 0.15; // Max hold time for variable jump boost (150ms)
 pub const VARIABLE_JUMP_MULT: f32 = 1.8; // Variable jump multiplier (up to 1.8x)
-pub const VARIABLE_JUMP_HOLD_ACCEL: f32 = 19.5; // Upward hold acceleration while rising with JUMP held
+pub const VARIABLE_JUMP_HOLD_ACCEL: f32 = 26.5; // Upward hold acceleration while rising with JUMP held
 pub const CROUCH_SPEED_MULT: f32 = 0.4; // Crouch speed multiplier (40%)
 pub const CROUCH_HEIGHT_MULT: f32 = 0.5; // Crouch capsule height multiplier (50%)
 pub const CROUCH_COOLDOWN: f32 = 0.15; // Crouch/uncrouch cooldown
@@ -167,7 +167,7 @@ pub const WEIGHT_JUMP_MULT: [f32; 3] = [1.2, 1.0, 0.85];
 
 /// Throw difficulty multiplier per weight class.
 /// Higher = harder to throw (requires more spin/force).
-pub const WEIGHT_THROW_MULT: [f32; 3] = [0.8, 1.0, 1.4];
+pub const WEIGHT_THROW_MULT: [f32; 3] = [0.72, 1.0, 1.55];
 
 /// Dizzy accumulation multiplier per weight class (index by WeightClass as usize).
 /// Light = 1.12x dizzy, Medium = 1.0x, Heavy = 0.85x.
@@ -582,6 +582,7 @@ pub struct BMWorld {
     mode: BMGameMode,
     active_mode: BMGameMode,
     team_mode: bool,
+    solo_practice: bool,
     round_number: u32,
     max_rounds: u32,
     win_target: u32,
@@ -678,9 +679,10 @@ impl BMWorld {
             mode,
             active_mode,
             team_mode: effective_team_mode,
+            solo_practice: false,
             round_number: 0,
             max_rounds,
-            win_target: max_rounds,
+            win_target: max_rounds.max(1),
             round_timer: 0.0,
             round_duration,
             map_id: resolved_map_id,
@@ -1373,7 +1375,7 @@ impl BMWorld {
         if self.phase != BMPhase::Lobby {
             return Err(SimError::Physics("Match already started".into()));
         }
-        if self.players.len() < 2 {
+        if !self.solo_practice && self.players.len() < 2 {
             return Err(SimError::Physics("Need at least 2 players to start".into()));
         }
         self.assign_distinct_spawns(false);
@@ -1393,6 +1395,10 @@ impl BMWorld {
         if win_target > 0 {
             self.win_target = win_target;
         }
+    }
+
+    pub fn set_solo_practice(&mut self, enabled: bool) {
+        self.solo_practice = enabled;
     }
 
     pub fn win_target(&self) -> u32 {
@@ -1828,10 +1834,10 @@ impl BMWorld {
                 current_speed
             };
 
-            let (is_grounded, spine_02_handle) = self
+            let (is_grounded, spine_handle) = self
                 .players
                 .get(&player_id)
-                .map(|p| (p.is_grounded, p.rig.spine_02))
+                .map(|p| (p.is_grounded, p.rig.spine))
                 .unwrap_or((false, body_handle));
             let collider_friction = self
                 .arena_floor_collider
@@ -1864,17 +1870,34 @@ impl BMWorld {
                 (linvel, next)
             };
 
-            if is_grounded && spine_02_handle != body_handle {
-                let accel_xz = Vector3::new(
-                    new_linvel.x - old_linvel.x,
-                    0.0,
-                    new_linvel.z - old_linvel.z,
-                );
-                if accel_xz.magnitude_squared() > 1e-5 {
-                    if let Some(spine_body) = self.rigid_body_set.get_mut(spine_02_handle) {
-                        let lean_torque = Vector3::new(accel_xz.z, 0.0, -accel_xz.x) * 0.18;
-                        spine_body.apply_torque_impulse(lean_torque, true);
+            let accel_xz = Vector3::new(
+                new_linvel.x - old_linvel.x,
+                0.0,
+                new_linvel.z - old_linvel.z,
+            );
+            if accel_xz.magnitude_squared() > 1e-6 {
+                let bone_handles: Option<[RigidBodyHandle; RIG_BONE_COUNT]> =
+                    self.players.get(&player_id).map(|p| p.rig.bones);
+                if let Some(bones) = bone_handles {
+                    for &bh in &bones {
+                        if bh == body_handle {
+                            continue;
+                        }
+                        if let Some(b) = self.rigid_body_set.get_mut(bh) {
+                            let lv = *b.linvel();
+                            b.set_linvel(
+                                Vector3::new(lv.x + accel_xz.x, lv.y, lv.z + accel_xz.z),
+                                true,
+                            );
+                        }
                     }
+                }
+            }
+
+            if is_grounded && spine_handle != body_handle && accel_xz.magnitude_squared() > 1e-5 {
+                if let Some(spine_body) = self.rigid_body_set.get_mut(spine_handle) {
+                    let lean_torque = Vector3::new(accel_xz.z, 0.0, -accel_xz.x) * 0.006;
+                    spine_body.apply_torque_impulse(lean_torque, true);
                 }
             }
 
@@ -1895,15 +1918,13 @@ impl BMWorld {
                                 vel.y = takeoff_vy;
                                 body.set_linvel(vel, true);
                             }
-                            for bh in [
-                                player.rig.spine_01,
-                                player.rig.spine_02,
-                                player.rig.spine_03,
-                                player.rig.head,
-                            ] {
+                            for &bh in &player.rig.bones {
+                                if bh == body_handle {
+                                    continue;
+                                }
                                 if let Some(b) = self.rigid_body_set.get_mut(bh) {
                                     let mut v = *b.linvel();
-                                    v.y = v.y.max(takeoff_vy * 0.65);
+                                    v.y = v.y.max(takeoff_vy * 0.80);
                                     b.set_linvel(v, true);
                                 }
                             }
@@ -1957,11 +1978,11 @@ impl BMWorld {
                     let rig = &player.rig;
                     let collider_handle = rig.colliders[bone_idx::PELVIS];
                     if let Some(col) = self.collider_set.get_mut(collider_handle) {
-                        // Rebuild capsule with new height (same radius, half height when crouching)
+                        // Rebuild pelvis capsule with new height (same radius, half height when crouching)
                         let (half_height, radius) = if player.is_crouching {
-                            (0.12 * CROUCH_HEIGHT_MULT, 0.22) // half height = 0.06, same radius
+                            (0.04 * CROUCH_HEIGHT_MULT, 0.15) // half height = 0.02, same radius
                         } else {
-                            (0.12, 0.22) // Full height
+                            (0.04, 0.15) // Full chibi pelvis height
                         };
                         let new_capsule = SharedShape::capsule_y(half_height, radius);
                         col.set_shape(new_capsule);
@@ -2568,18 +2589,18 @@ impl BMWorld {
             };
             let twist_strength = match mv {
                 CombatMove::ChargedPunch | CombatMove::PunchLHeavy | CombatMove::PunchRHeavy => {
-                    0.14
+                    0.018
                 }
                 CombatMove::Throw
                 | CombatMove::ThrowF
                 | CombatMove::ThrowB
                 | CombatMove::ThrowU
-                | CombatMove::ThrowD => 0.11,
-                CombatMove::PunchL | CombatMove::PunchR => 0.08,
+                | CombatMove::ThrowD => 0.014,
+                CombatMove::PunchL | CombatMove::PunchR => 0.010,
                 _ => 0.0,
             };
             if twist_strength > 0.0 {
-                if let Some(spine_body) = self.rigid_body_set.get_mut(attacker.rig.spine_02) {
+                if let Some(spine_body) = self.rigid_body_set.get_mut(attacker.rig.spine) {
                     spine_body.apply_torque_impulse(
                         Vector3::new(0.0, twist_sign * twist_strength, 0.0),
                         true,
@@ -2676,7 +2697,7 @@ impl BMWorld {
                         * weight_mult;
                     head_body.apply_impulse(head_flinch_impulse, true);
                     let flinch_torque = Vector3::new(force_dir.z, 0.0, -force_dir.x)
-                        * (0.12 * flinch_scale * weight_mult);
+                        * (0.018 * flinch_scale * weight_mult);
                     head_body.apply_torque_impulse(flinch_torque, true);
                 }
             }
@@ -3171,7 +3192,7 @@ impl BMWorld {
                     target_player.rig.forearm_l,
                     target_player.rig.upper_arm_r,
                     target_player.rig.forearm_r,
-                    target_player.rig.spine_03,
+                    target_player.rig.chest,
                     target_player.rig.pelvis,
                 ];
                 let mut target_body_handle = target_player.body_handle;
@@ -3237,7 +3258,7 @@ impl BMWorld {
         // 4. Arena wall / ledge hand latch
         let chest_pos = self
             .rigid_body_set
-            .get(grabber_rig.spine_03)
+            .get(grabber_rig.chest)
             .map(|b| *b.translation())
             .unwrap_or(grabber_pos + Vector3::new(0.0, 0.5, 0.0));
         let fwd = forward_vec_from_yaw(yaw);
@@ -3383,7 +3404,7 @@ impl BMWorld {
                 apply_rig_impulse(
                     &target_rig,
                     &mut self.rigid_body_set,
-                    impulse * 0.55 * throw_weight_mult + spin_impulse,
+                    (impulse * 0.55 + spin_impulse) * throw_weight_mult,
                     0.45,
                 );
                 if let Some(target_body_mut) = self.rigid_body_set.get_mut(target_rig.pelvis) {
@@ -3639,7 +3660,7 @@ impl BMWorld {
             .unwrap_or_else(Vector3::zeros);
         let chest_pos = self
             .rigid_body_set
-            .get(rig.spine_03)
+            .get(rig.chest)
             .map(|b| *b.translation())
             .unwrap_or(pelvis_pos + Vector3::new(0.0, 0.54, 0.0));
 
@@ -4641,7 +4662,7 @@ impl BMWorld {
                     -1.0
                 };
                 if let Some(pelvis) = self.rigid_body_set.get_mut(player.rig.pelvis) {
-                    pelvis.apply_torque_impulse(Vector3::new(sign * 1.4, 0.0, -sign * 1.1), true);
+                    pelvis.apply_torque_impulse(Vector3::new(sign * 0.21, 0.0, -sign * 0.16), true);
                 }
             }
 
@@ -4716,6 +4737,35 @@ impl BMWorld {
                 player.left_grab.is_some(),
                 player.right_grab.is_some(),
             );
+
+            // Chibi leg suspension spring: keeps pelvis cleanly supported at ~0.34m above floor
+            // while standing/running/fighting so small leg colliders don't buckle and drag pelvis,
+            // and drops completely to zero whenever stunned, tumbling, ragdolled, or KO'd.
+            let support = (player.upright_correction * player.muscle_strength).clamp(0.0, 1.0);
+            let is_jumping_up = player.state == BMPlayerState::Jumping
+                && self
+                    .rigid_body_set
+                    .get(player.rig.pelvis)
+                    .is_some_and(|b| b.linvel().y > 0.2);
+            if player.is_grounded && support > 0.25 && !is_jumping_up {
+                let target_offset = if player.is_crouching { 0.22 } else { 0.34 };
+                let target_y =
+                    self.map_config.arena.floor_y + target_offset * player.current_scale.max(0.5);
+                if let Some(pelvis) = self.rigid_body_set.get_mut(player.rig.pelvis) {
+                    let cur_y = pelvis.translation().y;
+                    let vy = pelvis.linvel().y;
+                    let err_y = (target_y - cur_y).clamp(-0.25, 0.25);
+                    if err_y > -0.05 {
+                        // Scale by ~3.1x pelvis mass to support the full ~1.0kg 12-bone rig + 9.81 gravity feedforward.
+                        let effective_mass = pelvis.mass().max(0.1) * 3.1;
+                        let accel_y = (err_y * 280.0 - vy * 28.0 + 9.81).clamp(-15.0, 90.0);
+                        pelvis.apply_impulse(
+                            Vector3::new(0.0, accel_y * effective_mass * FIXED_TIMESTEP, 0.0),
+                            true,
+                        );
+                    }
+                }
+            }
         }
 
         self.check_overstretched_hand_grabs();
@@ -4749,11 +4799,35 @@ impl BMWorld {
             &self.contact_collector,
         );
 
+        // Guard against Rapier impulse-joint / self-collision solver spikes launching ragdolls to infinity.
+        const MAX_RAGDOLL_LINVEL: f32 = 28.0;
+        for player in self.players.values() {
+            for &bh in &player.rig.bones {
+                if let Some(body) = self.rigid_body_set.get_mut(bh) {
+                    let lv = *body.linvel();
+                    let lv_mag = lv.magnitude();
+                    if lv_mag > MAX_RAGDOLL_LINVEL && lv_mag.is_finite() {
+                        body.set_linvel(lv * (MAX_RAGDOLL_LINVEL / lv_mag), false);
+                    }
+                }
+            }
+        }
+
         self.process_contact_force_events();
         self.update_hand_grabs_and_tethers();
         self.update_player_grounded_state();
         self.update_ledge_grab_state();
         self.update_mode_logic();
+        if self.phase == BMPhase::Countdown {
+            for player in self.players.values() {
+                if let Some(pelvis) = self.rigid_body_set.get_mut(player.rig.pelvis) {
+                    let lv = *pelvis.linvel();
+                    let av = *pelvis.angvel();
+                    pelvis.set_linvel(Vector3::new(lv.x * 0.80, lv.y.min(0.5), lv.z * 0.80), true);
+                    pelvis.set_angvel(av * 0.75, true);
+                }
+            }
+        }
         self.update_hazards();
         self.check_eliminations();
         self.update_phase();
@@ -4801,7 +4875,7 @@ impl BMWorld {
                 }
                 let mult = match bone_i {
                     x if x == bone_idx::HEAD => 1.0,
-                    x if x == bone_idx::SPINE_03 => 0.5,
+                    x if x == bone_idx::CHEST => 0.5,
                     _ => continue,
                 };
                 let threshold = if other.is_some() { 2.4 } else { 4.8 };
@@ -4996,7 +5070,7 @@ impl BMWorld {
                     let dist = delta.magnitude();
                     if dist > 1.0 && dist < 12.0 {
                         let dir = delta / dist;
-                        impulses.push((target.rig.spine_03, dir * (22.0 * FIXED_TIMESTEP)));
+                        impulses.push((target.rig.chest, dir * (22.0 * FIXED_TIMESTEP)));
                         impulses.push((target.rig.pelvis, dir * (22.0 * FIXED_TIMESTEP)));
                     }
                 }
@@ -5290,7 +5364,7 @@ impl BMWorld {
                             &self.rigid_body_set,
                             &self.collider_set,
                             &ray,
-                            1.08 * scale,
+                            0.65 * scale,
                             true,
                             filter,
                         )
@@ -5473,13 +5547,15 @@ impl BMWorld {
             &mut self.rigid_body_set,
             &mut self.collider_set,
         );
-        if let Some(zone) = &mut self.knockout_zone {
-            if let Some(wave) = self
-                .hazards
-                .values()
-                .find(|h| h.hazard_type == "wave_surge")
-            {
-                zone.water_level = zone.water_level.max(wave.position.y);
+        if self.phase != BMPhase::Countdown {
+            if let Some(zone) = &mut self.knockout_zone {
+                if let Some(wave) = self
+                    .hazards
+                    .values()
+                    .find(|h| h.hazard_type == "wave_surge")
+                {
+                    zone.water_level = zone.water_level.max(wave.position.y);
+                }
             }
         }
         self.update_ground_item_hazards();
@@ -5766,6 +5842,7 @@ impl BMWorld {
     fn check_eliminations(&mut self) {
         let mut eliminated = Vec::new();
         let floor_y = self.map_config.arena.floor_y;
+        let in_countdown = self.phase == BMPhase::Countdown;
 
         for (player_id, target_player) in &self.players {
             if target_player.state == BMPlayerState::Eliminated
@@ -5776,13 +5853,17 @@ impl BMWorld {
             if let Some(body) = self.rigid_body_set.get(target_player.body_handle) {
                 let pos = body.translation();
                 let out_of_bounds = pos.y < -10.0 || pos.magnitude() > 30.0;
-                let water_knockout = self.knockout_zone.as_ref().is_some_and(|zone| {
-                    zone.water_level > floor_y - 2.5 && pos.y < zone.water_level - 0.15
-                });
-                let ring_shrunk = self.knockout_zone.as_ref().is_some_and(|zone| {
-                    zone.max_x < self.map_config.arena.half_extents[0] - 0.35
-                        || zone.max_z < self.map_config.arena.half_extents[2] - 0.35
-                });
+                let water_knockout = !in_countdown
+                    && !target_player.is_grounded
+                    && self.knockout_zone.as_ref().is_some_and(|zone| {
+                        zone.water_level > floor_y - 2.5
+                            && pos.y < (zone.water_level - 0.15).min(floor_y - 1.5)
+                    });
+                let ring_shrunk = !in_countdown
+                    && self.knockout_zone.as_ref().is_some_and(|zone| {
+                        zone.max_x < self.map_config.arena.half_extents[0] - 0.35
+                            || zone.max_z < self.map_config.arena.half_extents[2] - 0.35
+                    });
                 let ring_knockout = self.active_mode == BMGameMode::PlushieKnockout
                     && ring_shrunk
                     && self.knockout_zone.as_ref().is_some_and(|zone| {
@@ -5904,14 +5985,17 @@ impl BMWorld {
                 let alive_teams: std::collections::BTreeSet<u8> =
                     alive_players.iter().filter_map(|(_, t, _)| *t).collect();
 
+                let min_alive = if self.solo_practice { 0 } else { 1 };
                 let round_ended = if self.active_mode == BMGameMode::GummyCandyRush {
                     self.round_timer <= 0.0
                         || self.candy_rush.team_scores[0] >= 15
                         || self.candy_rush.team_scores[1] >= 15
                 } else if use_team_rules {
-                    alive_count <= 1 || alive_teams.len() <= 1 || self.round_timer <= 0.0
+                    alive_count <= min_alive
+                        || alive_teams.len() <= min_alive
+                        || self.round_timer <= 0.0
                 } else {
-                    alive_count <= 1 || self.round_timer <= 0.0
+                    alive_count <= min_alive || self.round_timer <= 0.0
                 };
 
                 if round_ended {
@@ -6265,9 +6349,8 @@ impl BMWorld {
         } else if grabbed_body == rig.upper_arm_r || grabbed_body == rig.forearm_r {
             Some("right_arm")
         } else if grabbed_body == rig.pelvis
-            || grabbed_body == rig.spine_01
-            || grabbed_body == rig.spine_02
-            || grabbed_body == rig.spine_03
+            || grabbed_body == rig.spine
+            || grabbed_body == rig.chest
         {
             Some("torso")
         } else {
@@ -6522,6 +6605,7 @@ impl BMWorld {
             mode: snap.mode,
             active_mode: snap.active_mode,
             team_mode: snap.team_mode,
+            solo_practice: false,
             round_number: snap.round_number,
             max_rounds: snap.max_rounds,
             win_target: snap.win_target,
@@ -6861,6 +6945,12 @@ mod wasm_bindings {
         pub fn set_win_target(&mut self, win_target: u32) {
             let mut inner = self.inner.lock().unwrap();
             inner.set_win_target(win_target);
+        }
+
+        #[wasm_bindgen]
+        pub fn set_solo_practice(&mut self, enabled: bool) {
+            let mut inner = self.inner.lock().unwrap();
+            inner.set_solo_practice(enabled);
         }
 
         #[wasm_bindgen]

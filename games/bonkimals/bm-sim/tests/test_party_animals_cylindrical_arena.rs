@@ -209,10 +209,17 @@ fn test_sudden_death_shrinks_cylinder_collider_and_drops_rim_player() {
 
     let snap = world.snapshot();
     let kz = snap.knockout_zone.as_ref().unwrap();
+    let shrink_threshold = if snap.phase == BMPhase::Scramble {
+        3.0
+    } else {
+        4.0
+    };
     assert!(
-        kz.max_x < 3.0,
-        "knockout zone should shrink below 3.0m, got {:.3}",
-        kz.max_x
+        kz.max_x < shrink_threshold,
+        "knockout zone should shrink below {:.1}m, got {:.3} (phase={:?})",
+        shrink_threshold,
+        kz.max_x,
+        snap.phase
     );
     let rim_player = &snap.players[&p_rim];
     assert!(

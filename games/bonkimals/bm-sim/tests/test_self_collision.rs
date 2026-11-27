@@ -28,34 +28,18 @@ fn add_test_player(world: &mut BMWorld) -> Uuid {
 }
 
 fn bones_connected(i: usize, j: usize) -> bool {
-    // Check if bones are directly connected by a joint
-    // Simplified: connected if adjacent in hierarchy
     match (i, j) {
-        (0, 1) | (1, 0) => true,     // pelvis <-> spine_01
-        (1, 2) | (2, 1) => true,     // spine_01 <-> spine_02
-        (2, 3) | (3, 2) => true,     // spine_02 <-> spine_03
-        (3, 4) | (4, 3) => true,     // spine_03 <-> neck
-        (4, 5) | (5, 4) => true,     // neck <-> head
-        (3, 6) | (6, 3) => true,     // spine_03 <-> clavicle_l
-        (6, 7) | (7, 6) => true,     // clavicle_l <-> upper_arm_l
-        (7, 8) | (8, 7) => true,     // upper_arm_l <-> forearm_l
-        (8, 9) | (9, 8) => true,     // forearm_l <-> hand_l
-        (3, 10) | (10, 3) => true,   // spine_03 <-> clavicle_r
-        (10, 11) | (11, 10) => true, // clavicle_r <-> upper_arm_r
-        (11, 12) | (12, 11) => true, // upper_arm_r <-> forearm_r
-        (12, 13) | (13, 12) => true, // forearm_r <-> hand_r
-        (0, 14) | (14, 0) => true,   // pelvis <-> thigh_l
-        (14, 15) | (15, 14) => true, // thigh_l <-> shin_l
-        (15, 16) | (16, 15) => true, // shin_l <-> foot_l
-        (16, 17) | (17, 16) => true, // foot_l <-> toe_l
-        (0, 18) | (18, 0) => true,   // pelvis <-> thigh_r
-        (18, 19) | (19, 18) => true, // thigh_r <-> shin_r
-        (19, 20) | (20, 19) => true, // shin_r <-> foot_r
-        (20, 21) | (21, 20) => true, // foot_r <-> toe_r
-        (0, 22) | (22, 0) => true,   // pelvis <-> tail_01
-        (22, 23) | (23, 22) => true, // tail_01 <-> tail_02
-        (5, 24) | (24, 5) => true,   // head <-> ear_l
-        (5, 25) | (25, 5) => true,   // head <-> ear_r
+        (0, 1) | (1, 0) => true,     // pelvis <-> spine
+        (1, 2) | (2, 1) => true,     // spine <-> chest
+        (2, 3) | (3, 2) => true,     // chest <-> head
+        (2, 4) | (4, 2) => true,     // chest <-> upper_arm_l
+        (4, 5) | (5, 4) => true,     // upper_arm_l <-> forearm_l
+        (2, 6) | (6, 2) => true,     // chest <-> upper_arm_r
+        (6, 7) | (7, 6) => true,     // upper_arm_r <-> forearm_r
+        (0, 8) | (8, 0) => true,     // pelvis <-> thigh_l
+        (8, 9) | (9, 8) => true,     // thigh_l <-> shin_l
+        (0, 10) | (10, 0) => true,   // pelvis <-> thigh_r
+        (10, 11) | (11, 10) => true, // thigh_r <-> shin_r
         _ => false,
     }
 }

@@ -65,7 +65,7 @@ fn test_local_match_with_bots_runs_and_emits_events() {
         bot_ids.iter().map(|id| snap.players[id].position).collect()
     };
 
-    for tick in 1..=120u32 {
+    for tick in 1..=240u32 {
         let mut input = ClientInput::new(player_id, tick, tick);
         input.move_x = 1.0;
         input.flags = BMInputFlags::MOVE_RIGHT;
@@ -77,7 +77,7 @@ fn test_local_match_with_bots_runs_and_emits_events() {
 
     let snap = world.snapshot();
 
-    // At least one bot must have moved autonomously
+    // At least one bot must have moved autonomously once Scramble begins
     let any_bot_moved = bot_ids.iter().enumerate().any(|(i, id)| {
         let cur = snap.players[id].position;
         let init = initial_bot_positions[i];
@@ -87,17 +87,17 @@ fn test_local_match_with_bots_runs_and_emits_events() {
     });
     assert!(
         any_bot_moved,
-        "bots must move autonomously during 120 ticks"
+        "bots must move autonomously during 240 ticks (Countdown + Scramble)"
     );
 
-    // Verify 28 valid normalized quaternions for player and all active bots
+    // Verify 12 valid normalized quaternions for player and all active bots
     for id in std::iter::once(player_id).chain(bot_ids.iter().copied()) {
         let ps = &snap.players[&id];
         if let Some(rig_poses) = &ps.rig_poses {
             assert_eq!(
                 rig_poses.len(),
                 RIG_BONE_COUNT,
-                "rig_poses must have 28 quaternions"
+                "rig_poses must have 12 quaternions"
             );
             for (bone_i, q) in rig_poses.iter().enumerate() {
                 assert!(

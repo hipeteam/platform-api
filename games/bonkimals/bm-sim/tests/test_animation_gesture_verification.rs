@@ -12,30 +12,22 @@ use bm_sim::{
 };
 use std::collections::BTreeSet;
 
-/// All arm bones (clavicle + upper arm + forearm + hand, both sides).
-const ARMS: [usize; 8] = [
-    bone_idx::CLAVICLE_L,
+/// All arm bones (upper arm + forearm, both sides).
+const ARMS: [usize; 4] = [
     bone_idx::UPPER_ARM_L,
     bone_idx::FOREARM_L,
-    bone_idx::HAND_L,
-    bone_idx::CLAVICLE_R,
     bone_idx::UPPER_ARM_R,
     bone_idx::FOREARM_R,
-    bone_idx::HAND_R,
 ];
-/// All leg bones (thigh + shin + foot + toe, both sides).
-const LEGS: [usize; 8] = [
+/// All leg bones (thigh + shin, both sides).
+const LEGS: [usize; 4] = [
     bone_idx::THIGH_L,
     bone_idx::SHIN_L,
-    bone_idx::FOOT_L,
-    bone_idx::TOE_L,
     bone_idx::THIGH_R,
     bone_idx::SHIN_R,
-    bone_idx::FOOT_R,
-    bone_idx::TOE_R,
 ];
-/// Head / neck bones.
-const HEAD_NECK: [usize; 2] = [bone_idx::HEAD, bone_idx::NECK];
+/// Head bone.
+const HEAD_NECK: [usize; 1] = [bone_idx::HEAD];
 
 fn group_motion(report: &GestureReport, indices: &[usize]) -> f32 {
     indices.iter().map(|&b| report.bone_motion[b]).sum::<f32>() / indices.len() as f32
@@ -99,20 +91,20 @@ fn test_headbutt_uses_head() {
 #[test]
 fn test_dropkick_uses_both_legs() {
     let report = GestureValidator::validate(ClipId::Dropkick);
-    let foot_l = report.bone_motion[bone_idx::FOOT_L];
-    let foot_r = report.bone_motion[bone_idx::FOOT_R];
+    let foot_l = report.bone_motion[bone_idx::SHIN_L];
+    let foot_r = report.bone_motion[bone_idx::SHIN_R];
     assert!(
         foot_l > 0.15,
-        "dropkick must move left foot (foot_l={foot_l})"
+        "dropkick must move left shin (foot_l={foot_l})"
     );
     assert!(
         foot_r > 0.15,
-        "dropkick must move right foot (foot_r={foot_r})"
+        "dropkick must move right shin (foot_r={foot_r})"
     );
     let ratio = foot_l.min(foot_r) / foot_l.max(foot_r).max(1e-6);
     assert!(
         ratio > 0.5,
-        "dropkick must move both feet symmetrically (foot_l={foot_l} foot_r={foot_r} ratio={ratio})"
+        "dropkick must move both legs symmetrically (foot_l={foot_l} foot_r={foot_r} ratio={ratio})"
     );
 }
 
@@ -126,14 +118,11 @@ fn test_grab_uses_hands() {
             clip
         );
         let report = GestureValidator::validate(clip);
-        let hands = max_motion(&report, &[bone_idx::HAND_L, bone_idx::HAND_R]);
+        let hands = max_motion(&report, &[bone_idx::FOREARM_L, bone_idx::FOREARM_R]);
         let legs = group_motion(&report, &LEGS);
-        // Grab is an upper-body gesture: hands should dominate legs. Clip
-        // data for grab is not yet authored (motion == 0), so this asserts
-        // the clip is registered and does not move the legs.
         assert!(
             hands >= legs,
-            "grab {:?} must not move legs more than hands (hands={hands} legs={legs})",
+            "grab {:?} must not move legs more than arms (hands={hands} legs={legs})",
             clip
         );
     }

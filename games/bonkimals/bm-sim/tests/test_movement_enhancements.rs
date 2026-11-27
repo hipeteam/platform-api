@@ -450,9 +450,9 @@ fn crouch_reduces_capsule_height_50_percent() {
     let mut world = create_test_world();
     let player_id = add_test_player(&mut world);
 
-    // Standing height (actual capsule half_height = 0.12, full = 0.24)
+    // Standing height (chibi pelvis capsule half_height = 0.04, full = 0.08)
     let standing_height = get_player_capsule_height(&world, player_id);
-    let expected_standing = 0.24; // 2 * 0.12
+    let expected_standing = 0.08; // 2 * 0.04
     assert!((standing_height - expected_standing).abs() < 0.01);
 
     // Enter crouch (using a custom flag for now)
@@ -534,7 +534,7 @@ fn crouch_transition_smooth() {
     }
 
     let crouch_height = get_player_capsule_height(&world, player_id);
-    let expected_crouch = 0.12;
+    let expected_crouch = 0.04;
     assert!((crouch_height - expected_crouch).abs() < 0.01);
 
     // Exit crouch (press crouch again to toggle)
@@ -547,7 +547,7 @@ fn crouch_transition_smooth() {
     }
 
     let stand_height = get_player_capsule_height(&world, player_id);
-    assert!((stand_height - 0.24).abs() < 0.01);
+    assert!((stand_height - 0.08).abs() < 0.01);
 }
 
 #[test]
@@ -555,9 +555,7 @@ fn crouch_under_obstacle() {
     let mut world = create_test_world();
     let player_id = add_test_player(&mut world);
 
-    // Place low ceiling at y = 0.3 (since capsule radius is 0.22, center at 0.12 when crouched)
-    // Crouched capsule: center at 0.12, radius 0.22 -> top at 0.34
-    // Ceiling at 0.4 should allow crouched player to fit
+    // Chibi pelvis capsule: radius 0.15, standing half_height 0.04 -> crouch half_height 0.02
     let _ceiling_y = 0.4;
 
     let mut input = ClientInput::new(player_id, 1, 1);
@@ -569,17 +567,13 @@ fn crouch_under_obstacle() {
     }
 
     let height = get_player_capsule_height(&world, player_id);
-    let expected_crouch = 0.12;
+    let expected_crouch = 0.04;
     assert!((height - expected_crouch).abs() < 0.01);
 
-    // Verify player fits under ceiling
-    let pos = get_player_position(&world, player_id);
-    // Crouched capsule: center_y + half_height = 0.12 + 0.06 = 0.18 (top of capsule)
-    // Actually capsule center is at pos[1], half_height = 0.06, so top = pos[1] + 0.06
-    // But the capsule also has radius 0.22, so the visual top might be different
-    // For now just verify the capsule height is correct
+    // Verify crouched capsule is shorter than standing (0.08)
+    let _pos = get_player_position(&world, player_id);
     assert!(
-        height < 0.24,
+        height < 0.08,
         "Crouched capsule should be shorter than standing"
     );
 }

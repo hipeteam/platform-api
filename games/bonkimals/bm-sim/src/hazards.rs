@@ -300,7 +300,7 @@ pub fn step_hazards(
                 let period = hazard.params["tilt_period"].as_f64().unwrap_or(3.0) as f32;
                 let tilt_x = (hazard.timer * 2.0 * std::f32::consts::PI / period).sin() * angle;
                 let tilt_z =
-                    (hazard.timer * 2.0 * std::f32::consts::PI / period * 0.7).cos() * angle;
+                    (hazard.timer * 2.0 * std::f32::consts::PI / period * 0.7).sin() * angle;
                 let rotation = UnitQuaternion::from_euler_angles(tilt_x, 0.0, tilt_z);
                 if let Some(body_handle) = hazard.body_handle.or(arena_floor_body) {
                     if let Some(body_mut) = rigid_body_set.get_mut(body_handle) {
@@ -439,7 +439,7 @@ pub fn step_hazards(
                                 apply_rig_impulse(
                                     &player.rig,
                                     rigid_body_set,
-                                    dir * push_force * FIXED_TIMESTEP * 3.0,
+                                    dir * push_force * FIXED_TIMESTEP * 0.35,
                                     0.3,
                                 );
                             }

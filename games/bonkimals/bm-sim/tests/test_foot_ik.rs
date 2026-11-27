@@ -38,8 +38,8 @@ fn add_test_player(world: &mut BMWorld) -> Uuid {
 
 fn get_foot_bone_idx(foot: Foot) -> usize {
     match foot {
-        Foot::Left => bone_idx::FOOT_L,
-        Foot::Right => bone_idx::FOOT_R,
+        Foot::Left => bone_idx::SHIN_L,
+        Foot::Right => bone_idx::SHIN_R,
     }
 }
 
@@ -65,7 +65,7 @@ fn compute_foot_ik(world: &BMWorld, player_id: Uuid, foot: Foot) -> FootIKResult
 
     // Get foot and ankle positions using public API
     let positions = world.player_rig_positions(player_id).unwrap_or_default();
-    if positions.len() < 28 {
+    if positions.len() < 12 {
         return FootIKResult {
             enabled: false,
             target_position: Vector3::zeros(),

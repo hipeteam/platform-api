@@ -218,8 +218,8 @@ fn test_heavy_punch_applies_head_flinch_impulse_along_hit_direction() {
         .player_bone_velocities(victim_id, bone_idx::HEAD)
         .expect("victim head bone velocities");
     let (_, attacker_spine_angvel) = world
-        .player_bone_velocities(attacker_id, bone_idx::SPINE_02)
-        .expect("attacker spine_02 bone velocities");
+        .player_bone_velocities(attacker_id, bone_idx::SPINE)
+        .expect("attacker spine bone velocities");
 
     assert!(
         victim_head_linvel.x > 1.5,

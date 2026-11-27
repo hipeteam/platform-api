@@ -20,36 +20,20 @@ pub use progression::{
     EMOTE_WHEEL_SLOTS, XP_PER_TIER,
 };
 
-pub const RIG_BONE_COUNT: usize = 28;
+pub const RIG_BONE_COUNT: usize = 12;
 pub const RIG_BONE_NAMES: [&str; RIG_BONE_COUNT] = [
     "pelvis",      // 0
-    "spine_01",    // 1
-    "spine_02",    // 2
-    "spine_03",    // 3
-    "neck",        // 4
-    "head",        // 5
-    "clavicle_l",  // 6
-    "upper_arm_l", // 7
-    "forearm_l",   // 8
-    "hand_l",      // 9
-    "clavicle_r",  // 10
-    "upper_arm_r", // 11
-    "forearm_r",   // 12
-    "hand_r",      // 13
-    "thigh_l",     // 14
-    "shin_l",      // 15
-    "foot_l",      // 16
-    "toe_l",       // 17
-    "thigh_r",     // 18
-    "shin_r",      // 19
-    "foot_r",      // 20
-    "toe_r",       // 21
-    "tail_01",     // 22
-    "tail_02",     // 23
-    "ear_l",       // 24
-    "ear_r",       // 25
-    "reserved_26", // 26 - reserved for finger metacarpals
-    "reserved_27", // 27 - reserved for finger metacarpals
+    "spine",       // 1
+    "chest",       // 2
+    "head",        // 3
+    "upper_arm_l", // 4
+    "forearm_l",   // 5
+    "upper_arm_r", // 6
+    "forearm_r",   // 7
+    "thigh_l",     // 8
+    "shin_l",      // 9
+    "thigh_r",     // 10
+    "shin_r",      // 11
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, Default)]
