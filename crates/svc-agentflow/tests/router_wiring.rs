@@ -806,6 +806,51 @@ async fn live_sse_and_websocket_stream_filtered_dag_events_in_dependency_order()
     server.abort();
 }
 
+/// Test that `ensure_default_ai_hub_provider` is idempotent - calling it
+/// multiple times creates at most one provider record.
+/// Requires TEST_DATABASE_URL to be set.
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL pointing at a disposable PostgreSQL database"]
+async fn ensure_default_ai_hub_provider_is_idempotent() {
+    use sqlx::postgres::PgPoolOptions;
+    use svc_agentflow::api::repo::{ensure_default_ai_hub_provider, list_providers};
+
+    let Some(url) = std::env::var("TEST_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+    else {
+        eprintln!("skipping: TEST_DATABASE_URL not set");
+        return;
+    };
+
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await
+        .expect("connect to test database");
+
+    // First call - should create the provider
+    let p1 = ensure_default_ai_hub_provider(&pool)
+        .await
+        .expect("first call succeeds");
+    assert!(p1.is_some(), "first call should create provider");
+    let id1 = p1.unwrap().id;
+
+    // Second call - should return the same provider (idempotent)
+    let p2 = ensure_default_ai_hub_provider(&pool)
+        .await
+        .expect("second call succeeds");
+    assert!(p2.is_some(), "second call should return provider");
+    let id2 = p2.unwrap().id;
+
+    assert_eq!(id1, id2, "both calls should return the same provider id");
+
+    // Verify only one provider exists with type=ai-hub
+    let all = list_providers(&pool).await.expect("list providers");
+    let ai_hub_count = all.iter().filter(|p| p.type_ == "ai-hub").count();
+    assert_eq!(ai_hub_count, 1, "exactly one ai-hub provider should exist");
+}
+
 trait PipeExt: Sized {
     fn pipe<U>(self, f: impl FnOnce(Self) -> U) -> U {
         f(self)

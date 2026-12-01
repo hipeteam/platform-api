@@ -130,11 +130,11 @@
 - Sửa: `crates/svc-agentflow/src/api/repo.rs` (hàm `ensure_default_ai_hub_provider`), `routes.rs` (gọi khi list providers lần đầu)
 - Sửa (platform-web): `src/features/agentflow/components/ProviderFormDialog.tsx`, `types.ts`, `schemas.ts` (+ `schemas.test.ts`)
 
-- [ ] **Bước 1: Test fail:** `ensure_default_ai_hub_provider_is_idempotent` (gọi 2 lần → 1 bản ghi); Vitest `schemas.test.ts › accepts type "ai-hub" without api key`.
-- [ ] **Bước 2:** Chạy → FAIL.
-- [ ] **Bước 3:** Triển khai; UI: khi `type=ai-hub` ẩn ô key/base URL, hiện ghi chú "đi qua AI Hub".
-- [ ] **Bước 4:** `cargo test -p svc-agentflow`; `cd ../platform-web && npm run verify:changed -- --scope=agentflow` → PASS.
-- [ ] **Bước 5:** Commit cả hai repo (mỗi repo 1 commit).
+- [x] **Bước 1: Test fail:** `ensure_default_ai_hub_provider_is_idempotent` (gọi 2 lần → 1 bản ghi); Vitest `schemas.test.ts › accepts type "ai-hub" without api key`.
+- [x] **Bước 2:** Chạy → FAIL.
+- [x] **Bước 3:** Triển khai; UI: khi `type=ai-hub` ẩn ô key/base URL, hiện ghi chú "đi qua AI Hub".
+- [x] **Bước 4:** `cargo test -p svc-agentflow`; `cd ../platform-web && npm run verify:changed -- --scope=agentflow` → PASS.
+- [x] **Bước 5:** Commit cả hai repo (mỗi repo 1 commit).
 
 ### Cổng Review/Audit Phase 1
 - Review: `code-review` skill trên diff; kiểm tra tương thích ngược provider cũ.

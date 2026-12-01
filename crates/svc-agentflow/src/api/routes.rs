@@ -389,22 +389,67 @@ crud_handlers!(
     repo::delete_workflow
 );
 
-crud_handlers!(
-    list_providers,
-    create_provider,
-    get_provider,
-    update_provider,
-    delete_provider,
-    AfProviderInput,
-    AfProviderPatch,
-    repo::list_providers,
-    repo::create_provider,
-    repo::get_provider,
-    repo::patch_provider,
-    repo::delete_provider
-);
+    // Custom list_providers that ensures the default AI Hub provider exists first
+    async fn list_providers(_auth: IdentityAuth, State(state): State<AgentFlowState>) -> Response {
+        if let Err(e) = repo::ensure_default_ai_hub_provider(&state.pool).await {
+            return db_error(e);
+        }
+        match repo::list_providers(&state.pool).await {
+            Ok(rows) => Json(rows).into_response(),
+            Err(e) => db_error(e),
+        }
+    }
 
-crud_handlers!(
+    // Manual CRUD handlers for providers (create, get, update, delete)
+    async fn create_provider(
+        _auth: AdminAuth,
+        State(state): State<AgentFlowState>,
+        Json(body): Json<AfProviderInput>,
+    ) -> Response {
+        match repo::create_provider(&state.pool, &body).await {
+            Ok(row) => (StatusCode::CREATED, Json(row)).into_response(),
+            Err(e) => db_error(e),
+        }
+    }
+
+    async fn get_provider(
+        _auth: IdentityAuth,
+        State(state): State<AgentFlowState>,
+        Path(id): Path<Uuid>,
+    ) -> Response {
+        match repo::get_provider(&state.pool, id).await {
+            Ok(Some(row)) => Json(row).into_response(),
+            Ok(None) => not_found(),
+            Err(e) => db_error(e),
+        }
+    }
+
+    async fn update_provider(
+        _auth: AdminAuth,
+        State(state): State<AgentFlowState>,
+        Path(id): Path<Uuid>,
+        Json(body): Json<AfProviderPatch>,
+    ) -> Response {
+        match repo::patch_provider(&state.pool, id, &body).await {
+            Ok(Some(row)) => Json(row).into_response(),
+            Ok(None) => not_found(),
+            Err(e) => db_error(e),
+        }
+    }
+
+    async fn delete_provider(
+        _auth: AdminAuth,
+        State(state): State<AgentFlowState>,
+        Path(id): Path<Uuid>,
+    ) -> Response {
+        match repo::delete_provider(&state.pool, id).await {
+            Ok(true) => StatusCode::NO_CONTENT.into_response(),
+            Ok(false) => not_found(),
+            Err(e) => db_error(e),
+        }
+    }
+
+    crud_handlers!(
     list_workspaces,
     create_workspace,
     get_workspace,

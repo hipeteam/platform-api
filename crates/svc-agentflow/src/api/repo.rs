@@ -281,6 +281,27 @@ pub async fn delete_provider(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Erro
     Ok(r.rows_affected() > 0)
 }
 
+/// Ensure the default "AI Hub" provider exists. Idempotent: calling multiple
+/// times creates at most one record.
+pub async fn ensure_default_ai_hub_provider(pool: &PgPool) -> Result<Option<AfProvider>, sqlx::Error> {
+    let existing = sqlx::query_as::<_, AfProvider>(
+        "SELECT * FROM agentflow_providers WHERE \"type\" = 'ai-hub' LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    if let Some(p) = existing {
+        return Ok(Some(p));
+    }
+    // Create the default AI Hub provider
+    let input = AfProviderInput {
+        name: "AI Hub".to_string(),
+        type_: "ai-hub".to_string(),
+        config_schema: serde_json::json!({}),
+        enabled: true,
+    };
+    create_provider(pool, &input).await.map(Some)
+}
+
 // ---------------------------------------------------------------------------
 // Runtimes
 // ---------------------------------------------------------------------------
