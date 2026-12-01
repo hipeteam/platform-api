@@ -31,7 +31,12 @@ pub fn sanitize_description(s: &str) -> String {
     let mut out: String = s.chars().filter(|c| !c.is_control()).collect();
     const MAX: usize = 256;
     if out.len() > MAX {
+        // Truncate at character boundary (not byte boundary) to avoid UTF-8 issues
         out.truncate(MAX);
+        // Ensure we don't cut in the middle of a multi-byte character
+        while !out.is_ascii() && !out.is_char_boundary(out.len()) {
+            out.pop();
+        }
     }
     out
 }

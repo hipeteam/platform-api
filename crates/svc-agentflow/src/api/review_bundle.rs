@@ -495,13 +495,15 @@ mod tests {
     #[test]
     fn bundle_output_excludes_private_key_material() {
         // Simulate the exact probe from CR-03
-        let diff = "diff --git a/.ssh/id_rsa b/.ssh/id_rsa\n"
-            + "--- a/.ssh/id_rsa\n"
-            + "+++ b/.ssh/id_rsa\n"
-            + "@@ -0,0 +1,3 @@\n"
-            + "+-----BEGIN OPENSSH PRIVATE KEY-----\n"
-            + "+FAKE-PRIVATE-MATERIAL\n"
-            + "+-----END OPENSSH PRIVATE KEY-----\n";
+        let diff = concat!(
+            "diff --git a/.ssh/id_rsa b/.ssh/id_rsa\n",
+            "--- a/.ssh/id_rsa\n",
+            "+++ b/.ssh/id_rsa\n",
+            "@@ -0,0 +1,3 @@\n",
+            "+-----BEGIN OPENSSH PRIVATE KEY-----\n",
+            "+FAKE-PRIVATE-MATERIAL\n",
+            "+-----END OPENSSH PRIVATE KEY-----\n",
+        );
         let bundle = build(diff, &[], None);
         // Path should be excluded
         assert!(!bundle.markdown.contains(".ssh/id_rsa"), "PRIVATE_KEY_PATH_INCLUDED should be false");
