@@ -11,6 +11,7 @@ use tokio::time::timeout;
 const DEFAULT_ALLOWLIST: &[&str] = &["cargo", "git", "npm", "npx", "node", "rustfmt"];
 
 const SHELL_METACHARACTERS: &[&str] = &[
+    "&",
     "&&",
     "||",
     "|",
