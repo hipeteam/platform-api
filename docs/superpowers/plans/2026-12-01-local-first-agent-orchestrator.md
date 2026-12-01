@@ -434,7 +434,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 | Phase | Nội dung | Trạng thái | Commit cuối |
 |---|---|---|---|
-| 0 | ToS matrix + spike tool passthrough | ☑ | b8d21c4 |
+| 0 | ToS matrix + spike tool passthrough | ☐ (Chờ user duyệt ToS matrix) | bf76f33 |
 | 1 | AgentFlow qua AI Hub | ☑ | a7137d6 (api) / 6ff40b4 (web) |
 | 2 | Giao thức & queue lease | ☐ | |
 | 3 | Daemon an toàn | ☐ | |
