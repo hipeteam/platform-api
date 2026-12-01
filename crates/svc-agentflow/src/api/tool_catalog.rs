@@ -55,6 +55,8 @@ pub(super) fn tool_name(kind: ToolKind) -> &'static str {
         ToolKind::WorktreeCreate => "worktree_create",
         ToolKind::WorktreeRemove => "worktree_remove",
         ToolKind::Verify => "verify",
+        ToolKind::OpenIde => "open_ide",
+        ToolKind::BuildReviewBundle => "build_review_bundle",
         ToolKind::McpCall => "mcp_call",
     }
 }

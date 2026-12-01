@@ -406,6 +406,257 @@ pub async fn delete_runtime(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error
     Ok(r.rows_affected() > 0)
 }
 
+// ---------------------------------------------------------------------------
+// Worktrees (Phase 6)
+// ---------------------------------------------------------------------------
+
+pub async fn create_worktree(
+    pool: &PgPool,
+    input: &WorktreeInput,
+) -> Result<Worktree, sqlx::Error> {
+    sqlx::query_as::<_, Worktree>(
+        "INSERT INTO agentflow_worktrees \
+         (runtime_id, repo_path, worktree_path, branch, slug, status, dirty, created_at, updated_at) \
+         VALUES ($1,$2,$3,$4,$5,'active',FALSE,NOW(),NOW()) RETURNING *",
+    )
+    .bind(input.runtime_id)
+    .bind(&input.repo_path)
+    .bind(&input.worktree_path)
+    .bind(&input.branch)
+    .bind(&input.slug)
+    .fetch_one(pool)
+    .await
+}
+
+pub async fn list_worktrees(pool: &PgPool) -> Result<Vec<Worktree>, sqlx::Error> {
+    sqlx::query_as::<_, Worktree>("SELECT * FROM agentflow_worktrees ORDER BY created_at DESC")
+        .fetch_all(pool)
+        .await
+}
+
+pub async fn get_worktree(pool: &PgPool, id: Uuid) -> Result<Option<Worktree>, sqlx::Error> {
+    sqlx::query_as::<_, Worktree>("SELECT * FROM agentflow_worktrees WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn update_worktree(
+    pool: &PgPool,
+    id: Uuid,
+    input: &WorktreeInput,
+) -> Result<Option<Worktree>, sqlx::Error> {
+    sqlx::query_as::<_, Worktree>(
+        "UPDATE agentflow_worktrees SET \
+         repo_path=$3, worktree_path=$4, branch=$5, slug=$6, updated_at=NOW() \
+         WHERE id=$1 AND runtime_id=$2 RETURNING *",
+    )
+    .bind(id)
+    .bind(input.runtime_id)
+    .bind(&input.repo_path)
+    .bind(&input.worktree_path)
+    .bind(&input.branch)
+    .bind(&input.slug)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn delete_worktree(pool: &PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    let r = sqlx::query("DELETE FROM agentflow_worktrees WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(r.rows_affected() > 0)
+}
+
+pub async fn set_worktree_dirty(
+    pool: &PgPool,
+    id: Uuid,
+    dirty: bool,
+) -> Result<Option<Worktree>, sqlx::Error> {
+    sqlx::query_as::<_, Worktree>(
+        "UPDATE agentflow_worktrees SET dirty = $2, updated_at = NOW() WHERE id = $1 RETURNING *",
+    )
+    .bind(id)
+    .bind(dirty)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn create_review_bundle(
+    pool: &PgPool,
+    worktree_id: Uuid,
+    markdown: &str,
+    bytes: usize,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO agentflow_review_bundles (worktree_id, markdown, bytes) \
+         VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(worktree_id)
+    .bind(markdown)
+    .bind(bytes as i64)
+    .fetch_one(pool)
+    .await
+}
+
+pub async fn create_worktree_action(
+    pool: &PgPool,
+    worktree_id: Uuid,
+    kind: &str,
+    args: &Value,
+    timeout_secs: u32,
+) -> Result<Option<WorktreeAction>, sqlx::Error> {
+    sqlx::query_as::<_, WorktreeAction>(
+        "INSERT INTO agentflow_worktree_actions \
+         (runtime_id, worktree_id, kind, worktree_path, args_json, timeout_secs) \
+         SELECT runtime_id, id, $2, worktree_path, $3, $4 \
+         FROM agentflow_worktrees WHERE id = $1 AND status = 'active' \
+         RETURNING id, runtime_id, worktree_id, kind, status, args_json, result_json, error, \
+                   created_at, started_at, completed_at",
+    )
+    .bind(worktree_id)
+    .bind(kind)
+    .bind(args)
+    .bind(i32::try_from(timeout_secs).unwrap_or(300))
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn get_worktree_action(
+    pool: &PgPool,
+    worktree_id: Uuid,
+    action_id: Uuid,
+) -> Result<Option<WorktreeAction>, sqlx::Error> {
+    sqlx::query_as::<_, WorktreeAction>(
+        "SELECT id, runtime_id, worktree_id, kind, status, args_json, result_json, error, \
+                created_at, started_at, completed_at \
+         FROM agentflow_worktree_actions WHERE worktree_id = $1 AND id = $2",
+    )
+    .bind(worktree_id)
+    .bind(action_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn get_worktree_action_by_id(
+    pool: &PgPool,
+    action_id: Uuid,
+) -> Result<Option<WorktreeAction>, sqlx::Error> {
+    sqlx::query_as::<_, WorktreeAction>(
+        "SELECT id, runtime_id, worktree_id, kind, status, args_json, result_json, error, \
+                created_at, started_at, completed_at \
+         FROM agentflow_worktree_actions WHERE id = $1",
+    )
+    .bind(action_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn set_worktree_verify_result(
+    pool: &PgPool,
+    worktree_id: Uuid,
+    status: &str,
+    result: &Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE agentflow_worktrees SET verify_status = $2, verify_result_json = $3, \
+                verify_updated_at = NOW(), updated_at = NOW() WHERE id = $1",
+    )
+    .bind(worktree_id)
+    .bind(status)
+    .bind(result)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn complete_worktree_action(
+    pool: &PgPool,
+    action_id: Uuid,
+    runtime_id: Uuid,
+    succeeded: bool,
+    result: Option<&Value>,
+    error: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let status = if succeeded { "succeeded" } else { "failed" };
+    let update = sqlx::query(
+        "UPDATE agentflow_worktree_actions SET status = $3, result_json = $4, error = $5, \
+                completed_at = NOW(), lease_expires_at = NULL \
+         WHERE id = $1 AND runtime_id = $2 AND claimed_by = $2 AND status = 'running'",
+    )
+    .bind(action_id)
+    .bind(runtime_id)
+    .bind(status)
+    .bind(result)
+    .bind(error)
+    .execute(pool)
+    .await?;
+    Ok(update.rows_affected() == 1)
+}
+
+pub async fn claim_worktree_actions(
+    pool: &PgPool,
+    runtime_id: Uuid,
+    max: u8,
+    lease: std::time::Duration,
+) -> Result<Vec<af_protocol::WorktreeAction>, sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct ClaimedAction {
+        id: Uuid,
+        runtime_id: Uuid,
+        worktree_id: Uuid,
+        kind: String,
+        worktree_path: String,
+        args_json: Value,
+        timeout_secs: i32,
+    }
+
+    let rows = sqlx::query_as::<_, ClaimedAction>(
+        "WITH candidates AS ( \
+             SELECT id FROM agentflow_worktree_actions \
+             WHERE runtime_id = $1 AND (status = 'pending' OR \
+                 (status = 'running' AND lease_expires_at < NOW())) \
+             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $2 \
+         ), claimed AS ( \
+             UPDATE agentflow_worktree_actions AS action \
+             SET status = 'running', claimed_by = $1, \
+                 lease_expires_at = NOW() + ($3 * INTERVAL '1 second'), \
+                 started_at = COALESCE(started_at, NOW()) \
+             FROM candidates WHERE action.id = candidates.id \
+             RETURNING action.id, action.runtime_id, action.worktree_id, action.kind, \
+                       action.worktree_path, action.args_json, action.timeout_secs \
+         ) \
+         SELECT id, runtime_id, worktree_id, kind, worktree_path, args_json, timeout_secs \
+         FROM claimed ORDER BY id",
+    )
+    .bind(runtime_id)
+    .bind(i64::from(max))
+    .bind(lease.as_secs() as i64)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            let kind = match row.kind.as_str() {
+                "verify" => af_protocol::WorktreeActionKind::Verify,
+                "build_review_bundle" => af_protocol::WorktreeActionKind::BuildReviewBundle,
+                "open_ide" => af_protocol::WorktreeActionKind::OpenIde,
+                _ => return Err(sqlx::Error::Protocol("invalid worktree action kind".into())),
+            };
+            Ok(af_protocol::WorktreeAction {
+                id: row.id,
+                runtime_id: row.runtime_id,
+                worktree_id: row.worktree_id,
+                kind,
+                worktree_path: row.worktree_path,
+                args: row.args_json,
+                timeout_secs: u32::try_from(row.timeout_secs).unwrap_or(300),
+            })
+        })
+        .collect()
+}
+
 pub async fn heartbeat_runtime(
     pool: &PgPool,
     id: Uuid,
@@ -427,7 +678,7 @@ pub async fn pair_runtime_by_id(
     pool: &PgPool,
     id: Uuid,
     pairing_token: Option<&str>,
-) -> Result<Option<Runtime>, sqlx::Error> {
+) -> Result<Option<(Runtime, String)>, sqlx::Error> {
     let raw_token = pairing_token
         .filter(|s| !s.trim().is_empty())
         .map(ToString::to_string)
@@ -438,18 +689,19 @@ pub async fn pair_runtime_by_id(
          SET pairing_token_hash=$2, status='connected', last_heartbeat=NOW(), updated_at=NOW() \
          WHERE id=$1 RETURNING {RUNTIME_COLS}"
     );
-    sqlx::query_as::<_, Runtime>(&sql)
+    let runtime = sqlx::query_as::<_, Runtime>(&sql)
         .bind(id)
         .bind(token_hash)
         .fetch_optional(pool)
-        .await
+        .await?;
+    Ok(runtime.map(|runtime| (runtime, raw_token)))
 }
 
 pub async fn pair_or_create_runtime(
     pool: &PgPool,
     name: &str,
     pairing_token: Option<&str>,
-) -> Result<Runtime, sqlx::Error> {
+) -> Result<(Runtime, String), sqlx::Error> {
     let trimmed = if name.trim().is_empty() {
         "local-windows"
     } else {
@@ -468,7 +720,7 @@ pub async fn pair_or_create_runtime(
         }
     }
 
-    let (runtime, _raw_token) = create_runtime(
+    create_runtime(
         pool,
         &RuntimeInput {
             name: trimmed.to_string(),
@@ -476,8 +728,7 @@ pub async fn pair_or_create_runtime(
             pairing_token: pairing_token.map(ToString::to_string),
         },
     )
-    .await?;
-    Ok(runtime)
+    .await
 }
 
 // ---------------------------------------------------------------------------

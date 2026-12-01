@@ -494,12 +494,30 @@ pub async fn execute_non_streaming(
     request_id: &str,
     request: ChatRequest,
 ) -> Result<ExecutionSuccess, (StatusCode, String)> {
+    execute_non_streaming_with_policy(state, workspace_id, request_id, request, false).await
+}
+
+fn terminal_provider_error_status(error: &ProviderError) -> StatusCode {
+    if matches!(error, ProviderError::RateLimited(_)) {
+        StatusCode::TOO_MANY_REQUESTS
+    } else {
+        StatusCode::BAD_GATEWAY
+    }
+}
+
+pub async fn execute_non_streaming_with_policy(
+    state: &AiHubState,
+    workspace_id: i32,
+    request_id: &str,
+    request: ChatRequest,
+    disable_failover: bool,
+) -> Result<ExecutionSuccess, (StatusCode, String)> {
     let targets = prepare_execution(state, workspace_id, &request.model).await?;
     let multi_target = targets.len() > 1;
     let mut last_error = "All providers failed".to_string();
 
     for (provider, target_model) in &targets {
-        let (candidates, allow_failover) =
+        let (candidates, candidates_allow_failover) =
             match select_account_candidates(state, workspace_id, provider, multi_target).await {
                 Ok(v) => v,
                 Err(msg) => {
@@ -507,6 +525,7 @@ pub async fn execute_non_streaming(
                     continue;
                 }
             };
+        let allow_failover = candidates_allow_failover && !disable_failover;
         let pricing = repo::get_model_pricing(&state.pool, provider.id, target_model).await;
         // Context-window enforcement: skip this provider if the request likely
         // exceeds the catalogued context limit (prompt estimate + 500-token output buffer).
@@ -591,7 +610,7 @@ pub async fn execute_non_streaming(
                     .await;
                     last_error = msg;
                     if !can_failover || !allow_failover {
-                        return Err((StatusCode::BAD_GATEWAY, last_error));
+                        return Err((terminal_provider_error_status(&err), last_error));
                     }
                 }
             }
@@ -711,9 +730,14 @@ async fn chat_completions(
     };
     let request_id = extract_request_id(&headers);
     let client_meta = extract_client_meta(&headers);
+    let disable_failover = headers
+        .get("x-agentflow-no-failover")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
     token_saver::apply_from_headers_and_request(&headers, &mut request);
 
-    if request.stream {
+    return if request.stream {
         match execute_streaming_raw(&state, workspace_id, &request_id, request).await {
             Ok((stream, mut meta)) => {
                 meta.client_meta = Some(client_meta);
@@ -725,9 +749,36 @@ async fn chat_completions(
             Err((status, msg)) => error_response(status, msg),
         }
     } else {
-        match execute_non_streaming(&state, workspace_id, &request_id, request).await {
+        match execute_non_streaming_with_policy(
+            &state,
+            workspace_id,
+            &request_id,
+            request,
+            disable_failover,
+        )
+        .await
+        {
             Ok(exec) => Json(exec.response).into_response(),
             Err((status, msg)) => error_response(status, msg),
         }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_rate_limit_keeps_http_429() {
+        assert_eq!(
+            terminal_provider_error_status(&ProviderError::RateLimited(
+                "provider quota exhausted".to_string()
+            )),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            terminal_provider_error_status(&ProviderError::Server("upstream failure".to_string())),
+            StatusCode::BAD_GATEWAY
+        );
     }
 }

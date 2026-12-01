@@ -24,6 +24,7 @@ use uuid::Uuid;
 pub use super::loop_guard::LoopLimits;
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
+const MODEL_REVIEW_TOKEN_CAP: usize = 16_000;
 
 #[derive(Debug, Clone)]
 pub struct QueuedToolCall {
@@ -298,12 +299,21 @@ pub async fn run(ctx: &LoopCtx<'_>, limits: LoopLimits) -> Result<Value, String>
         if ctx.cancel_flag.load(Ordering::SeqCst) {
             return Err("Run cancelled".to_string());
         }
-        let turn = llm_client::chat_turn(
+        if ctx.step_key == "model_review" {
+            let estimated_tokens = estimate_prompt_tokens(&messages)?;
+            if estimated_tokens > MODEL_REVIEW_TOKEN_CAP {
+                return Err(format!(
+                    "Model review prompt estimate ({estimated_tokens} tokens) exceeds the {MODEL_REVIEW_TOKEN_CAP}-token cap"
+                ));
+            }
+        }
+        let turn = llm_client::chat_turn_with_policy(
             ctx.http,
             ctx.target,
             &messages,
             (!tools.is_empty()).then_some(tools.as_slice()),
             Duration::from_secs(ctx.agent.timeout_seconds.max(1) as u64),
+            ctx.step_key == "model_review",
         )
         .await?;
         guard.record_turn(&turn)?;
@@ -312,6 +322,12 @@ pub async fn run(ctx: &LoopCtx<'_>, limits: LoopLimits) -> Result<Value, String>
                 "content": turn.content,
                 "usage": turn.usage,
             }));
+        }
+
+        fn estimate_prompt_tokens(messages: &[Value]) -> Result<usize, String> {
+            let serialized = serde_json::to_string(messages)
+                .map_err(|error| format!("Could not estimate model review prompt size: {error}"))?;
+            Ok(serialized.chars().count().div_ceil(4))
         }
 
         messages.push(assistant_tool_message(

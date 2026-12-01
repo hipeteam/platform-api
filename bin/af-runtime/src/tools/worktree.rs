@@ -1,0 +1,492 @@
+use crate::jail::resolve;
+use crate::tools::{ToolCtx, ToolError, ToolResult};
+use af_protocol::{CommandOutcome, RuntimeCommand};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::process::Command;
+use tokio::time::timeout;
+
+const MAX_ACTIVE_WORKTREES_PER_REPO: usize = 2;
+const SLUG_LEN: usize = 8;
+
+fn strip_extended_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn slugify(task_slug: &str) -> String {
+    let slug: String = task_slug
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-')
+        .collect::<String>()
+        .replace(' ', "-")
+        .to_ascii_lowercase();
+    let trimmed = slug.trim_matches('-');
+    if trimmed.len() > SLUG_LEN {
+        trimmed[..SLUG_LEN].to_string()
+    } else if trimmed.is_empty() {
+        "worktree".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn wt_parent(repo: &Path) -> PathBuf {
+    repo.parent().unwrap_or(repo).join(".wt")
+}
+
+pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
+    let repo = cmd
+        .args
+        .get("repo")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ToolError::InvalidArgs("Missing 'repo' argument".to_string()))?;
+    let base_branch = cmd
+        .args
+        .get("base_branch")
+        .and_then(|v| v.as_str())
+        .unwrap_or("main");
+    let task_slug = cmd
+        .args
+        .get("task_slug")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ToolError::InvalidArgs("Missing 'task_slug' argument".to_string()))?;
+
+    let safe_repo = strip_extended_prefix(&resolve(&ctx.root, repo)?);
+    let parent = wt_parent(&safe_repo);
+
+    let mut active = 0usize;
+    if parent.exists() {
+        for entry in std::fs::read_dir(&parent).map_err(ToolError::Io)? {
+            let entry = entry.map_err(ToolError::Io)?;
+            if entry.file_type().map_err(ToolError::Io)?.is_dir() {
+                active += 1;
+            }
+        }
+    }
+    if active >= MAX_ACTIVE_WORKTREES_PER_REPO {
+        return Ok(CommandOutcome::Err {
+            code: "WORKTREE_LIMIT".to_string(),
+            message: format!(
+                "Maximum {} active worktrees per repo reached",
+                MAX_ACTIVE_WORKTREES_PER_REPO
+            ),
+        });
+    }
+
+    let slug = slugify(task_slug);
+    let worktree_path = parent.join(&slug);
+    let branch = format!("task/{}", slug);
+
+    std::fs::create_dir_all(&parent).map_err(ToolError::Io)?;
+
+    let output = Command::new("git")
+        .args([
+            "worktree",
+            "add",
+            worktree_path.to_str().unwrap(),
+            "-b",
+            &branch,
+            base_branch,
+        ])
+        .current_dir(&safe_repo)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|e| ToolError::Execution(format!("git worktree add failed: {}", e)))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Ok(CommandOutcome::Err {
+            code: "GIT_WORKTREE_FAILED".to_string(),
+            message: format!(
+                "git worktree add exited with code {}: {}",
+                output.status.code().unwrap_or(-1),
+                stderr.trim()
+            ),
+        });
+    }
+
+    let target_dir = parent.join("_target");
+    std::fs::create_dir_all(&target_dir).map_err(ToolError::Io)?;
+
+    Ok(CommandOutcome::Ok {
+        output: json!({
+            "worktree_path": worktree_path.to_string_lossy(),
+            "branch": branch,
+            "slug": slug,
+            "cargo_target_dir": target_dir.to_string_lossy(),
+        }),
+        truncated: false,
+    })
+}
+
+pub async fn run_worktree_remove(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
+    let path = cmd
+        .args
+        .get("path")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ToolError::InvalidArgs("Missing 'path' argument".to_string()))?;
+    let repo = cmd
+        .args
+        .get("repo")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ToolError::InvalidArgs("Missing 'repo' argument".to_string()))?;
+    let force = cmd
+        .args
+        .get("force")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    let safe_path = resolve(&ctx.root, path)?;
+    let safe_repo = resolve(&ctx.root, repo)?;
+
+    if !safe_path.exists() {
+        return Ok(CommandOutcome::Err {
+            code: "NOT_FOUND".to_string(),
+            message: format!("Worktree not found: {}", path),
+        });
+    }
+
+    if !force {
+        let dirty = is_dirty(&safe_path).await;
+        if dirty {
+            return Ok(CommandOutcome::Err {
+                code: "DIRTY_WORKTREE".to_string(),
+                message: "Worktree has uncommitted changes; use force:true to remove".to_string(),
+            });
+        }
+    }
+
+    let mut args = vec!["worktree", "remove", safe_path.to_str().unwrap()];
+    if force {
+        args.push("--force");
+    }
+
+    let status = Command::new("git")
+        .args(&args)
+        .current_dir(&safe_repo)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .status()
+        .await
+        .map_err(|e| ToolError::Execution(format!("git worktree remove failed: {}", e)))?;
+
+    if !status.success() {
+        return Ok(CommandOutcome::Err {
+            code: "GIT_WORKTREE_REMOVE_FAILED".to_string(),
+            message: format!(
+                "git worktree remove exited with code {}",
+                status.code().unwrap_or(-1)
+            ),
+        });
+    }
+
+    Ok(CommandOutcome::Ok {
+        output: json!({"removed": true, "path": path}),
+        truncated: false,
+    })
+}
+
+async fn is_dirty(repo_root: &std::path::Path) -> bool {
+    let output = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(repo_root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    match timeout(Duration::from_secs(10), output).await {
+        Ok(Ok(out)) if out.status.success() => !out.stdout.is_empty(),
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use af_protocol::{RuntimeCommand, ToolKind};
+    use std::path::PathBuf;
+    use tempfile::TempDir;
+    use uuid::Uuid;
+
+    fn test_ctx(root: PathBuf) -> ToolCtx {
+        ToolCtx {
+            root,
+            runtime_id: Uuid::new_v4(),
+            exec_allowlist: vec![],
+            max_output_bytes: 256 * 1024,
+            ide_cli: "code".to_string(),
+        }
+    }
+
+    fn make_cmd(args: serde_json::Value, requires_approval: bool) -> RuntimeCommand {
+        RuntimeCommand {
+            id: Uuid::new_v4(),
+            run_id: Uuid::new_v4(),
+            step_id: Uuid::new_v4(),
+            seq: 1,
+            kind: ToolKind::WorktreeCreate,
+            args,
+            idempotency_key: "test-key".to_string(),
+            requires_approval,
+            timeout_secs: 30,
+        }
+    }
+
+    fn init_git_repo(dir: &std::path::Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        run_git(dir, &["init", "--quiet"]);
+        run_git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        run_git(dir, &["config", "user.email", "test@test"]);
+        run_git(dir, &["config", "user.name", "Test"]);
+        run_git(dir, &["commit", "--quiet", "--allow-empty", "-m", "init"]);
+    }
+
+    fn run_git(dir: &std::path::Path, args: &[&str]) {
+        let _ = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .status();
+    }
+
+    #[tokio::test]
+    async fn worktree_create_basic() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "my-task"}),
+            false,
+        );
+
+        let result = run_worktree_create(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        let outcome = result.unwrap();
+        match outcome {
+            CommandOutcome::Ok { output, .. } => {
+                let path = output["worktree_path"].as_str().unwrap();
+                assert!(path.contains(&format!(".wt{}", std::path::MAIN_SEPARATOR_STR)));
+                assert!(path.contains("my-task"));
+                assert!(std::path::Path::new(path).exists());
+                let branch = output["branch"].as_str().unwrap();
+                assert_eq!(branch, "task/my-task");
+                let target = output["cargo_target_dir"].as_str().unwrap();
+                assert!(target.contains(&format!(".wt{}_target", std::path::MAIN_SEPARATOR_STR)));
+            }
+            _ => panic!("expected Ok outcome"),
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_slug_sanitized() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "../Bad Task Name!!!"}),
+            false,
+        );
+
+        let result = run_worktree_create(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        let outcome = result.unwrap();
+        match outcome {
+            CommandOutcome::Ok { output, .. } => {
+                let slug = output["slug"].as_str().unwrap();
+                assert!(slug.len() <= SLUG_LEN);
+                assert!(!slug.contains(".."));
+                assert!(!slug.contains(' '));
+                let path = output["worktree_path"].as_str().unwrap();
+                assert!(path.contains(&format!(".wt{}", std::path::MAIN_SEPARATOR_STR)));
+                assert!(!path.contains(".."));
+            }
+            _ => panic!("expected Ok outcome"),
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_create_rejects_third_active() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+        let parent = wt_parent(&repo);
+        std::fs::create_dir_all(&parent).unwrap();
+        std::fs::create_dir_all(parent.join("wt-one")).unwrap();
+        std::fs::create_dir_all(parent.join("wt-two")).unwrap();
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "third"}),
+            false,
+        );
+
+        let result = run_worktree_create(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        let outcome = result.unwrap();
+        match outcome {
+            CommandOutcome::Err { code, .. } => assert_eq!(code, "WORKTREE_LIMIT"),
+            _ => panic!("expected WORKTREE_LIMIT error"),
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_path_stays_under_wt_dir() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "ok-slug"}),
+            false,
+        );
+
+        let result = run_worktree_create(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        let outcome = result.unwrap();
+        match outcome {
+            CommandOutcome::Ok { output, .. } => {
+                let path = output["worktree_path"].as_str().unwrap();
+                let pb = PathBuf::from(path);
+                assert!(pb.starts_with(temp.path().join(".wt")));
+            }
+            _ => {
+                panic!("expected Ok outcome, got {:?}", outcome);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_remove_refuses_dirty_without_force() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+        let parent = wt_parent(&repo);
+        std::fs::create_dir_all(&parent).unwrap();
+        let wt = parent.join("wt-remove");
+        run_git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                wt.to_str().unwrap(),
+                "-b",
+                "task/wt-remove",
+                "main",
+            ],
+        );
+        run_git(
+            &wt,
+            &["commit", "--quiet", "--allow-empty", "-m", "init-wt"],
+        );
+        std::fs::write(wt.join("dirty.txt"), "dirty").unwrap();
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"path": ".wt/wt-remove", "repo": "repo", "force": false}),
+            true,
+        );
+
+        let result = run_worktree_remove(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        match result.unwrap() {
+            CommandOutcome::Err { code, .. } => assert_eq!(code, "DIRTY_WORKTREE"),
+            _ => panic!("expected DIRTY_WORKTREE error"),
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_remove_not_found() {
+        let temp = TempDir::new().unwrap();
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"path": ".wt/nonexistent", "repo": "repo", "force": true}),
+            true,
+        );
+
+        let result = run_worktree_remove(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        match result.unwrap() {
+            CommandOutcome::Err { code, .. } => assert_eq!(code, "NOT_FOUND"),
+            _ => panic!("expected NOT_FOUND error"),
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_remove_force_succeeds() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+        let parent = wt_parent(&repo);
+        std::fs::create_dir_all(&parent).unwrap();
+        let wt = parent.join("wt-remove");
+        run_git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                wt.to_str().unwrap(),
+                "-b",
+                "task/wt-remove",
+                "main",
+            ],
+        );
+        run_git(
+            &wt,
+            &["commit", "--quiet", "--allow-empty", "-m", "init-wt"],
+        );
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"path": ".wt/wt-remove", "repo": "repo", "force": true}),
+            true,
+        );
+
+        let result = run_worktree_remove(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        let outcome = result.unwrap();
+        match outcome {
+            CommandOutcome::Ok { output, .. } => {
+                assert_eq!(output["removed"], true);
+                assert!(!wt.exists());
+            }
+            _ => {
+                panic!("expected Ok outcome, got {:?}", outcome);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_cargo_target_dir_created() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "target-test"}),
+            false,
+        );
+
+        let result = run_worktree_create(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        let target = temp.path().join(".wt").join("_target");
+        assert!(target.is_dir());
+    }
+}

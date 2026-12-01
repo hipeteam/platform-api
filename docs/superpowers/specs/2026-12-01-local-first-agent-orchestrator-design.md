@@ -58,3 +58,13 @@ Nguyên tắc: **tự động hóa 100% chỉ với API chính chủ / local LLM
 ## 5. Ngoài phạm vi (YAGNI)
 
 SQLite/dual-DB, tự dựng editor/IDE, auto-click UI app đóng, proxy session/cookie của ChatGPT/Claude/Antigravity/Kilo, websocket client mới, Tauri trước khi Phase 1-7 ổn định.
+
+## 6. Bổ sung hợp đồng Worktrees UI (Task 6.4)
+
+Các endpoint worktree hiện có chỉ đọc danh sách, nhận `diff` do client gửi để dựng bundle, và trả tools rỗng; runtime command lại yêu cầu run/step. Vì API không có quyền truy cập filesystem của daemon, không dùng giả lập command từ browser hay tạo bundle rỗng.
+
+**Phương án:** Dùng hàng đợi `agentflow_worktree_actions` độc lập, có action ID, runtime/worktree ID, loại action, trạng thái, lease và kết quả. API quản trị tạo action theo worktree ID; runtime claim/complete qua bearer runtime token; daemon chỉ nhận đường dẫn worktree từ record đã xác thực và vẫn kiểm tra path nằm trong `.wt/`. Các loại action giới hạn ở `verify`, `open_ide`, `review_bundle`; review bundle lấy diff tại daemon rồi API áp dụng redaction, lưu bundle và trả Markdown để tải xuống. Heartbeat đăng ký tools khả dụng để endpoint tools trả dữ liệu thật.
+
+**Đã cân nhắc:** (A) gửi lệnh tự do từ trình duyệt — bị loại vì không ràng buộc run/step và mở rộng bề mặt thực thi; (B) tạo run/step giả cho mỗi nút — tái dùng queue nhưng làm bẩn lịch sử workflow và buộc action vận hành qua executor; (C) action queue có kiểu riêng — được chọn vì giữ quyền thực thi tại daemon, không cần LLM, và cho phép UI theo dõi trạng thái bền vững.
+
+**Model review:** Ước lượng prompt trước mỗi request, từ chối vượt 16.000 token; không retry AgentFlow khi AI Hub trả HTTP 429. Không thêm dependency hay thay đổi hợp đồng public AI Hub.

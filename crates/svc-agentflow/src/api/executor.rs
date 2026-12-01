@@ -18,6 +18,10 @@ use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, Notify};
 use uuid::Uuid;
 
+fn should_retry_step(error: &str, attempt: i32, max_retries: i32) -> bool {
+    attempt < max_retries && !llm_client::is_rate_limited_error(error)
+}
+
 // ---------------------------------------------------------------------------
 // Event construction helper
 // ---------------------------------------------------------------------------
@@ -1172,7 +1176,7 @@ impl DagNode for AgentFlowDagNode {
                         );
                         return Err(NodeError::Failed("Run cancelled".to_string()));
                     }
-                    if attempt < max_retries {
+                    if should_retry_step(&err_msg, attempt, max_retries) {
                         attempt += 1;
                         retry_count += 1;
                         let _ = self
@@ -2376,5 +2380,12 @@ mod tests {
             "unexpected execution report: {report:?}"
         );
         assert_eq!(runtime.queued.load(Ordering::SeqCst), 20);
+    }
+
+    #[test]
+    fn quota_errors_are_not_retried_but_other_failures_keep_policy() {
+        assert!(!should_retry_step("Provider returned HTTP 429", 0, 3));
+        assert!(should_retry_step("Provider returned HTTP 503", 0, 3));
+        assert!(!should_retry_step("Provider returned HTTP 503", 3, 3));
     }
 }

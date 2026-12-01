@@ -6,7 +6,8 @@ use super::executor::{
 };
 use super::model::*;
 use super::repo;
-use af_protocol::{ClaimRequest, CommandOutcome};
+use super::review_bundle;
+use af_protocol::{ClaimRequest, CommandOutcome, WorktreeActionKind};
 use axum::{
     async_trait,
     body::Bytes,
@@ -546,7 +547,21 @@ async fn get_runtime_tools(
     Path(id): Path<Uuid>,
 ) -> Response {
     match repo::get_runtime(&state.pool, id).await {
-        Ok(Some(_)) => Json(serde_json::json!({"tools": []})).into_response(),
+        Ok(Some(_)) => Json(serde_json::json!({
+            "tools": [
+                "fs_read",
+                "fs_write",
+                "fs_list",
+                "exec",
+                "worktree_create",
+                "worktree_remove",
+                "verify",
+                "open_ide",
+                "build_review_bundle",
+                "mcp_call"
+            ]
+        }))
+        .into_response(),
         Ok(None) => not_found(),
         Err(e) => db_error(e),
     }
@@ -612,7 +627,11 @@ async fn pair_runtime_by_id(
         );
     }
     match repo::pair_runtime_by_id(&state.pool, id, input.pairing_token.as_deref()).await {
-        Ok(Some(row)) => Json(row).into_response(),
+        Ok(Some((runtime, pairing_token))) => Json(RuntimePairResponse {
+            runtime,
+            pairing_token,
+        })
+        .into_response(),
         Ok(None) => not_found(),
         Err(e) => db_error(e),
     }
@@ -656,7 +675,11 @@ async fn runtime_pair(
     match repo::pair_or_create_runtime(&state.pool, &input.name, input.pairing_token.as_deref())
         .await
     {
-        Ok(rt) => Json(rt).into_response(),
+        Ok((runtime, pairing_token)) => Json(RuntimePairResponse {
+            runtime,
+            pairing_token,
+        })
+        .into_response(),
         Err(e) => db_error(e),
     }
 }
@@ -690,6 +713,339 @@ async fn runtime_heartbeat(
         Ok(None) => not_found(),
         Err(e) => db_error(e),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Worktrees (Phase 6)
+// ---------------------------------------------------------------------------
+
+async fn list_worktrees_handler(
+    _auth: IdentityAuth,
+    State(state): State<AgentFlowState>,
+) -> Response {
+    match repo::list_worktrees(&state.pool).await {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => db_error(e),
+    }
+}
+
+async fn create_worktree_handler(
+    _auth: AdminAuth,
+    State(state): State<AgentFlowState>,
+    Json(body): Json<WorktreeInput>,
+) -> Response {
+    match repo::create_worktree(&state.pool, &body).await {
+        Ok(row) => (StatusCode::CREATED, Json(row)).into_response(),
+        Err(e) => db_error(e),
+    }
+}
+
+async fn get_worktree_handler(
+    _auth: IdentityAuth,
+    State(state): State<AgentFlowState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match repo::get_worktree(&state.pool, id).await {
+        Ok(Some(row)) => Json(row).into_response(),
+        Ok(None) => not_found(),
+        Err(e) => db_error(e),
+    }
+}
+
+async fn update_worktree_handler(
+    _auth: AdminAuth,
+    State(state): State<AgentFlowState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<WorktreeInput>,
+) -> Response {
+    match repo::update_worktree(&state.pool, id, &body).await {
+        Ok(Some(row)) => Json(row).into_response(),
+        Ok(None) => not_found(),
+        Err(e) => db_error(e),
+    }
+}
+
+async fn delete_worktree_handler(
+    _auth: AdminAuth,
+    State(state): State<AgentFlowState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match repo::delete_worktree(&state.pool, id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(e) => db_error(e),
+    }
+}
+
+async fn create_review_bundle_handler(
+    _auth: IdentityAuth,
+    State(state): State<AgentFlowState>,
+    Path(worktree_id): Path<Uuid>,
+    Json(body): Json<ReviewBundleRequest>,
+) -> Response {
+    match repo::get_worktree(&state.pool, worktree_id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return not_found(),
+        Err(e) => return db_error(e),
+    }
+
+    let gates: Vec<review_bundle::GateResult> = body
+        .gates
+        .iter()
+        .map(|g| review_bundle::GateResult {
+            step: g.step.clone(),
+            ok: g.ok,
+            tail: g.tail.clone(),
+        })
+        .collect();
+
+    let bundle = review_bundle::build(&body.diff, &gates, body.plan_path.as_deref());
+
+    match repo::create_review_bundle(&state.pool, worktree_id, &bundle.markdown, bundle.bytes).await
+    {
+        Ok(_) => (StatusCode::CREATED, Json(bundle)).into_response(),
+        Err(e) => db_error(e),
+    }
+}
+
+async fn create_worktree_action_handler(
+    _auth: AdminAuth,
+    State(state): State<AgentFlowState>,
+    Path(worktree_id): Path<Uuid>,
+    Json(mut body): Json<WorktreeActionInput>,
+) -> Response {
+    if !(1..=1200).contains(&body.timeout_secs) {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "timeout_secs must be between 1 and 1200",
+        );
+    }
+    let Some(args) = body.args.as_object_mut() else {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "args must be a JSON object",
+        );
+    };
+    match body.kind {
+        WorktreeActionKind::Verify => {
+            let profile = args.entry("profile").or_insert_with(|| json!("rust"));
+            if !matches!(profile.as_str(), Some("rust" | "web")) {
+                return fail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "profile must be 'rust' or 'web'",
+                );
+            }
+        }
+        WorktreeActionKind::OpenIde => {
+            let ide = args.entry("ide").or_insert_with(|| json!("vscode"));
+            if !matches!(ide.as_str(), Some("vscode" | "antigravity")) {
+                return fail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "ide must be 'vscode' or 'antigravity'",
+                );
+            }
+        }
+        WorktreeActionKind::BuildReviewBundle => {}
+    }
+    match repo::create_worktree_action(
+        &state.pool,
+        worktree_id,
+        body.kind.as_str(),
+        &body.args,
+        body.timeout_secs,
+    )
+    .await
+    {
+        Ok(Some(action)) => (StatusCode::ACCEPTED, Json(action)).into_response(),
+        Ok(None) => not_found(),
+        Err(error) => db_error(error),
+    }
+}
+
+async fn get_worktree_action_handler(
+    _auth: IdentityAuth,
+    State(state): State<AgentFlowState>,
+    Path((worktree_id, action_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    match repo::get_worktree_action(&state.pool, worktree_id, action_id).await {
+        Ok(Some(action)) => Json(action).into_response(),
+        Ok(None) => not_found(),
+        Err(error) => db_error(error),
+    }
+}
+
+async fn claim_worktree_actions(
+    State(state): State<AgentFlowState>,
+    headers: HeaderMap,
+    Json(body): Json<ClaimRequest>,
+) -> Response {
+    if body.max == 0 {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "max must be greater than zero",
+        );
+    }
+    if let Err(response) = authorize_runtime_command(&state, &headers, body.runtime_id).await {
+        return response;
+    }
+    let wait = std::time::Duration::from_secs(u64::from(body.wait_secs.min(25)));
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        match repo::claim_worktree_actions(
+            &state.pool,
+            body.runtime_id,
+            body.max,
+            std::time::Duration::from_secs(30),
+        )
+        .await
+        {
+            Ok(actions) if !actions.is_empty() => return Json(actions).into_response(),
+            Ok(_) if tokio::time::Instant::now() >= deadline => {
+                return Json(Vec::<af_protocol::WorktreeAction>::new()).into_response()
+            }
+            Ok(_) => {}
+            Err(error) => return db_error(error),
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        tokio::time::sleep(remaining.min(std::time::Duration::from_millis(500))).await;
+    }
+}
+
+async fn complete_worktree_action(
+    State(state): State<AgentFlowState>,
+    Path(action_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<WorktreeActionCompleteInput>,
+) -> Response {
+    if let Err(response) = authorize_runtime_command(&state, &headers, body.runtime_id).await {
+        return response;
+    }
+    let action = match repo::get_worktree_action_by_id(&state.pool, action_id).await {
+        Ok(Some(action)) if action.runtime_id == body.runtime_id && action.status == "running" => {
+            action
+        }
+        Ok(_) => return not_found(),
+        Err(error) => return db_error(error),
+    };
+
+    let (succeeded, result, error) = match body.outcome {
+        CommandOutcome::Ok { output, .. } => match action.kind.as_str() {
+            "verify" => {
+                let passed = output
+                    .get("ok")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                let status = if passed { "passed" } else { "failed" };
+                if let Err(error) = repo::set_worktree_verify_result(
+                    &state.pool,
+                    action.worktree_id,
+                    status,
+                    &output,
+                )
+                .await
+                {
+                    return db_error(error);
+                }
+                (
+                    passed,
+                    Some(output),
+                    (!passed).then_some("Verification failed".to_string()),
+                )
+            }
+            "build_review_bundle" => {
+                if let Some(diff) = output.get("diff").and_then(|value| value.as_str()) {
+                    let args: ReviewBundleActionArgs =
+                        match serde_json::from_value(action.args_json.clone()) {
+                            Ok(args) => args,
+                            Err(error) => {
+                                return fail(
+                                    StatusCode::UNPROCESSABLE_ENTITY,
+                                    format!("Invalid review bundle arguments: {error}"),
+                                )
+                            }
+                        };
+                    let mut gates = args.gates;
+                    if gates.is_empty() {
+                        match repo::get_worktree(&state.pool, action.worktree_id).await {
+                            Ok(Some(worktree)) => {
+                                if let Some(result) = worktree.verify_result_json {
+                                    if let (Some(step), Some(ok)) = (
+                                        result.get("step").and_then(|value| value.as_str()),
+                                        result.get("ok").and_then(|value| value.as_bool()),
+                                    ) {
+                                        gates.push(review_bundle::GateResult {
+                                            step: step.to_string(),
+                                            ok,
+                                            tail: result
+                                                .get("tail")
+                                                .and_then(|value| value.as_str())
+                                                .unwrap_or_default()
+                                                .to_string(),
+                                        });
+                                    }
+                                }
+                            }
+                            Ok(None) => return not_found(),
+                            Err(error) => return db_error(error),
+                        }
+                    }
+                    let bundle = review_bundle::build(diff, &gates, args.plan_path.as_deref());
+                    match repo::create_review_bundle(
+                        &state.pool,
+                        action.worktree_id,
+                        &bundle.markdown,
+                        bundle.bytes,
+                    )
+                    .await
+                    {
+                        Ok(_) => (
+                            true,
+                            Some(json!({
+                                "markdown": bundle.markdown,
+                                "bytes": bundle.bytes,
+                            })),
+                            None,
+                        ),
+                        Err(error) => return db_error(error),
+                    }
+                } else {
+                    (
+                        false,
+                        None,
+                        Some("Runtime did not return a diff".to_string()),
+                    )
+                }
+            }
+            _ => (true, Some(output), None),
+        },
+        CommandOutcome::Err { code, message } => (
+            false,
+            Some(json!({"code": code, "message": message})),
+            Some(message),
+        ),
+        CommandOutcome::Cancelled => (false, None, Some("Action cancelled".to_string())),
+    };
+    match repo::complete_worktree_action(
+        &state.pool,
+        action_id,
+        body.runtime_id,
+        succeeded,
+        result.as_ref(),
+        error.as_deref(),
+    )
+    .await
+    {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(error) => db_error(error),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ReviewBundleActionArgs {
+    #[serde(default)]
+    gates: Vec<review_bundle::GateResult>,
+    plan_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1774,6 +2130,37 @@ pub fn router(state: AgentFlowState) -> Router {
         .route(
             "/api/admin/agentflow/runtime/heartbeat",
             post(runtime_heartbeat),
+        )
+        .route(
+            "/api/admin/agentflow/worktrees",
+            get(list_worktrees_handler).post(create_worktree_handler),
+        )
+        .route(
+            "/api/admin/agentflow/worktrees/:id",
+            get(get_worktree_handler)
+                .put(update_worktree_handler)
+                .patch(update_worktree_handler)
+                .delete(delete_worktree_handler),
+        )
+        .route(
+            "/api/admin/agentflow/worktrees/:id/review-bundle",
+            post(create_review_bundle_handler),
+        )
+        .route(
+            "/api/admin/agentflow/worktrees/:id/actions",
+            post(create_worktree_action_handler),
+        )
+        .route(
+            "/api/admin/agentflow/worktrees/:worktree_id/actions/:action_id",
+            get(get_worktree_action_handler),
+        )
+        .route(
+            "/api/admin/agentflow/runtime/worktree-actions/claim",
+            post(claim_worktree_actions),
+        )
+        .route(
+            "/api/admin/agentflow/runtime/worktree-actions/:id/complete",
+            post(complete_worktree_action),
         )
         .route(
             "/api/admin/agentflow/runtime/commands/claim",

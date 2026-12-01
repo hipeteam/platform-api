@@ -55,6 +55,7 @@ impl Config {
 pub struct ToolsConfig {
     pub exec_allowlist: Vec<String>,
     pub max_output_bytes: usize,
+    pub ide_cli: String,
 }
 
 impl Default for ToolsConfig {
@@ -69,6 +70,7 @@ impl Default for ToolsConfig {
                 "rustfmt".to_string(),
             ],
             max_output_bytes: 256 * 1024,
+            ide_cli: "code".to_string(),
         }
     }
 }

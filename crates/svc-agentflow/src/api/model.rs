@@ -5,10 +5,13 @@
 //! clients under clean names (`capabilities`, `definition`, ...) via serde
 //! renames, matching the Python `AgentFlow*` response models.
 
+use af_protocol::{CommandOutcome, WorktreeActionKind};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
+
+use super::review_bundle::GateResult;
 
 fn empty_array() -> Value {
     Value::Array(Vec::new())
@@ -367,6 +370,13 @@ pub struct Runtime {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct RuntimePairResponse {
+    #[serde(flatten)]
+    pub runtime: Runtime,
+    pub pairing_token: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct RuntimeInput {
     #[serde(default = "default_runtime_name")]
@@ -393,6 +403,94 @@ pub struct RuntimePairInput {
 pub struct RuntimeHeartbeatInput {
     pub runtime_id: Option<Uuid>,
     pub status: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Worktrees (Phase 6)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Worktree {
+    pub id: Uuid,
+    pub runtime_id: Uuid,
+    pub repo_path: String,
+    pub worktree_path: String,
+    pub branch: String,
+    pub slug: String,
+    pub status: String,
+    pub dirty: bool,
+    pub verify_status: String,
+    #[serde(rename = "verify_result")]
+    pub verify_result_json: Option<Value>,
+    pub verify_updated_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorktreeInput {
+    pub runtime_id: Uuid,
+    pub repo_path: String,
+    pub worktree_path: String,
+    pub branch: String,
+    pub slug: String,
+    #[serde(default = "default_true")]
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WorktreePatch {
+    pub repo_path: Option<String>,
+    pub worktree_path: Option<String>,
+    pub branch: Option<String>,
+    pub slug: Option<String>,
+    pub status: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub dirty: Option<Option<bool>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReviewBundleRequest {
+    pub diff: String,
+    #[serde(default)]
+    pub gates: Vec<GateResult>,
+    pub plan_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorktreeActionInput {
+    pub kind: WorktreeActionKind,
+    #[serde(default = "empty_object")]
+    pub args: Value,
+    #[serde(default = "default_worktree_action_timeout")]
+    pub timeout_secs: u32,
+}
+
+fn default_worktree_action_timeout() -> u32 {
+    300
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct WorktreeAction {
+    pub id: Uuid,
+    pub runtime_id: Uuid,
+    pub worktree_id: Uuid,
+    pub kind: String,
+    pub status: String,
+    #[serde(rename = "args")]
+    pub args_json: Value,
+    #[serde(rename = "result")]
+    pub result_json: Option<Value>,
+    pub error: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorktreeActionCompleteInput {
+    pub runtime_id: Uuid,
+    pub outcome: CommandOutcome,
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-use af_protocol::{ClaimRequest, CommandOutcome, RuntimeCommand};
+use af_protocol::{ClaimRequest, CommandOutcome, RuntimeCommand, WorktreeAction};
 use core_auth::hash_token_sha256;
 use reqwest::{
     header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE},
@@ -136,6 +136,79 @@ impl AfClient {
             Ok(commands)
         } else if response.status() == 401 {
             Err(ClientError::Unauthorized)
+        } else {
+            let status = response.status().as_u16();
+            let message = response.text().await.unwrap_or_default();
+            Err(ClientError::Server { status, message })
+        }
+    }
+
+    pub async fn claim_worktree_actions(
+        &self,
+        max: u8,
+        wait_secs: u8,
+    ) -> Result<Vec<WorktreeAction>, ClientError> {
+        let url = format!(
+            "{}/api/admin/agentflow/runtime/worktree-actions/claim",
+            self.base_url
+        );
+        let request = ClaimRequest {
+            runtime_id: self.runtime_id,
+            max,
+            wait_secs,
+        };
+        let auth_header = self.auth_header()?;
+        let response = self
+            .client
+            .post(&url)
+            .header(AUTHORIZATION, auth_header)
+            .header(CONTENT_TYPE, "application/json")
+            .json(&request)
+            .send()
+            .await?;
+
+        if response.status().is_success() {
+            Ok(response.json().await?)
+        } else if response.status() == 401 {
+            Err(ClientError::Unauthorized)
+        } else {
+            let status = response.status().as_u16();
+            let message = response.text().await.unwrap_or_default();
+            Err(ClientError::Server { status, message })
+        }
+    }
+
+    pub async fn complete_worktree_action(
+        &self,
+        action_id: Uuid,
+        outcome: CommandOutcome,
+    ) -> Result<(), ClientError> {
+        let url = format!(
+            "{}/api/admin/agentflow/runtime/worktree-actions/{}/complete",
+            self.base_url, action_id
+        );
+        let body = serde_json::json!({
+            "runtime_id": self.runtime_id,
+            "outcome": outcome
+        });
+        let auth_header = self.auth_header()?;
+        let response = self
+            .client
+            .post(&url)
+            .header(AUTHORIZATION, auth_header)
+            .header(CONTENT_TYPE, "application/json")
+            .json(&body)
+            .send()
+            .await?;
+        if response.status().is_success() || response.status() == 204 {
+            Ok(())
+        } else if response.status() == 401 {
+            Err(ClientError::Unauthorized)
+        } else if response.status() == 404 {
+            Err(ClientError::NotFound(format!(
+                "worktree action {}",
+                action_id
+            )))
         } else {
             let status = response.status().as_u16();
             let message = response.text().await.unwrap_or_default();

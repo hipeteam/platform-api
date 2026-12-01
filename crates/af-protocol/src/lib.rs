@@ -13,7 +13,38 @@ pub enum ToolKind {
     WorktreeCreate,
     WorktreeRemove,
     Verify,
+    OpenIde,
+    BuildReviewBundle,
     McpCall,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeActionKind {
+    Verify,
+    BuildReviewBundle,
+    OpenIde,
+}
+
+impl WorktreeActionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Verify => "verify",
+            Self::BuildReviewBundle => "build_review_bundle",
+            Self::OpenIde => "open_ide",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorktreeAction {
+    pub id: Uuid,
+    pub runtime_id: Uuid,
+    pub worktree_id: Uuid,
+    pub kind: WorktreeActionKind,
+    pub worktree_path: String,
+    pub args: Value,
+    pub timeout_secs: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,6 +102,8 @@ mod tests {
             ToolKind::WorktreeCreate,
             ToolKind::WorktreeRemove,
             ToolKind::Verify,
+            ToolKind::OpenIde,
+            ToolKind::BuildReviewBundle,
             ToolKind::McpCall,
         ] {
             round_trip(kind);
@@ -107,5 +140,21 @@ mod tests {
             requires_approval: false,
             timeout_secs: 30,
         });
+    }
+
+    #[test]
+    fn worktree_action_serde_round_trip() {
+        let action = WorktreeAction {
+            id: Uuid::new_v4(),
+            runtime_id: Uuid::new_v4(),
+            worktree_id: Uuid::new_v4(),
+            kind: WorktreeActionKind::BuildReviewBundle,
+            worktree_path: "C:\\repo\\.wt\\task".to_string(),
+            args: serde_json::json!({"gates": []}),
+            timeout_secs: 30,
+        };
+        let encoded = serde_json::to_value(&action).expect("serialization succeeds");
+        assert_eq!(encoded["kind"], "build_review_bundle");
+        round_trip(action);
     }
 }

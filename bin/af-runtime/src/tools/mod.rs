@@ -1,11 +1,15 @@
 pub mod exec;
 pub mod fs;
+pub mod open_ide;
+pub mod review_bundle;
+pub mod verify;
+pub mod worktree;
 
 use crate::jail::JailError;
 use crate::redact::{cap, redact};
 use af_protocol::{CommandOutcome, RuntimeCommand, ToolKind};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 #[derive(Debug, Clone)]
@@ -15,6 +19,7 @@ pub struct ToolCtx {
     pub runtime_id: uuid::Uuid,
     pub exec_allowlist: Vec<String>,
     pub max_output_bytes: usize,
+    pub ide_cli: String,
 }
 
 impl ToolCtx {
@@ -24,7 +29,25 @@ impl ToolCtx {
             runtime_id: config.runtime_id.ok_or("runtime_id not set in config")?,
             exec_allowlist: config.tools.exec_allowlist.clone(),
             max_output_bytes: config.tools.max_output_bytes,
+            ide_cli: config.tools.ide_cli.clone(),
         })
+    }
+}
+
+pub fn resolve_worktree(root: &Path, worktree: &str) -> Result<PathBuf, ToolError> {
+    let safe_path = crate::jail::resolve(root, worktree)?;
+    let worktree_root = root.join(".wt");
+    let canonical_root = if worktree_root.exists() {
+        std::fs::canonicalize(worktree_root)?
+    } else {
+        worktree_root
+    };
+    if safe_path.starts_with(&canonical_root) {
+        Ok(safe_path)
+    } else {
+        Err(ToolError::NotAllowed(
+            "Worktree path must be inside .wt/".to_string(),
+        ))
     }
 }
 
@@ -64,15 +87,11 @@ pub async fn run(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
         ToolKind::Git => Err(ToolError::NotAllowed(
             "Git tool not yet implemented".to_string(),
         )),
-        ToolKind::WorktreeCreate => Err(ToolError::NotAllowed(
-            "WorktreeCreate tool not yet implemented".to_string(),
-        )),
-        ToolKind::WorktreeRemove => Err(ToolError::NotAllowed(
-            "WorktreeRemove tool not yet implemented".to_string(),
-        )),
-        ToolKind::Verify => Err(ToolError::NotAllowed(
-            "Verify tool not yet implemented".to_string(),
-        )),
+        ToolKind::WorktreeCreate => worktree::run_worktree_create(cmd, ctx).await,
+        ToolKind::WorktreeRemove => worktree::run_worktree_remove(cmd, ctx).await,
+        ToolKind::Verify => verify::run_verify(cmd, ctx).await,
+        ToolKind::OpenIde => open_ide::run_open_ide(cmd, ctx).await,
+        ToolKind::BuildReviewBundle => review_bundle::run_build_review_bundle(cmd, ctx).await,
         ToolKind::McpCall => crate::mcp::run_mcp_call(cmd, ctx).await,
     }
 }
@@ -91,6 +110,7 @@ mod tests {
     use super::*;
     use af_protocol::{RuntimeCommand, ToolKind};
     use std::path::PathBuf;
+    use tempfile::TempDir;
     use uuid::Uuid;
 
     fn test_ctx() -> ToolCtx {
@@ -99,7 +119,21 @@ mod tests {
             runtime_id: Uuid::new_v4(),
             exec_allowlist: vec!["cargo".to_string(), "git".to_string()],
             max_output_bytes: 256 * 1024,
+            ide_cli: "code".to_string(),
         }
+    }
+
+    #[test]
+    fn worktree_paths_must_be_inside_worktree_directory() {
+        let temp = TempDir::new().unwrap();
+        std::fs::create_dir_all(temp.path().join(".wt")).unwrap();
+        std::fs::create_dir_all(temp.path().join("repo")).unwrap();
+
+        assert!(resolve_worktree(temp.path(), ".wt").is_ok());
+        assert!(matches!(
+            resolve_worktree(temp.path(), "repo"),
+            Err(ToolError::NotAllowed(_))
+        ));
     }
 
     #[tokio::test]

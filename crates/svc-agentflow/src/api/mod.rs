@@ -12,6 +12,7 @@ pub mod llm_client;
 mod loop_guard;
 pub mod model;
 pub mod repo;
+pub mod review_bundle;
 pub mod routes;
 mod tool_catalog;
 pub mod tool_loop;

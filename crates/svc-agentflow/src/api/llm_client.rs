@@ -92,6 +92,17 @@ pub async fn chat_turn(
     tools: Option<&[Value]>,
     timeout: Duration,
 ) -> Result<LlmTurn, String> {
+    chat_turn_with_policy(http, target, messages, tools, timeout, false).await
+}
+
+pub async fn chat_turn_with_policy(
+    http: &reqwest::Client,
+    target: &LlmTarget,
+    messages: &[Value],
+    tools: Option<&[Value]>,
+    timeout: Duration,
+    disable_failover: bool,
+) -> Result<LlmTurn, String> {
     let url = format!("{}/chat/completions", target.base_url.trim_end_matches('/'));
     let mut payload = serde_json::json!({
         "model": target.model,
@@ -106,9 +117,13 @@ pub async fn chat_turn(
     }
 
     let fut = async {
-        let resp = http
+        let mut request = http
             .post(&url)
-            .header("Authorization", format!("Bearer {}", target.api_key))
+            .header("Authorization", format!("Bearer {}", target.api_key));
+        if disable_failover {
+            request = request.header("x-agentflow-no-failover", "true");
+        }
+        let resp = request
             .json(&payload)
             .send()
             .await
@@ -168,18 +183,25 @@ pub async fn chat_turn(
         .map_err(|_| format!("Provider timed out after {:?}", timeout))?
 }
 
+pub fn is_rate_limited_error(error: &str) -> bool {
+    error.contains("HTTP 429")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::{
         extract::State,
-        http::StatusCode,
+        http::{HeaderMap, StatusCode},
         response::{IntoResponse, Response},
         routing::post,
         Json, Router,
     };
     use serde_json::{json, Value};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    };
     use tokio::net::TcpListener;
     use uuid::Uuid;
 
@@ -232,12 +254,20 @@ mod tests {
         delay_ms: Mutex<u64>,
         tool_calls: Mutex<Option<Vec<Value>>>,
         status: Mutex<StatusCode>,
+        requests: AtomicUsize,
+        no_failover: Mutex<bool>,
     }
 
     async fn chat_handler(
         State(state): State<Arc<MockState>>,
+        headers: HeaderMap,
         Json(body): Json<Value>,
     ) -> Response {
+        state.requests.fetch_add(1, Ordering::SeqCst);
+        *state.no_failover.lock().unwrap() = headers
+            .get("x-agentflow-no-failover")
+            .and_then(|value| value.to_str().ok())
+            == Some("true");
         {
             let mut g = state.body.lock().unwrap();
             *g = body;
@@ -320,6 +350,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn model_review_policy_disables_gateway_failover() {
+        let state = Arc::new(MockState::default());
+        let base = spawn_server(Arc::clone(&state)).await;
+        let target = LlmTarget {
+            base_url: base,
+            api_key: "k".to_string(),
+            model: "m".to_string(),
+        };
+        chat_turn_with_policy(
+            &reqwest::Client::new(),
+            &target,
+            &[json!({"role": "user", "content": "review"})],
+            None,
+            Duration::from_secs(5),
+            true,
+        )
+        .await
+        .expect("mock response succeeds");
+        assert!(*state.no_failover.lock().unwrap());
+    }
+
+    #[tokio::test]
     async fn chat_turn_parses_tool_calls() {
         let state = Arc::new(MockState {
             tool_calls: Mutex::new(Some(vec![json!({
@@ -377,7 +429,11 @@ mod tests {
 
         // Mock server returns HTTP 401/500 -> must surface the HTTP code, not a JSON decode error,
         // and never embed the API key in the message.
-        for status in [StatusCode::UNAUTHORIZED, StatusCode::INTERNAL_SERVER_ERROR] {
+        for status in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
             let state = Arc::new(MockState {
                 status: Mutex::new(status),
                 ..Default::default()
@@ -401,6 +457,7 @@ mod tests {
                 !err.contains("sk-secret-123"),
                 "error must not leak the API key: {err}"
             );
+            assert_eq!(state.requests.load(Ordering::SeqCst), 1);
         }
     }
 

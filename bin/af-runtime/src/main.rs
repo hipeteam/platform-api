@@ -5,10 +5,11 @@ mod mcp;
 mod redact;
 mod tools;
 
+use af_protocol::{CommandOutcome, RuntimeCommand, ToolKind, WorktreeAction, WorktreeActionKind};
 use clap::Parser;
 use client::{AfClient, Credentials};
 use config::{Cli, Config};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::time::sleep;
 use tracing::{error, info, warn};
@@ -173,7 +174,7 @@ async fn heartbeat_and_claim(
             Ok(outcome) => outcome,
             Err(e) => {
                 error!("Tool execution failed: {}", e);
-                af_protocol::CommandOutcome::Err {
+                CommandOutcome::Err {
                     code: "TOOL_ERROR".to_string(),
                     message: e.to_string(),
                 }
@@ -185,7 +186,72 @@ async fn heartbeat_and_claim(
         }
     }
 
+    let actions = client.claim_worktree_actions(config.claim_max, 0).await?;
+    for action in actions {
+        info!("Claimed worktree action {} ({:?})", action.id, action.kind);
+        let tool_ctx = tools::ToolCtx::from_config(config)?;
+        let command = worktree_action_command(&action, Path::new("C:\\runtime"));
+        let outcome = match tools::run(&command, &tool_ctx).await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                error!("Worktree action failed: {}", error);
+                CommandOutcome::Err {
+                    code: "WORKTREE_ACTION_ERROR".to_string(),
+                    message: error.to_string(),
+                }
+            }
+        };
+        if let Err(error) = client.complete_worktree_action(action.id, outcome).await {
+            error!(
+                "Failed to complete worktree action {}: {}",
+                action.id, error
+            );
+        }
+    }
+
     Ok(())
+}
+
+fn relative_worktree_path(root: &Path, worktree_path: &str) -> String {
+    let path = Path::new(worktree_path);
+    if !path.is_absolute() {
+        return worktree_path.to_string();
+    }
+
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    path.strip_prefix(&root)
+        .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| worktree_path.to_string())
+}
+
+fn worktree_action_command(action: &WorktreeAction, root: &Path) -> RuntimeCommand {
+    let kind = match action.kind {
+        WorktreeActionKind::Verify => ToolKind::Verify,
+        WorktreeActionKind::BuildReviewBundle => ToolKind::BuildReviewBundle,
+        WorktreeActionKind::OpenIde => ToolKind::OpenIde,
+    };
+    let mut args = action.args.clone();
+    if !args.is_object() {
+        args = serde_json::json!({});
+    }
+    if let Some(args) = args.as_object_mut() {
+        args.insert(
+            "worktree".to_string(),
+            serde_json::Value::String(relative_worktree_path(root, &action.worktree_path)),
+        );
+    }
+    RuntimeCommand {
+        id: action.id,
+        run_id: action.id,
+        step_id: action.worktree_id,
+        seq: 0,
+        kind,
+        args,
+        idempotency_key: action.id.to_string(),
+        requires_approval: false,
+        timeout_secs: action.timeout_secs,
+    }
 }
 
 #[cfg(test)]
@@ -204,5 +270,27 @@ mod tests {
         save_credentials(&path, runtime_id, token, server).unwrap();
         let loaded_id = load_credentials(&path).unwrap().unwrap();
         assert_eq!(loaded_id, runtime_id);
+    }
+
+    #[test]
+    fn worktree_action_is_mapped_to_scoped_runtime_command() {
+        let temp = TempDir::new().unwrap();
+        let worktree = temp.path().join(".wt").join("task");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let action = WorktreeAction {
+            id: Uuid::new_v4(),
+            runtime_id: Uuid::new_v4(),
+            worktree_id: Uuid::new_v4(),
+            kind: WorktreeActionKind::OpenIde,
+            worktree_path: worktree.to_string_lossy().to_string(),
+            args: serde_json::json!({"ide": "vscode"}),
+            timeout_secs: 30,
+        };
+        let command = worktree_action_command(&action, temp.path());
+        assert_eq!(command.kind, ToolKind::OpenIde);
+        assert_eq!(command.args["worktree"], ".wt/task");
+        assert_eq!(command.args["ide"], "vscode");
+        assert_eq!(command.id, action.id);
+        assert!(!command.requires_approval);
     }
 }

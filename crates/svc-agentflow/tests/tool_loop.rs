@@ -342,6 +342,24 @@ async fn loop_ends_when_no_tool_calls() {
 }
 
 #[tokio::test]
+async fn model_review_rejects_prompts_over_token_cap_before_http_request() {
+    let llm = MockLlm::start(vec![MockTurn::final_answer("should not run", 1)]).await;
+    let runtime = FakeRuntime::with_outcomes(true, vec![]);
+    let agent = agent(&["fs_read"]);
+    let provider = provider(&llm.target);
+    let harness = LoopHarness::new();
+    let prompt = "x".repeat(70_000);
+    let mut ctx = loop_ctx(&harness, &llm, &runtime, &agent, &provider);
+    ctx.step_key = "model_review";
+    ctx.prompt = &prompt;
+
+    let error = tool_loop::run(&ctx, limits()).await.unwrap_err();
+
+    assert!(error.contains("16000"));
+    assert!(llm.requests().await.is_empty());
+}
+
+#[tokio::test]
 async fn tool_policy_only_exposes_allowlisted_tools() {
     let llm = MockLlm::start(vec![MockTurn::final_answer("finished", 1)]).await;
     let runtime = FakeRuntime::with_outcomes(true, vec![]);

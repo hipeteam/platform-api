@@ -208,6 +208,7 @@ mod tests {
             runtime_id: Uuid::new_v4(),
             exec_allowlist: allowlist,
             max_output_bytes: 256 * 1024,
+            ide_cli: "code".to_string(),
         }
     }
 

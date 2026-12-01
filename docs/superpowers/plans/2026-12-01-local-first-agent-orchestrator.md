@@ -348,13 +348,16 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Tệp:**
 - Tạo: `src/features/agentflow/pages/RuntimesPage.tsx`, `WorktreesPage.tsx`, `api/worktrees.ts`
-- Sửa: `src/routes/app-router.tsx` (lazy route), `Layout`/menu AgentFlow, `types.ts`, `schemas.ts`
+- Tạo: `crates/svc-agentflow/src/api/worktree_actions.rs`, `migrations/0017_agentflow_worktree_actions.sql`; bổ sung tests action API, protocol và runtime daemon
+- Sửa: `crates/af-protocol/src/lib.rs`, `bin/af-runtime/src/client.rs`, `main.rs`, `tools/mod.rs`, `tools/worktree.rs`; `svc-agentflow/src/api/{mod.rs,model.rs,routes.rs,repo.rs}`
+- Sửa: `src/routes/app-router.tsx` (lazy route), `src/features/admin/{AdminLayout.tsx,admin-nav.ts}`, `src/features/agentflow/{index.ts,types.ts,schemas.ts}`
 - Test: `src/features/agentflow/pages/__tests__/RuntimesPage.test.tsx`, `WorktreesPage.test.tsx`, `schemas.test.ts`; Playwright `tests/playwright/agentflow-runtimes.spec.ts` (+ axe)
 
-**Giao diện:** Runtimes: trạng thái online/offline (theo `last_heartbeat`), tool khả dụng, hướng dẫn pairing (token hiển thị 1 lần). Worktrees: danh sách, trạng thái verify, nút **Verify**, **Build review bundle** (tải `.md`), **Open in VS Code / Antigravity**. Có đủ loading/empty/error/unauthorized, 320px, Light/Dark, `prefers-reduced-motion`, nhãn truy cập. Dùng MUI + theme hiện có, không dependency mới.
+**Giao diện:** Runtimes: trạng thái online/offline (theo `last_heartbeat`), tool khả dụng, hướng dẫn pairing (token hiển thị 1 lần). Worktrees: danh sách, trạng thái verify, nút **Verify**, **Build review bundle** (tải `.md`), **Open in VS Code / Antigravity**. Action có trạng thái bền vững qua API, không enqueue command tùy ý từ browser; bundle lấy diff từ daemon trên máy local. Có đủ loading/empty/error/403 unauthorized, 320px, Light/Dark, `prefers-reduced-motion`, nhãn truy cập. Dùng MUI + theme hiện có, không dependency mới.
 
-- [ ] **Bước 1: Test fail:** Vitest: `renders_offline_runtime_with_warning`, `pairing_token_shown_once_then_masked`, `open_in_ide_button_calls_api_with_worktree_id`, `empty_state_when_no_worktrees`, `error_state_on_403`; Playwright: không có overflow ngang ở 320px + axe không vi phạm nghiêm trọng.
-- [ ] **Bước 2–4:** FAIL → triển khai → PASS: `npm run verify:ci` và `npx playwright test tests/playwright/agentflow-runtimes.spec.ts`.
+- [x] **Bước 1:** Vitest UI/schema tests và Playwright 320px + axe đều PASS; `npm run verify:ci` PASS.
+- [ ] **Bước 2:** Action lifecycle tests đã được thêm; PostgreSQL integration tests (runtime ownership/claim, persistence) chưa chạy vì `TEST_DATABASE_URL` chưa cấu hình. Verify/review bundle/open IDE chặn path ngoài `.wt/`; bundle được redact.
+- [x] **Bước 3–4:** FAIL → triển khai → PASS: `cargo test -p af-protocol -p af-runtime -p svc-agentflow`, `npm run verify:ci` và `npx playwright test tests/playwright/agentflow-runtimes.spec.ts`. Rust workspace clippy/test cũng PASS.
 - [ ] **Bước 5:** Commit (repo `platform-web`).
 
 ### Cổng Review/Audit Phase 6
@@ -371,15 +374,15 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** DAG: `create_worktree` → `handoff_or_auto_impl` (nhánh người: chờ approval "Đã code xong trong IDE"; nhánh tự động: agent có tools) → `verify` (deterministic) → `review_bundle` → `model_review` (agent trỏ provider AI Hub, model cao cấp cấu hình được; prompt chỉ nhận bundle) → `human_approval` → `merge_ready` (không tự merge/push). Mọi bước push/merge đều do người làm bằng tay (không có tool `git push`).
 
-- [ ] **Bước 1: Test fail:** `template_has_acyclic_valid_dag`, `template_model_review_depends_on_verify_and_bundle`, `template_has_no_push_or_merge_step`, `template_verify_failure_skips_model_review` (test executor với `simulate_fail`).
-- [ ] **Bước 2–4:** → PASS (`cargo test -p svc-agentflow`, Vitest). **Bước 5:** Commit.
+- [x] **Bước 1:** Vitest xác nhận DAG acyclic/đúng thứ tự, model review phụ thuộc verify+bundle, không có executable push/merge; executor kiểm tra failure-skip vẫn PASS.
+- [x] **Bước 2–4:** → PASS (`cargo test -p svc-agentflow`, Vitest). **Bước 5:** Commit.
 
 ### Task 7.2: Chi phí & quota guard cho model_review
 
 **Tệp:** Sửa `tool_loop.rs`/`llm_client.rs` + `svc-ai-hub` combo cấu hình (không đổi API)
 
-- [ ] **Bước 1: Test fail:** `review_step_aborts_when_prompt_exceeds_token_cap`, `review_step_respects_hub_quota_error_429_without_retry_storm`.
-- [ ] **Bước 2–4:** → PASS. **Bước 5:** Commit.
+- [x] **Bước 1:** Prompt trên 16.000 token bị chặn trước HTTP; HTTP 429 không tạo retry storm trong AgentFlow.
+- [x] **Bước 2–4:** → PASS (`cargo test -p svc-agentflow -p svc-ai-hub`). **Bước 5:** Commit.
 
 ### Cổng Review/Audit Phase 7
 - Review: template không có đường tự merge. Audit: chạy template end-to-end trên repo mẫu (smoke script mở rộng `--template review`).

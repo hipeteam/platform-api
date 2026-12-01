@@ -176,6 +176,15 @@ async fn wave2_endpoints_require_authentication() {
         ("POST", format!("/api/admin/agentflow/runtimes/{id}/pair")),
         ("GET", "/api/admin/agentflow/runtime/status".to_string()),
         ("POST", "/api/admin/agentflow/runtime/pair".to_string()),
+        ("GET", "/api/admin/agentflow/worktrees".to_string()),
+        (
+            "POST",
+            format!("/api/admin/agentflow/worktrees/{id}/actions"),
+        ),
+        (
+            "GET",
+            format!("/api/admin/agentflow/worktrees/{id}/actions/{id}"),
+        ),
         ("GET", "/api/admin/agentflow/approvals".to_string()),
         (
             "POST",
