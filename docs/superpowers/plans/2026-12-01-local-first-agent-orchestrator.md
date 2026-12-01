@@ -348,17 +348,17 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Tệp:**
 - Tạo: `src/features/agentflow/pages/RuntimesPage.tsx`, `WorktreesPage.tsx`, `api/worktrees.ts`
-- Tạo: `crates/svc-agentflow/src/api/worktree_actions.rs`, `migrations/0017_agentflow_worktree_actions.sql`; bổ sung tests action API, protocol và runtime daemon
+- Tạo: `crates/svc-agentflow/src/api/review_bundle.rs`, `migrations/0016_agentflow_worktrees.sql`, `migrations/0017_agentflow_worktree_actions.sql`; bổ sung tests action API, protocol và runtime daemon
 - Sửa: `crates/af-protocol/src/lib.rs`, `bin/af-runtime/src/client.rs`, `main.rs`, `tools/mod.rs`, `tools/worktree.rs`; `svc-agentflow/src/api/{mod.rs,model.rs,routes.rs,repo.rs}`
 - Sửa: `src/routes/app-router.tsx` (lazy route), `src/features/admin/{AdminLayout.tsx,admin-nav.ts}`, `src/features/agentflow/{index.ts,types.ts,schemas.ts}`
-- Test: `src/features/agentflow/pages/__tests__/RuntimesPage.test.tsx`, `WorktreesPage.test.tsx`, `schemas.test.ts`; Playwright `tests/playwright/agentflow-runtimes.spec.ts` (+ axe)
+- Test: `src/features/agentflow/pages/RuntimesPage.test.tsx`, `WorktreesPage.test.tsx`, `schemas.test.ts`; Playwright `tests/playwright/agentflow-runtimes.spec.ts` (+ axe)
 
 **Giao diện:** Runtimes: trạng thái online/offline (theo `last_heartbeat`), tool khả dụng, hướng dẫn pairing (token hiển thị 1 lần). Worktrees: danh sách, trạng thái verify, nút **Verify**, **Build review bundle** (tải `.md`), **Open in VS Code / Antigravity**. Action có trạng thái bền vững qua API, không enqueue command tùy ý từ browser; bundle lấy diff từ daemon trên máy local. Có đủ loading/empty/error/403 unauthorized, 320px, Light/Dark, `prefers-reduced-motion`, nhãn truy cập. Dùng MUI + theme hiện có, không dependency mới.
 
 - [x] **Bước 1:** Vitest UI/schema tests và Playwright 320px + axe đều PASS; `npm run verify:ci` PASS.
 - [ ] **Bước 2:** Action lifecycle tests đã được thêm; PostgreSQL integration tests (runtime ownership/claim, persistence) chưa chạy vì `TEST_DATABASE_URL` chưa cấu hình. Verify/review bundle/open IDE chặn path ngoài `.wt/`; bundle được redact.
 - [x] **Bước 3–4:** FAIL → triển khai → PASS: `cargo test -p af-protocol -p af-runtime -p svc-agentflow`, `npm run verify:ci` và `npx playwright test tests/playwright/agentflow-runtimes.spec.ts`. Rust workspace clippy/test cũng PASS.
-- [ ] **Bước 5:** Commit (repo `platform-web`).
+- [x] **Bước 5:** Commit `platform-web` (`afa1c97`).
 
 ### Cổng Review/Audit Phase 6
 - Review: reviewer kiểm tra ToS handoff theo ma trận; xác nhận không có API nào gõ phím/clipboard/đọc session (`rg -i "sendkeys|clipboard|cookie|session" bin/af-runtime` → 0 liên quan).
@@ -375,14 +375,16 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 **Giao diện:** DAG: `create_worktree` → `handoff_or_auto_impl` (nhánh người: chờ approval "Đã code xong trong IDE"; nhánh tự động: agent có tools) → `verify` (deterministic) → `review_bundle` → `model_review` (agent trỏ provider AI Hub, model cao cấp cấu hình được; prompt chỉ nhận bundle) → `human_approval` → `merge_ready` (không tự merge/push). Mọi bước push/merge đều do người làm bằng tay (không có tool `git push`).
 
 - [x] **Bước 1:** Vitest xác nhận DAG acyclic/đúng thứ tự, model review phụ thuộc verify+bundle, không có executable push/merge; executor kiểm tra failure-skip vẫn PASS.
-- [x] **Bước 2–4:** → PASS (`cargo test -p svc-agentflow`, Vitest). **Bước 5:** Commit.
+- [x] **Bước 2–4:** → PASS (`cargo test -p svc-agentflow`, Vitest).
+- [x] **Bước 5:** Commit API changes `28cc13b`; frontend template included in `afa1c97`.
 
 ### Task 7.2: Chi phí & quota guard cho model_review
 
 **Tệp:** Sửa `tool_loop.rs`/`llm_client.rs` + `svc-ai-hub` combo cấu hình (không đổi API)
 
 - [x] **Bước 1:** Prompt trên 16.000 token bị chặn trước HTTP; HTTP 429 không tạo retry storm trong AgentFlow.
-- [x] **Bước 2–4:** → PASS (`cargo test -p svc-agentflow -p svc-ai-hub`). **Bước 5:** Commit.
+- [x] **Bước 2–4:** → PASS (`cargo test -p svc-agentflow -p svc-ai-hub`).
+- [x] **Bước 5:** Commit API changes `28cc13b`.
 
 ### Cổng Review/Audit Phase 7
 - Review: template không có đường tự merge. Audit: chạy template end-to-end trên repo mẫu (smoke script mở rộng `--template review`).
