@@ -179,10 +179,11 @@ fn parse_diff_sections(diff: &str) -> Vec<FileSection> {
 
 fn redact_diff(s: &str) -> String {
     let mut result = s.to_string();
+    // Redact private keys first to preserve armor markers before other redactions interfere
+    result = redact_private_keys(&result);
     result = redact_bearer(&result);
     result = redact_api_keys(&result);
     result = redact_env_assignments(&result);
-    result = redact_private_keys(&result);
     result
 }
 
@@ -191,69 +192,84 @@ fn redact_private_keys(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        // Check for OPENSSH PRIVATE KEY armor
-        if i + 34 <= bytes.len() && &bytes[i..i + 34] == b"-----BEGIN OPENSSH PRIVATE KEY-----" {
+        // Check for OPENSSH PRIVATE KEY armor (35 bytes)
+        const OPENSSH_BEGIN: &[u8] = b"-----BEGIN OPENSSH PRIVATE KEY-----";
+        const OPENSSH_END: &[u8] = b"-----END OPENSSH PRIVATE KEY-----";
+        const RSA_BEGIN: &[u8] = b"-----BEGIN RSA PRIVATE KEY-----";
+        const RSA_END: &[u8] = b"-----END RSA PRIVATE KEY-----";
+        const PRIVATE_BEGIN: &[u8] = b"-----BEGIN PRIVATE KEY-----";
+        const PRIVATE_END: &[u8] = b"-----END PRIVATE KEY-----";
+        const DSA_BEGIN: &[u8] = b"-----BEGIN DSA PRIVATE KEY-----";
+        const DSA_END: &[u8] = b"-----END DSA PRIVATE KEY-----";
+        const EC_BEGIN: &[u8] = b"-----BEGIN EC PRIVATE KEY-----";
+        const EC_END: &[u8] = b"-----END EC PRIVATE KEY-----";
+
+        if i + OPENSSH_BEGIN.len() <= bytes.len()
+            && &bytes[i..i + OPENSSH_BEGIN.len()] == OPENSSH_BEGIN
+        {
             out.push_str("-----BEGIN OPENSSH PRIVATE KEY-----\n***REDACTED***\n");
-            i += 34;
+            i += OPENSSH_BEGIN.len();
             // Skip until END marker
             while i < bytes.len() {
-                if i + 32 <= bytes.len()
-                    && &bytes[i..i + 32] == b"-----END OPENSSH PRIVATE KEY-----"
-                {
+                if i + OPENSSH_END.len() <= bytes.len() && bytes[i..].starts_with(OPENSSH_END) {
                     out.push_str("-----END OPENSSH PRIVATE KEY-----");
-                    i += 32;
+                    i += OPENSSH_END.len();
                     break;
                 }
                 i += 1;
             }
         }
         // Check for RSA PRIVATE KEY armor (PEM)
-        else if i + 31 <= bytes.len() && &bytes[i..i + 31] == b"-----BEGIN RSA PRIVATE KEY-----" {
+        else if i + RSA_BEGIN.len() <= bytes.len() && &bytes[i..i + RSA_BEGIN.len()] == RSA_BEGIN
+        {
             out.push_str("-----BEGIN RSA PRIVATE KEY-----\n***REDACTED***\n");
-            i += 31;
+            i += RSA_BEGIN.len();
             while i < bytes.len() {
-                if i + 29 <= bytes.len() && &bytes[i..i + 29] == b"-----END RSA PRIVATE KEY-----" {
+                if i + RSA_END.len() <= bytes.len() && bytes[i..].starts_with(RSA_END) {
                     out.push_str("-----END RSA PRIVATE KEY-----");
-                    i += 29;
+                    i += RSA_END.len();
                     break;
                 }
                 i += 1;
             }
         }
         // Check for generic PRIVATE KEY armor
-        else if i + 27 <= bytes.len() && &bytes[i..i + 27] == b"-----BEGIN PRIVATE KEY-----" {
+        else if i + PRIVATE_BEGIN.len() <= bytes.len()
+            && &bytes[i..i + PRIVATE_BEGIN.len()] == PRIVATE_BEGIN
+        {
             out.push_str("-----BEGIN PRIVATE KEY-----\n***REDACTED***\n");
-            i += 27;
+            i += PRIVATE_BEGIN.len();
             while i < bytes.len() {
-                if i + 25 <= bytes.len() && &bytes[i..i + 25] == b"-----END PRIVATE KEY-----" {
+                if i + PRIVATE_END.len() <= bytes.len() && bytes[i..].starts_with(PRIVATE_END) {
                     out.push_str("-----END PRIVATE KEY-----");
-                    i += 25;
+                    i += PRIVATE_END.len();
                     break;
                 }
                 i += 1;
             }
         }
         // Check for DSA PRIVATE KEY armor
-        else if i + 31 <= bytes.len() && &bytes[i..i + 31] == b"-----BEGIN DSA PRIVATE KEY-----" {
+        else if i + DSA_BEGIN.len() <= bytes.len() && &bytes[i..i + DSA_BEGIN.len()] == DSA_BEGIN
+        {
             out.push_str("-----BEGIN DSA PRIVATE KEY-----\n***REDACTED***\n");
-            i += 31;
+            i += DSA_BEGIN.len();
             while i < bytes.len() {
-                if i + 29 <= bytes.len() && &bytes[i..i + 29] == b"-----END DSA PRIVATE KEY-----" {
+                if i + DSA_END.len() <= bytes.len() && bytes[i..].starts_with(DSA_END) {
                     out.push_str("-----END DSA PRIVATE KEY-----");
-                    i += 29;
+                    i += DSA_END.len();
                     break;
                 }
                 i += 1;
             }
         }
         // Check for EC PRIVATE KEY armor
-        else if i + 30 <= bytes.len() && &bytes[i..i + 30] == b"-----BEGIN EC PRIVATE KEY-----" {
+        else if i + EC_BEGIN.len() <= bytes.len() && &bytes[i..i + EC_BEGIN.len()] == EC_BEGIN {
             out.push_str("-----BEGIN EC PRIVATE KEY-----\n***REDACTED***\n");
-            i += 30;
+            i += EC_BEGIN.len();
             while i < bytes.len() {
-                if i + 28 <= bytes.len() && &bytes[i..i + 28] == b"-----END EC PRIVATE KEY-----" {
+                if i + EC_END.len() <= bytes.len() && bytes[i..].starts_with(EC_END) {
                     out.push_str("-----END EC PRIVATE KEY-----");
-                    i += 28;
+                    i += EC_END.len();
                     break;
                 }
                 i += 1;
@@ -323,6 +339,12 @@ fn redact_prefix_value(s: &str, prefix: &str) -> String {
 fn redact_env_assignments(s: &str) -> String {
     let mut out = String::new();
     for line in s.lines() {
+        // Skip lines containing private key armor markers to preserve them
+        if line.contains("-----BEGIN") || line.contains("-----END") {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
         if let Some(eq) = line.find('=') {
             let var = &line[..eq];
             let upper = var.to_uppercase();
