@@ -45,9 +45,9 @@ impl PlatformMetrics {
              # HELP platform_api_db_migrations_applied Whether background SQLx migrations have applied (1=yes, 0=no).\n\
              # TYPE platform_api_db_migrations_applied gauge\n\
              platform_api_db_migrations_applied {mig}\n\
-             # HELP platform_api_bonkimals_rooms_active Active Bonkimals rooms in memory.\n\
-             # TYPE platform_api_bonkimals_rooms_active gauge\n\
-             platform_api_bonkimals_rooms_active {active_rooms}\n"
+             # HELP platform_api_game_rooms_active Active game rooms in memory.\n\
+             # TYPE platform_api_game_rooms_active gauge\n\
+             platform_api_game_rooms_active {active_rooms}\n"
         )
     }
 }

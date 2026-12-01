@@ -46,23 +46,15 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(build_platform_state(cfg)?);
     spawn_startup_tasks(&state);
 
-    let bm_state = state.bm_state.clone();
     let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     info!("platform-api listening on {}", listener.local_addr()?);
-
-    let shutdown = async move {
-        shutdown_signal().await;
-        info!("Graceful shutdown: stopping new Bonkimals rooms and draining (10s)");
-        bm_realtime::graceful_shutdown(bm_state, std::time::Duration::from_secs(10)).await;
-        info!("Graceful shutdown: Bonkimals drain phase completed");
-    };
 
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown)
+    .with_graceful_shutdown(shutdown_signal())
     .await?;
 
     Ok(())

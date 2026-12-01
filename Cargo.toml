@@ -40,7 +40,6 @@ tower = { version = "0.5", features = ["util"] }
 jsonwebtoken = { version = "9", features = ["use_pem"] }
 chrono = { version = "0.4", features = ["serde"] }
 parking_lot = "0.12"
-dashmap = "5.5"
 futures = "0.3"
 hex = "0.4"
 hmac = "0.12"

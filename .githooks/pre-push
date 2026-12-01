@@ -31,7 +31,7 @@ while IFS=' ' read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
             ;;
         *)
             if ! git cat-file -e "${REMOTE_SHA}^{commit}" 2>/dev/null ||
-                git -c core.safecrlf=false diff --name-only "$REMOTE_SHA" "$LOCAL_SHA" -- games/bonkimals/ Cargo.toml Cargo.lock | grep -q .; then
+                git -c core.safecrlf=false diff --name-only "$REMOTE_SHA" "$LOCAL_SHA" -- Cargo.toml Cargo.lock | grep -q .; then
                 FULL_VERIFY=1
             fi
             ;;

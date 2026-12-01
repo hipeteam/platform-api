@@ -261,14 +261,11 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
 
     let app = core_routes
         .merge(core_auth::router(auth_state))
-        .merge(bm_realtime::build_bm_router(state.bm_state.clone()))
         .merge(ai_gateway)
         .merge(agentflow)
         .merge(love_lab)
         .merge(versions)
         .merge(assets)
-        .merge(anima)
-        .merge(slither)
         // Mounted as fallback so `core_auth`'s `/api/ai-hub/auth/me` (which checks cookies +
         // DB revocation) takes precedence without colliding with `svc_ai_hub::admin_router`.
         .fallback_service(ai_admin)

@@ -74,16 +74,6 @@ pub struct SessionClaims {
     pub jti: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BmRoomClaims {
-    pub sub: String,
-    pub room_code: String,
-    pub player_id: String,
-    pub exp: usize,
-    pub iat: usize,
-    pub is_guest: bool,
-}
-
 /// Hash a session token using SHA-256 hex for persisted session lookup/revocation.
 pub fn hash_token_sha256(token: &str) -> String {
     let mut hasher = Sha256::new();
@@ -235,49 +225,6 @@ impl AuthService {
         validation.validate_exp = true;
 
         decode::<SessionClaims>(
-            token,
-            &DecodingKey::from_secret(&self.jwt_secret),
-            &validation,
-        )
-        .map(|d| d.claims)
-        .map_err(|e| match e.kind() {
-            jsonwebtoken::errors::ErrorKind::ExpiredSignature => AuthError::TokenExpired,
-            _ => AuthError::InvalidToken,
-        })
-    }
-
-    pub fn issue_bm_room_token(
-        &self,
-        player_id: Uuid,
-        room_code: &str,
-        is_guest: bool,
-    ) -> AuthResult<(String, i64)> {
-        let now = Utc::now();
-        let exp = now + Duration::hours(SESSION_TTL_HOURS);
-        let claims = BmRoomClaims {
-            sub: player_id.to_string(),
-            room_code: room_code.to_string(),
-            player_id: player_id.to_string(),
-            exp: exp.timestamp() as usize,
-            iat: now.timestamp() as usize,
-            is_guest,
-        };
-
-        let token = encode(
-            &Header::new(Algorithm::HS256),
-            &claims,
-            &EncodingKey::from_secret(&self.jwt_secret),
-        )
-        .map_err(|e| AuthError::TokenGeneration(e.to_string()))?;
-
-        Ok((token, SESSION_TTL_HOURS * 3600))
-    }
-
-    pub fn validate_bm_room_token(&self, token: &str) -> AuthResult<BmRoomClaims> {
-        let mut validation = Validation::new(Algorithm::HS256);
-        validation.validate_exp = true;
-
-        decode::<BmRoomClaims>(
             token,
             &DecodingKey::from_secret(&self.jwt_secret),
             &validation,
@@ -503,7 +450,6 @@ impl AuthService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uuid::Uuid;
 
     fn test_auth_service() -> AuthService {
         AuthService::new(
@@ -565,18 +511,6 @@ mod tests {
             .unwrap();
         let claims = svc_from_cfg.validate_session_token(&tok).unwrap();
         assert_eq!(claims.sub, "u1");
-    }
-
-    #[test]
-    fn test_bm_room_token_issue_and_validate() {
-        let svc = test_auth_service();
-        let player_id = Uuid::new_v4();
-        let (token, expires_in) = svc.issue_bm_room_token(player_id, "ABC123", false).unwrap();
-        assert_eq!(expires_in, 24 * 3600);
-        let claims = svc.validate_bm_room_token(&token).unwrap();
-        assert_eq!(claims.player_id, player_id.to_string());
-        assert_eq!(claims.room_code, "ABC123");
-        assert!(!claims.is_guest);
     }
 
     #[test]

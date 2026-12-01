@@ -100,10 +100,6 @@ async fn smoke_endpoints_resolve_without_404_and_include_security_headers() {
     assert_ne!(versions_status, StatusCode::NOT_FOUND);
     assert_eq!(versions_status, StatusCode::SERVICE_UNAVAILABLE);
 
-    let (rooms_status, _, rooms_body) = send(&app, "GET", "/api/bonkimals/rooms").await;
-    assert_eq!(rooms_status, StatusCode::OK);
-    assert_eq!(rooms_body, "[]");
-
     // Verify other mounted routers also do not drop to 404 when DB is None
     for path in [
         "/v1/models",
@@ -112,8 +108,6 @@ async fn smoke_endpoints_resolve_without_404_and_include_security_headers() {
         "/api/ai-hub/combos",
         "/api/admin/agentflow/runs",
         "/api/love-lab/experiences",
-        "/api/battle-pets/starters",
-        "/api/slither/leaderboard",
     ] {
         let (status, _, _) = send(&app, "GET", path).await;
         assert_ne!(status, StatusCode::NOT_FOUND, "route {path} returned 404");
