@@ -813,7 +813,7 @@ impl AgentFlowDagNode {
         let cfg = &provider.config_schema_json;
 
         // Route `ai-hub` provider through the internal AI Hub gateway client.
-        if provider.type_ == "ai-hub" {
+        if provider.type_.eq_ignore_ascii_case("ai-hub") {
             if let Some(target) = llm_client::resolve_target(provider, agent) {
                 let system = agent.and_then(|a| a.system_instructions.as_deref());
                 let mut messages = Vec::new();

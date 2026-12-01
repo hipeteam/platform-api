@@ -35,4 +35,4 @@ Ma trận này mô tả policy, không phải enforcement runtime. AI Hub hiện
 
 ---
 
-**Duyệt bởi người dùng:** (chưa duyệt — người dùng đọc và ghi “Đã duyệt: <ngày>” ở đây trước Phase 1)
+**Duyệt bởi người dùng:** Đã duyệt: 2026-12-01

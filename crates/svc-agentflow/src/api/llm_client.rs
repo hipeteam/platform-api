@@ -48,7 +48,7 @@ pub fn resolve_target(
     provider: &crate::api::model::AfProvider,
     agent: Option<&crate::api::model::Agent>,
 ) -> Option<LlmTarget> {
-    if provider.type_ != "ai-hub" {
+    if !provider.type_.eq_ignore_ascii_case("ai-hub") {
         return None;
     }
     let base_url = std::env::var("AI_HUB_INTERNAL_URL")
@@ -68,7 +68,11 @@ pub fn resolve_target(
         })
         .unwrap_or("gpt-4o-mini")
         .to_string();
-    Some(LlmTarget { base_url, api_key, model })
+    Some(LlmTarget {
+        base_url,
+        api_key,
+        model,
+    })
 }
 
 /// Execute a single chat turn against the resolved LLM target.
@@ -104,10 +108,13 @@ pub async fn chat_turn(
             .await
             .map_err(|e| format!("Provider network error: {e}"))?;
         let status = resp.status();
-        let body: Value = resp.json().await.map_err(|e| format!("Provider response decode error: {e}"))?;
         if !status.is_success() {
             return Err(format!("Provider returned HTTP {status}"));
         }
+        let body: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Provider response decode error: {e}"))?;
 
         let choice = body
             .get("choices")
@@ -131,7 +138,11 @@ pub async fn chat_turn(
                         let function = tc.get("function")?;
                         let name = function.get("name")?.as_str()?.to_string();
                         let arguments = function.get("arguments")?.clone();
-                        Some(ToolCall { id, kind, function: ToolFunction { name, arguments } })
+                        Some(ToolCall {
+                            id,
+                            kind,
+                            function: ToolFunction { name, arguments },
+                        })
                     })
                     .collect()
             })
@@ -139,7 +150,11 @@ pub async fn chat_turn(
 
         let usage = body.get("usage").cloned().unwrap_or(Value::Null);
 
-        Ok(LlmTurn { content, tool_calls, usage })
+        Ok(LlmTurn {
+            content,
+            tool_calls,
+            usage,
+        })
     };
 
     tokio::time::timeout(timeout, fut)
@@ -209,9 +224,14 @@ mod tests {
     struct MockState {
         body: Mutex<Value>,
         delay_ms: Mutex<u64>,
+        tool_calls: Mutex<Option<Vec<Value>>>,
+        status: Mutex<StatusCode>,
     }
 
-    async fn chat_handler(State(state): State<Arc<MockState>>, Json(body): Json<Value>) -> Response {
+    async fn chat_handler(
+        State(state): State<Arc<MockState>>,
+        Json(body): Json<Value>,
+    ) -> Response {
         {
             let mut g = state.body.lock().unwrap();
             *g = body;
@@ -220,14 +240,19 @@ mod tests {
         if delay > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         }
+        let tool_calls = state.tool_calls.lock().unwrap().clone();
+        let message = match tool_calls {
+            Some(tc) => json!({"role": "assistant", "tool_calls": tc, "content": Value::Null}),
+            None => json!({"role": "assistant", "content": "hello world"}),
+        };
         (
-            StatusCode::OK,
+            *state.status.lock().unwrap(),
             Json(json!({
                 "id": "cmpl-1",
                 "model": "mock-model",
                 "choices": [{
                     "index": 0,
-                    "message": {"role": "assistant", "content": "hello world"},
+                    "message": message,
                     "finish_reason": "stop"
                 }],
                 "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
@@ -236,22 +261,27 @@ mod tests {
             .into_response()
     }
 
-    fn env_set() {
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn env_set() -> std::sync::MutexGuard<'static, ()> {
+        let g = ENV_LOCK.lock().unwrap();
         std::env::set_var("AI_HUB_INTERNAL_URL", "http://127.0.0.1:9999/v1");
         std::env::set_var("AGENTFLOW_AI_HUB_KEY", "sk-test-key");
+        g
     }
 
-    fn env_clear() {
+    fn env_clear(g: std::sync::MutexGuard<'static, ()>) {
         std::env::remove_var("AI_HUB_INTERNAL_URL");
         std::env::remove_var("AGENTFLOW_AI_HUB_KEY");
+        drop(g);
     }
 
     #[tokio::test]
     async fn resolve_target_ai_hub_uses_internal_url() {
-        env_set();
+        let _g = env_set();
         let res = resolve_target(&provider("ai-hub"), Some(&agent(Some("gpt-4"))));
         let t = res.expect("ai-hub provider should resolve");
-        env_clear();
+        env_clear(_g);
         assert_eq!(t.base_url, "http://127.0.0.1:9999/v1");
         assert_eq!(t.api_key, "sk-test-key");
         assert_eq!(t.model, "gpt-4");
@@ -259,61 +289,136 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_target_legacy_provider_unchanged() {
-        env_set();
+        let _g = env_set();
         let res = resolve_target(&provider("openai"), Some(&agent(Some("gpt-4"))));
-        env_clear();
-        assert!(res.is_none(), "legacy provider must not resolve via llm_client");
+        env_clear(_g);
+        assert!(
+            res.is_none(),
+            "legacy provider must not resolve via llm_client"
+        );
     }
 
     #[tokio::test]
     async fn chat_turn_parses_plain_content() {
-        env_set();
         let base = spawn_server(Arc::new(MockState::default())).await;
-        std::env::set_var("AI_HUB_INTERNAL_URL", &base);
-        let target = LlmTarget { base_url: base.clone(), api_key: "k".to_string(), model: "m".to_string() };
+        let target = LlmTarget {
+            base_url: base.clone(),
+            api_key: "k".to_string(),
+            model: "m".to_string(),
+        };
         let http = reqwest::Client::new();
         let messages = vec![json!({"role": "user", "content": "hi"})];
-        let turn = chat_turn(&http, &target, &messages, None, Duration::from_secs(10)).await.expect("ok");
-        env_clear();
+        let turn = chat_turn(&http, &target, &messages, None, Duration::from_secs(10))
+            .await
+            .expect("ok");
         assert_eq!(turn.content.as_deref(), Some("hello world"));
         assert!(turn.tool_calls.is_empty());
     }
 
     #[tokio::test]
     async fn chat_turn_parses_tool_calls() {
-        env_set();
-        let state = Arc::new(MockState::default());
-        let base = spawn_server(state).await;
-        std::env::set_var("AI_HUB_INTERNAL_URL", &base);
-        let target = LlmTarget { base_url: base.clone(), api_key: "k".to_string(), model: "m".to_string() };
+        let state = Arc::new(MockState {
+            tool_calls: Mutex::new(Some(vec![json!({
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "fs_write", "arguments": json!({"path": "/tmp/x", "content": "hi"})}
+            })])),
+            ..Default::default()
+        });
+        let base = spawn_server(Arc::clone(&state)).await;
+        let target = LlmTarget {
+            base_url: base.clone(),
+            api_key: "k".to_string(),
+            model: "m".to_string(),
+        };
         let http = reqwest::Client::new();
         let messages = vec![json!({"role": "user", "content": "hi"})];
-        let tools = Some(&[json!({"type": "function", "function": {"name": "fs_write"}})] as &[Value]);
-        let _turn = chat_turn(&http, &target, &messages, tools, Duration::from_secs(10)).await;
-        env_clear();
+        let tools =
+            Some(&[json!({"type": "function", "function": {"name": "fs_write"}})] as &[Value]);
+        let turn = chat_turn(&http, &target, &messages, tools, Duration::from_secs(10))
+            .await
+            .expect("ok");
+        let sent = state.body.lock().unwrap().clone();
+        assert!(
+            sent.get("tools").and_then(|t| t.as_array()).is_some(),
+            "request body must include tools array"
+        );
+        assert_eq!(turn.tool_calls.len(), 1);
+        let tc = &turn.tool_calls[0];
+        assert_eq!(tc.id, "call_1");
+        assert_eq!(tc.kind, "function");
+        assert_eq!(tc.function.name, "fs_write");
+        assert_eq!(
+            tc.function.arguments,
+            json!({"path": "/tmp/x", "content": "hi"})
+        );
     }
 
     #[tokio::test]
     async fn chat_turn_http_error_is_err_without_secret_in_message() {
-        env_set();
         // A port with nothing listening yields a connect error, not a secret leak.
-        let target = LlmTarget { base_url: "http://127.0.0.1:1".to_string(), api_key: "sk-secret-123".to_string(), model: "m".to_string() };
+        let target = LlmTarget {
+            base_url: "http://127.0.0.1:1".to_string(),
+            api_key: "sk-secret-123".to_string(),
+            model: "m".to_string(),
+        };
         let http = reqwest::Client::new();
-        let err = chat_turn(&http, &target, &[], None, Duration::from_secs(2)).await.unwrap_err();
-        env_clear();
-        assert!(!err.contains("sk-secret-123"), "error must not leak the API key: {err}");
+        let err = chat_turn(&http, &target, &[], None, Duration::from_secs(2))
+            .await
+            .unwrap_err();
+        assert!(
+            !err.contains("sk-secret-123"),
+            "error must not leak the API key: {err}"
+        );
+
+        // Mock server returns HTTP 401/500 -> must surface the HTTP code, not a JSON decode error,
+        // and never embed the API key in the message.
+        for status in [StatusCode::UNAUTHORIZED, StatusCode::INTERNAL_SERVER_ERROR] {
+            let state = Arc::new(MockState {
+                status: Mutex::new(status),
+                ..Default::default()
+            });
+            let base = spawn_server(Arc::clone(&state)).await;
+            let target = LlmTarget {
+                base_url: base.clone(),
+                api_key: "sk-secret-123".to_string(),
+                model: "m".to_string(),
+            };
+            let http = reqwest::Client::new();
+            let err = chat_turn(&http, &target, &[], None, Duration::from_secs(5))
+                .await
+                .unwrap_err();
+            let expected = format!("HTTP {status}");
+            assert!(
+                err.contains(expected.as_str()),
+                "expected {expected} error, got: {err}"
+            );
+            assert!(
+                !err.contains("sk-secret-123"),
+                "error must not leak the API key: {err}"
+            );
+        }
     }
 
     #[tokio::test]
     async fn chat_turn_timeout() {
-        env_set();
-        let state = Arc::new(MockState { delay_ms: Mutex::new(500), ..Default::default() });
-        let base = spawn_server(state).await;
-        std::env::set_var("AI_HUB_INTERNAL_URL", &base);
-        let target = LlmTarget { base_url: base.clone(), api_key: "k".to_string(), model: "m".to_string() };
+        let state = Arc::new(MockState {
+            delay_ms: Mutex::new(500),
+            ..Default::default()
+        });
+        let base = spawn_server(Arc::clone(&state)).await;
+        let target = LlmTarget {
+            base_url: base.clone(),
+            api_key: "k".to_string(),
+            model: "m".to_string(),
+        };
         let http = reqwest::Client::new();
-        let err = chat_turn(&http, &target, &[], None, Duration::from_millis(1)).await.unwrap_err();
-        env_clear();
-        assert!(err.contains("timed out"), "expected timeout error, got: {err}");
+        let err = chat_turn(&http, &target, &[], None, Duration::from_millis(1))
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("timed out"),
+            "expected timeout error, got: {err}"
+        );
     }
 }
