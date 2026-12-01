@@ -159,11 +159,11 @@ pub enum CommandOutcome { Ok { output: Value, truncated: bool }, Err { code: Str
 ```
 Migration thêm cột: `seq BIGSERIAL`, `attempts INT NOT NULL DEFAULT 0`, `max_attempts INT NOT NULL DEFAULT 1`, `lease_expires_at TIMESTAMPTZ`, `claimed_by UUID`, `idempotency_key TEXT`, unique `(step_id, idempotency_key)`, index `(runtime_id, status, seq)`.
 
-- [ ] **Bước 1: Test fail:** serde round-trip cho mọi `ToolKind` + `CommandOutcome` (3 test); integration `migration_0015_applies_twice` (idempotent) trong `crates/core-db` hoặc test DB hiện có.
-- [ ] **Bước 2:** `cargo test -p af-protocol` → FAIL.
-- [ ] **Bước 3:** Triển khai kiểu + migration (tool ghi mặc định `max_attempts=1`).
-- [ ] **Bước 4:** PASS + `cargo check -p af-protocol --target wasm32-unknown-unknown` không bắt buộc (bỏ qua).
-- [ ] **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** serde round-trip cho mọi `ToolKind` + `CommandOutcome` (3 test); integration `migration_0015_applies_twice` (idempotent) trong `crates/core-db` hoặc test DB hiện có.
+- [x] **Bước 2:** `cargo test -p af-protocol` → FAIL.
+- [x] **Bước 3:** Triển khai kiểu + migration (tool ghi mặc định `max_attempts=1`).
+- [x] **Bước 4:** PASS + `cargo check -p af-protocol --target wasm32-unknown-unknown` không bắt buộc (bỏ qua).
+- [x] **Bước 5:** Commit.
 
 ### Task 2.2: Claim / ack / fail / reaper + route
 
@@ -436,7 +436,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 |---|---|---|---|
 | 0 | ToS matrix + spike tool passthrough | ☐ (Chờ user duyệt ToS matrix) | bf76f33 |
 | 1 | AgentFlow qua AI Hub | ☑ | a7137d6 (api) / 6ff40b4 (web) |
-| 2 | Giao thức & queue lease | ☐ | |
+| 2 | Giao thức & queue lease | ◐ Task 2.1 hoàn tất; Task 2.2 đang làm | |
 | 3 | Daemon an toàn | ☐ | |
 | 4 | Tool-calling loop | ☐ | |
 | 5 | MCP stdio | ☐ | |

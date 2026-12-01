@@ -5,6 +5,7 @@ members = [
     "crates/core-db",
     "crates/core-auth",
     "crates/api-contracts",
+    "crates/af-protocol",
     "crates/svc-ai-hub",
     "crates/svc-agentflow",
     "crates/svc-love-lab",
