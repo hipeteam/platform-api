@@ -415,9 +415,20 @@ mod tests {
                 let path = output["worktree_path"].as_str().unwrap();
                 let pb = PathBuf::from(path);
                 // Worktree should be inside the repo (ctx.root), not in parent
-                assert!(pb.starts_with(&repo), "Worktree path should be within repo: {}", path);
-                assert!(pb.starts_with(repo.join(".wt")), "Worktree should be under .wt dir: {}", path);
-                assert!(!path.contains(".."), "Worktree path should not contain parent traversal");
+                assert!(
+                    pb.starts_with(&repo),
+                    "Worktree path should be within repo: {}",
+                    path
+                );
+                assert!(
+                    pb.starts_with(repo.join(".wt")),
+                    "Worktree should be under .wt dir: {}",
+                    path
+                );
+                assert!(
+                    !path.contains(".."),
+                    "Worktree path should not contain parent traversal"
+                );
             }
             _ => panic!("expected Ok outcome, got {:?}", outcome),
         }
@@ -537,7 +548,76 @@ mod tests {
 
         let result = run_worktree_create(&cmd, &ctx).await;
         assert!(result.is_ok());
-        let target = temp.path().join(".wt").join("_target");
+        let target = temp.path().join("repo").join(".wt").join("_target");
         assert!(target.is_dir());
+    }
+
+    #[tokio::test]
+    async fn worktree_create_serialized_per_repo_cr07() {
+        // CR-07: Test that concurrent worktree creation for the same repo is serialized
+        // and doesn't exceed the limit due to race conditions
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+
+        // Pre-create one worktree to leave only 1 slot (MAX=2)
+        let parent = repo.join(".wt");
+        std::fs::create_dir_all(&parent).unwrap();
+        run_git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                parent.join("wt-existing").to_str().unwrap(),
+                "-b",
+                "task/wt-existing",
+                "main",
+            ],
+        );
+
+        // Now try to create two worktrees concurrently for the same repo
+        // Both should see 1 active, but only one should succeed
+        let cmd1 = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "concurrent-1"}),
+            false,
+        );
+        let cmd2 = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "concurrent-2"}),
+            false,
+        );
+
+        let ctx1 = ctx.clone();
+        let ctx2 = ctx.clone();
+
+        let handle1 = tokio::spawn(async move { run_worktree_create(&cmd1, &ctx1).await });
+        let handle2 = tokio::spawn(async move { run_worktree_create(&cmd2, &ctx2).await });
+
+        let (result1, result2) = tokio::join!(handle1, handle2);
+        let result1 = result1.unwrap();
+        let result2 = result2.unwrap();
+
+        // One should succeed, one should fail with WORKTREE_LIMIT
+        let outcomes: Vec<_> = vec![result1, result2];
+        let ok_count = outcomes.iter().filter(|r| matches!(r, Ok(CommandOutcome::Ok { .. }))).count();
+        let limit_err_count = outcomes.iter().filter(|r| {
+            matches!(r, Ok(CommandOutcome::Err { code, .. }) if code == "WORKTREE_LIMIT")
+        }).count();
+
+        assert_eq!(ok_count, 1, "Exactly one worktree creation should succeed");
+        assert_eq!(limit_err_count, 1, "One should fail with WORKTREE_LIMIT");
+
+        // Verify only 2 worktrees total exist (the pre-existing + 1 new)
+        let mut active = 0;
+        if parent.exists() {
+            for entry in std::fs::read_dir(&parent).unwrap() {
+                let entry = entry.unwrap();
+                if entry.file_type().unwrap().is_dir() {
+                    active += 1;
+                }
+            }
+        }
+        assert_eq!(active, 2, "Should have exactly 2 active worktrees (pre-existing + 1 new)");
     }
 }

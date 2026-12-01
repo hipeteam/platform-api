@@ -369,16 +369,34 @@ mod tests {
         };
 
         let result = run_read(&cmd, &ctx).await;
-        assert!(matches!(result, Ok(CommandOutcome::Ok { output, truncated: true })));
+        assert!(matches!(
+            result,
+            Ok(CommandOutcome::Ok {
+                output,
+                truncated: true
+            })
+        ));
 
         let output = result.unwrap();
         if let CommandOutcome::Ok { output, .. } = output {
             let content = output["content"].as_str().unwrap();
             // Secrets should be redacted, not exposed
-            assert!(!content.contains("sk-TESTSECRET123"), "sk- secret leaked in large file");
-            assert!(!content.contains("abc.xyz"), "Bearer token leaked in large file");
-            assert!(!content.contains("AIzaTestKey"), "AIza key leaked in large file");
-            assert!(content.contains("***REDACTED***"), "Secrets should be redacted");
+            assert!(
+                !content.contains("sk-TESTSECRET123"),
+                "sk- secret leaked in large file"
+            );
+            assert!(
+                !content.contains("abc.xyz"),
+                "Bearer token leaked in large file"
+            );
+            assert!(
+                !content.contains("AIzaTestKey"),
+                "AIza key leaked in large file"
+            );
+            assert!(
+                content.contains("***REDACTED***"),
+                "Secrets should be redacted"
+            );
         }
     }
 
@@ -411,10 +429,22 @@ mod tests {
         if let CommandOutcome::Ok { output, .. } = output {
             let content = output["content"].as_str().unwrap();
             // Secrets should be redacted
-            assert!(!content.contains("sk-TESTSECRET123"), "sk- secret leaked in small file");
-            assert!(!content.contains("abc.xyz"), "Bearer token leaked in small file");
-            assert!(!content.contains("AIzaTestKey"), "AIza key leaked in small file");
-            assert!(content.contains("***REDACTED***"), "Secrets should be redacted");
+            assert!(
+                !content.contains("sk-TESTSECRET123"),
+                "sk- secret leaked in small file"
+            );
+            assert!(
+                !content.contains("abc.xyz"),
+                "Bearer token leaked in small file"
+            );
+            assert!(
+                !content.contains("AIzaTestKey"),
+                "AIza key leaked in small file"
+            );
+            assert!(
+                content.contains("***REDACTED***"),
+                "Secrets should be redacted"
+            );
         }
     }
 }

@@ -228,11 +228,7 @@ mod tests {
 
     #[test]
     fn redact_short_sk_tokens() {
-        let inputs = vec![
-            "sk-TESTSECRET123",
-            "sk-short",
-            "sk-a1b2c3",
-        ];
+        let inputs = vec!["sk-TESTSECRET123", "sk-short", "sk-a1b2c3"];
         for input in inputs {
             let output = redact(input);
             assert!(
@@ -250,11 +246,7 @@ mod tests {
 
     #[test]
     fn redact_short_aiza_tokens() {
-        let inputs = vec![
-            "AIzaTestKey",
-            "AIzashort",
-            "AIzaAbc123",
-        ];
+        let inputs = vec!["AIzaTestKey", "AIzashort", "AIzaAbc123"];
         for input in inputs {
             let output = redact(input);
             assert!(
@@ -275,11 +267,11 @@ mod tests {
         // Long tokens should still be redacted (by the longer patterns first)
         let long_sk = "sk-abcdef1234567890abcdef1234567890abcd";
         let long_aiza = "AIzaSyAbcdefghijklmnopqrstuvwxyz123456";
-        
+
         let output_sk = redact(long_sk);
         assert!(output_sk.contains("***REDACTED***"));
         assert!(!output_sk.contains(long_sk));
-        
+
         let output_aiza = redact(long_aiza);
         assert!(output_aiza.contains("***REDACTED***"));
         assert!(!output_aiza.contains(long_aiza));

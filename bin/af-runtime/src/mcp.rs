@@ -287,7 +287,11 @@ mod tests {
         for (input, desc) in test_cases {
             let output = sanitize_description(&input);
             // Should not panic
-            assert!(std::str::from_utf8(output.as_bytes()).is_ok(), "Failed for {}", desc);
+            assert!(
+                std::str::from_utf8(output.as_bytes()).is_ok(),
+                "Failed for {}",
+                desc
+            );
             // Should be valid and within char limit
             assert!(output.chars().count() <= 256, "Too many chars for {}", desc);
         }

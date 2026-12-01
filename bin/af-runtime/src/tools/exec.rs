@@ -247,8 +247,8 @@ mod tests {
             "test`rm`",
             "test$(rm)",
             "test; rm",
-            "test & rm",  // CR-05: single & should be blocked
-            "test&rm",    // CR-05: single & without spaces
+            "test & rm", // CR-05: single & should be blocked
+            "test&rm",   // CR-05: single & without spaces
         ] {
             let cmd = RuntimeCommand {
                 id: Uuid::new_v4(),
