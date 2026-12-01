@@ -650,22 +650,29 @@ async fn runtime_pair(
 }
 
 async fn runtime_heartbeat(
-    _auth: AdminAuth,
     State(state): State<AgentFlowState>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let input: RuntimeHeartbeatInput = match parse_optional_json(&body) {
         Ok(v) => v,
         Err(r) => return r,
     };
+    let is_admin = require_admin(&state, &headers).is_ok();
     let target_id = match input.runtime_id {
         Some(id) => id,
-        None => match repo::get_latest_runtime(&state.pool).await {
+        None if is_admin => match repo::get_latest_runtime(&state.pool).await {
             Ok(Some(rt)) => rt.id,
             Ok(None) => return not_found(),
             Err(e) => return db_error(e),
         },
+        None => return fail(StatusCode::UNAUTHORIZED, "Invalid runtime token"),
     };
+    if !is_admin {
+        if let Err(response) = authorize_runtime_command(&state, &headers, target_id).await {
+            return response;
+        }
+    }
     match repo::heartbeat_runtime(&state.pool, target_id, input.status.as_deref()).await {
         Ok(Some(rt)) => Json(rt).into_response(),
         Ok(None) => not_found(),
@@ -1476,6 +1483,7 @@ fn launch_run_dag(
         runtime_id: run.runtime_id,
         tool_runtime: Some(Arc::new(super::tool_loop::PgToolRuntime::new(
             state.pool.clone(),
+            state.control.clone(),
         ))),
     });
 }

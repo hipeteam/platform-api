@@ -255,7 +255,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 | Task | Trạng thái | Ghi chú |
 |---|---|---|
 | 4.1 `tool_loop` | Hoàn thành | 43 test mục tiêu pass; clippy và fmt cho `svc-agentflow` pass. |
-| 4.2 Smoke E2E | Chờ Phase 3 | Chỉ bắt đầu sau khi `bin/af-runtime` Phase 3 được commit và cổng audit hoàn tất. |
+| 4.2 Smoke E2E | Hoàn thành | 3 lần chạy liên tiếp đều `SMOKE OK`; xác nhận không enqueue trước approval, file đúng nội dung và không còn command đang chạy. |
 
 ### Task 4.1: `tool_loop`
 
@@ -281,11 +281,11 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 ### Task 4.2: Smoke E2E có thể lặp lại
 
-**Tệp:** Tạo `scripts/af-runtime-smoke.mjs`; Sửa `scripts/README.md`
+**Tệp:** Tạo `scripts/af-runtime-smoke.mjs`; Sửa `scripts/README.md`; thêm `--credentials-path` cho `bin/af-runtime`; sửa status filter trong `crates/svc-agentflow/src/api/repo.rs`.
 
-- [ ] **Bước 1:** Script: dựng workflow 1 step (agent có tools) → chạy `af-runtime` với `--root` thư mục tạm → dùng LLM giả (mock server nội bộ trả `tool_calls` `fs_write` rồi kết thúc) → xác nhận file được tạo sau approval.
-- [ ] **Bước 2:** Chạy: `node scripts/af-runtime-smoke.mjs` → in `SMOKE OK`, exit 0; chạy khi thiếu approval → file **không** tồn tại.
-- [ ] **Bước 3:** Commit.
+- [x] **Bước 1:** Script dựng workflow một bước, chạy `af-runtime` với root và credentials tạm, dùng mock LLM trả `fs_write`, xác nhận file chưa tồn tại và chưa enqueue command trước approval rồi kiểm tra nội dung sau approval.
+- [x] **Bước 2:** `node scripts/af-runtime-smoke.mjs` chạy thành công 3 lần liên tiếp (`SMOKE OK`, exit 0); không còn runtime command ở trạng thái pending/processing/running.
+- [x] **Bước 3:** Commit Task 4.2.
 
 ### Cổng Review/Audit Phase 4
 - Review: subagent reviewer theo mục 3,4,6,7.

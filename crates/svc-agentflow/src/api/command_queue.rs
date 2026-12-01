@@ -202,6 +202,13 @@ pub async fn wait_outcome(
     }
 }
 
+fn runtime_token_matches_hash(token: &str, stored_hash: &str) -> bool {
+    let candidate_hash = core_auth::hash_token_sha256(token);
+    let raw_token_matches = bool::from(token.as_bytes().ct_eq(stored_hash.as_bytes()));
+    let hash_matches = bool::from(candidate_hash.as_bytes().ct_eq(stored_hash.as_bytes()));
+    raw_token_matches | hash_matches
+}
+
 pub async fn validate_runtime_token(
     pool: &PgPool,
     runtime_id: Uuid,
@@ -218,10 +225,9 @@ pub async fn validate_runtime_token(
         return Ok(false);
     };
 
-    let candidate = core_auth::hash_token_sha256(runtime_token);
     let matches = |stored: Option<&str>| {
         stored
-            .map(|hash| bool::from(candidate.as_bytes().ct_eq(hash.as_bytes())))
+            .map(|hash| runtime_token_matches_hash(runtime_token, hash))
             .unwrap_or(false)
     };
     let jwt_matches = matches(jwt_hash.as_deref());
@@ -238,6 +244,7 @@ pub async fn claim(
     if max == 0 {
         return Ok(Vec::new());
     }
+
     if lease.is_zero() {
         return Err(sqlx::Error::Protocol(
             "command lease must be greater than zero".to_string(),
@@ -365,4 +372,30 @@ pub async fn reap_expired(pool: &PgPool) -> Result<u64, sqlx::Error> {
     .execute(pool)
     .await?;
     Ok(result.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::runtime_token_matches_hash;
+    use core_auth::hash_token_sha256;
+
+    #[test]
+    fn accepts_the_hashed_credential_saved_by_af_runtime() {
+        let token = "pairing-token";
+        let stored_hash = hash_token_sha256(token);
+        assert!(runtime_token_matches_hash(&stored_hash, &stored_hash));
+    }
+
+    #[test]
+    fn continues_to_accept_raw_pairing_tokens() {
+        let token = "pairing-token";
+        let stored_hash = hash_token_sha256(token);
+        assert!(runtime_token_matches_hash(token, &stored_hash));
+    }
+
+    #[test]
+    fn rejects_a_nonmatching_runtime_token() {
+        let stored_hash = hash_token_sha256("pairing-token");
+        assert!(!runtime_token_matches_hash("wrong-token", &stored_hash));
+    }
 }

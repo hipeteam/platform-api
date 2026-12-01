@@ -11,13 +11,14 @@ use std::{
     time::Duration,
 };
 use svc_agentflow::api::{
+    executor::ApprovalDecision,
     llm_client::LlmTarget,
     model::{AfProvider, Agent, RunEvent},
-    tool_loop::{self, LoopCtx, LoopLimits, QueuedToolCall, ToolRuntime},
+    tool_loop::{self, LoopCtx, LoopLimits, QueuedToolCall, ToolApprovalRequest, ToolRuntime},
 };
 use tokio::{
     net::TcpListener,
-    sync::{broadcast, Mutex, Notify},
+    sync::{broadcast, oneshot, Mutex, Notify},
 };
 use uuid::Uuid;
 
@@ -121,6 +122,9 @@ struct FakeRuntime {
     queued: Mutex<Vec<QueuedToolCall>>,
     cancelled: Mutex<Vec<Uuid>>,
     wait_for_cancel: AtomicBool,
+    approval_approved: bool,
+    approval_receiver: Mutex<Option<oneshot::Receiver<bool>>>,
+    approval_started: Notify,
 }
 
 impl FakeRuntime {
@@ -131,12 +135,51 @@ impl FakeRuntime {
             ..Self::default()
         }
     }
+
+    fn with_approval(approved: bool) -> Self {
+        Self {
+            online: true,
+            approval_approved: approved,
+            ..Self::default()
+        }
+    }
 }
 
 #[async_trait]
 impl ToolRuntime for FakeRuntime {
     async fn is_online(&self, _runtime_id: Uuid) -> Result<bool, String> {
         Ok(self.online)
+    }
+
+    async fn request_approval(
+        &self,
+        _request: ToolApprovalRequest,
+        _events_tx: &broadcast::Sender<RunEvent>,
+        cancel_flag: Arc<AtomicBool>,
+        cancel_notify: Arc<Notify>,
+    ) -> Result<ApprovalDecision, String> {
+        self.approval_started.notify_one();
+        let receiver = self.approval_receiver.lock().await.take();
+        let approved = match receiver {
+            Some(receiver) => {
+                let mut receiver = Box::pin(receiver);
+                loop {
+                    if cancel_flag.load(Ordering::SeqCst) {
+                        return Err("Run cancelled during mock approval".to_string());
+                    }
+                    tokio::select! {
+                        result = &mut receiver => break result.map_err(|error| error.to_string())?,
+                        _ = cancel_notify.notified() => {}
+                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                    }
+                }
+            }
+            None => self.approval_approved,
+        };
+        Ok(ApprovalDecision {
+            approved,
+            note: Some("rejected by test".to_string()),
+        })
     }
 
     async fn enqueue(&self, call: QueuedToolCall) -> Result<Uuid, String> {
@@ -484,13 +527,7 @@ async fn approval_rejected_returns_tool_error_to_model() {
         MockTurn::final_answer("handled rejection", 1),
     ])
     .await;
-    let runtime = FakeRuntime::with_outcomes(
-        true,
-        vec![CommandOutcome::Err {
-            code: "approval_rejected".to_string(),
-            message: "Approval rejected".to_string(),
-        }],
-    );
+    let runtime = FakeRuntime::with_approval(false);
     let agent = agent(&["fs_write"]);
     let provider = provider(&llm.target);
     let harness = LoopHarness::new();
@@ -503,7 +540,7 @@ async fn approval_rejected_returns_tool_error_to_model() {
     .unwrap();
 
     assert_eq!(result["content"], "handled rejection");
-    assert!(runtime.queued.lock().await[0].requires_approval);
+    assert!(runtime.queued.lock().await.is_empty());
     let requests = llm.requests().await;
     assert!(requests[1]["messages"]
         .as_array()
@@ -514,6 +551,67 @@ async fn approval_rejected_returns_tool_error_to_model() {
                 .as_str()
                 .unwrap()
                 .contains("Approval rejected")));
+}
+
+#[tokio::test]
+async fn write_is_not_queued_until_approval_is_granted() {
+    let llm = MockLlm::start(vec![
+        MockTurn::tool_call("fs_write", json!({"path": "out.txt", "content": "x"}), 1),
+        MockTurn::final_answer("written", 1),
+    ])
+    .await;
+    let runtime = Arc::new(FakeRuntime::with_approval(false));
+    let (approval_tx, approval_rx) = oneshot::channel();
+    *runtime.approval_receiver.lock().await = Some(approval_rx);
+    let agent = agent(&["fs_write"]);
+    let provider = provider(&llm.target);
+    let harness = LoopHarness::new();
+    let ctx = loop_ctx(&harness, &llm, runtime.as_ref(), &agent, &provider);
+    let mut run = Box::pin(tool_loop::run(&ctx, limits()));
+
+    tokio::select! {
+        _ = runtime.approval_started.notified() => {}
+        result = &mut run => panic!("run ended before approval: {result:?}"),
+    }
+    assert!(runtime.queued.lock().await.is_empty());
+
+    approval_tx.send(true).expect("approval waiter is active");
+    let result = run.await.unwrap();
+    assert_eq!(result["content"], "written");
+    let queued = runtime.queued.lock().await;
+    assert_eq!(queued.len(), 1);
+    assert!(!queued[0].requires_approval);
+}
+
+#[tokio::test]
+async fn cancelling_during_approval_does_not_enqueue_write() {
+    let llm = MockLlm::start(vec![MockTurn::tool_call(
+        "fs_write",
+        json!({"path": "out.txt", "content": "x"}),
+        1,
+    )])
+    .await;
+    let runtime = Arc::new(FakeRuntime::with_approval(true));
+    let (_approval_tx, approval_rx) = oneshot::channel();
+    *runtime.approval_receiver.lock().await = Some(approval_rx);
+    let agent = agent(&["fs_write"]);
+    let provider = provider(&llm.target);
+    let harness = LoopHarness::new();
+    let ctx = loop_ctx(&harness, &llm, runtime.as_ref(), &agent, &provider);
+    let mut run = Box::pin(tool_loop::run(&ctx, limits()));
+
+    tokio::select! {
+        _ = runtime.approval_started.notified() => {}
+        result = &mut run => panic!("run ended before approval: {result:?}"),
+    }
+    harness.cancel_flag.store(true, Ordering::SeqCst);
+    harness.cancel_notify.notify_waiters();
+
+    let result = tokio::time::timeout(Duration::from_secs(1), &mut run)
+        .await
+        .expect("cancelled approval must not hang");
+    assert!(result.unwrap_err().contains("cancel"));
+    assert!(runtime.queued.lock().await.is_empty());
 }
 
 #[tokio::test]

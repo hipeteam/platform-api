@@ -1,9 +1,10 @@
 use super::{
     command_queue,
-    executor::{emit_event, make_run_event},
+    executor::{emit_event, make_run_event, ApprovalDecision, RunControlRegistry},
     llm_client::{self, LlmTarget, ToolCall},
     loop_guard::{redact_value, LoopGuard},
     model::{AfProvider, Agent, RunEvent},
+    repo,
     tool_catalog::{self, tool_name},
 };
 use af_protocol::{CommandOutcome, ToolKind};
@@ -36,9 +37,26 @@ pub struct QueuedToolCall {
     pub timeout_secs: u32,
 }
 
+#[derive(Debug, Clone)]
+pub struct ToolApprovalRequest {
+    pub run_id: Uuid,
+    pub step_key: String,
+    pub approval_key: String,
+    pub tool_name: String,
+}
+
 #[async_trait]
 pub trait ToolRuntime: Send + Sync {
     async fn is_online(&self, runtime_id: Uuid) -> Result<bool, String>;
+    async fn request_approval(
+        &self,
+        _request: ToolApprovalRequest,
+        _events_tx: &broadcast::Sender<RunEvent>,
+        _cancel_flag: Arc<AtomicBool>,
+        _cancel_notify: Arc<Notify>,
+    ) -> Result<ApprovalDecision, String> {
+        Err("Tool approval is unavailable".to_string())
+    }
     async fn enqueue(&self, call: QueuedToolCall) -> Result<Uuid, String>;
     async fn wait_outcome(
         &self,
@@ -53,11 +71,22 @@ pub trait ToolRuntime: Send + Sync {
 
 pub struct PgToolRuntime {
     pool: PgPool,
+    control: Arc<RunControlRegistry>,
 }
 
 impl PgToolRuntime {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, control: Arc<RunControlRegistry>) -> Self {
+        Self { pool, control }
+    }
+
+    async fn close_approval(&self, run_id: Uuid, approval_id: Uuid, reason: &str) {
+        self.control
+            .resolve_approval_by_id(approval_id, false, Some(reason.to_string()));
+        if let Err(error) =
+            repo::resolve_approval(&self.pool, approval_id, "rejected", None, Some(reason)).await
+        {
+            tracing::warn!(%run_id, %approval_id, %error, "Failed to close tool approval");
+        }
     }
 }
 
@@ -75,6 +104,114 @@ impl ToolRuntime for PgToolRuntime {
         .fetch_one(&self.pool)
         .await
         .map_err(|error| error.to_string())
+    }
+
+    async fn request_approval(
+        &self,
+        request: ToolApprovalRequest,
+        events_tx: &broadcast::Sender<RunEvent>,
+        cancel_flag: Arc<AtomicBool>,
+        cancel_notify: Arc<Notify>,
+    ) -> Result<ApprovalDecision, String> {
+        let ToolApprovalRequest {
+            run_id,
+            step_key,
+            approval_key,
+            tool_name,
+        } = request;
+        if cancel_flag.load(Ordering::SeqCst) {
+            return Err("Run cancelled while waiting for tool approval".to_string());
+        }
+
+        let action = format!("Approve {tool_name} tool call");
+        let approval = repo::create_approval(&self.pool, run_id, &step_key, &action, "high")
+            .await
+            .map_err(|error| error.to_string())?;
+        let receiver = self
+            .control
+            .register_approval(run_id, &approval_key, approval.id);
+
+        match repo::mark_step_waiting_approval(&self.pool, run_id, &step_key).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                self.close_approval(run_id, approval.id, "Run step not found")
+                    .await;
+                return Err("Run step not found while requesting tool approval".to_string());
+            }
+            Err(error) => {
+                self.close_approval(run_id, approval.id, "Approval persistence failed")
+                    .await;
+                return Err(error.to_string());
+            }
+        }
+        match repo::set_run_status(&self.pool, run_id, "waiting_approval").await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                self.close_approval(run_id, approval.id, "Run not found")
+                    .await;
+                return Err("Run not found while requesting tool approval".to_string());
+            }
+            Err(error) => {
+                self.close_approval(run_id, approval.id, "Approval persistence failed")
+                    .await;
+                return Err(error.to_string());
+            }
+        }
+
+        emit_event(
+            events_tx,
+            make_run_event(
+                "approval.requested",
+                run_id,
+                json!({
+                    "approval_id": approval.id.to_string(),
+                    "step_id": step_key,
+                    "action": approval.action,
+                    "risk_level": approval.risk_level,
+                }),
+            ),
+        );
+
+        let mut receiver = Box::pin(receiver);
+        let decision = loop {
+            if cancel_flag.load(Ordering::SeqCst) {
+                self.close_approval(run_id, approval.id, "Run cancelled")
+                    .await;
+                return Err("Run cancelled while waiting for tool approval".to_string());
+            }
+
+            tokio::select! {
+                result = &mut receiver => {
+                    break result.unwrap_or_else(|_| ApprovalDecision {
+                        approved: false,
+                        note: Some("Approval channel closed".to_string()),
+                    });
+                }
+                _ = cancel_notify.notified() => {}
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+            }
+        };
+
+        if cancel_flag.load(Ordering::SeqCst) {
+            return Err("Run cancelled while waiting for tool approval".to_string());
+        }
+
+        if repo::set_run_status(&self.pool, run_id, "running")
+            .await
+            .map_err(|error| error.to_string())?
+            .is_none()
+        {
+            return Err("Run disappeared after tool approval".to_string());
+        }
+        if repo::mark_step_running(&self.pool, run_id, &step_key, None)
+            .await
+            .map_err(|error| error.to_string())?
+            .is_none()
+        {
+            return Err("Run step disappeared after tool approval".to_string());
+        }
+
+        Ok(decision)
     }
 
     async fn enqueue(&self, call: QueuedToolCall) -> Result<Uuid, String> {
@@ -220,6 +357,36 @@ pub async fn run(ctx: &LoopCtx<'_>, limits: LoopLimits) -> Result<Value, String>
             let idempotency_key =
                 format!("{}:{}:{}:{}", ctx.run_id, ctx.step_key, iteration, index);
             let requires_approval = tool_catalog::requires_approval(kind, &args);
+            if requires_approval {
+                let approval_key = format!("{}::tool::{}", ctx.step_key, call.id);
+                let decision = ctx
+                    .runtime
+                    .request_approval(
+                        ToolApprovalRequest {
+                            run_id: ctx.run_id,
+                            step_key: ctx.step_key.to_string(),
+                            approval_key,
+                            tool_name: call.function.name.clone(),
+                        },
+                        ctx.events_tx,
+                        ctx.cancel_flag.clone(),
+                        ctx.cancel_notify.clone(),
+                    )
+                    .await?;
+                if !decision.approved {
+                    let reason = decision.note.as_deref().unwrap_or("Approval rejected");
+                    append_tool_error(
+                        ctx,
+                        &mut messages,
+                        call,
+                        &format!("Approval rejected: {reason}"),
+                    );
+                    continue;
+                }
+            }
+            if ctx.cancel_flag.load(Ordering::SeqCst) {
+                return Err("Run cancelled before runtime tool dispatch".to_string());
+            }
             let command_id = ctx
                 .runtime
                 .enqueue(QueuedToolCall {
@@ -229,7 +396,7 @@ pub async fn run(ctx: &LoopCtx<'_>, limits: LoopLimits) -> Result<Value, String>
                     kind,
                     args,
                     idempotency_key,
-                    requires_approval,
+                    requires_approval: false,
                     timeout_secs: TOOL_TIMEOUT.as_secs() as u32,
                 })
                 .await?;

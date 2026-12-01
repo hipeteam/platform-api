@@ -1021,7 +1021,7 @@ pub async fn list_runtime_commands(
         "SELECT {RUNTIME_CMD_COLS} FROM agentflow_runtime_commands \
          WHERE ($1::uuid IS NULL OR runtime_id = $1) \
            AND ($2::uuid IS NULL OR step_id = $2) \
-           AND ($3::text IS NULL OR status = $3::text::runtimecommandstatus) \
+           AND ($3::text IS NULL OR UPPER(status::text) = $3::text) \
          ORDER BY created_at DESC"
     );
     sqlx::query_as::<_, RuntimeCommand>(&sql)

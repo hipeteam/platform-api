@@ -90,6 +90,9 @@ pub struct Cli {
     #[arg(long, help = "Workspace root directory")]
     pub root: Option<PathBuf>,
 
+    #[arg(long, help = "Runtime credentials file path")]
+    pub credentials_path: Option<PathBuf>,
+
     #[arg(long, help = "Run daemon (default if no subcommand)")]
     pub run: bool,
 }
@@ -104,6 +107,10 @@ impl Cli {
 
         if let Some(root) = self.root {
             config.root = root;
+        }
+
+        if let Some(credentials_path) = self.credentials_path {
+            config.credentials_path = credentials_path;
         }
 
         let pair_token = self
@@ -149,10 +156,15 @@ mod tests {
             server: None,
             pair: Some("flag-token-456".to_string()),
             root: None,
+            credentials_path: Some(PathBuf::from("isolated-credentials.json")),
             run: false,
         };
         let config = cli.into_config().unwrap();
         assert_eq!(config.runtime_id, None);
+        assert_eq!(
+            config.credentials_path,
+            PathBuf::from("isolated-credentials.json")
+        );
         env::remove_var("AF_PAIR_TOKEN");
     }
 
