@@ -73,9 +73,7 @@ pub async fn run(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
         ToolKind::Verify => Err(ToolError::NotAllowed(
             "Verify tool not yet implemented".to_string(),
         )),
-        ToolKind::McpCall => Err(ToolError::NotAllowed(
-            "McpCall tool not yet implemented".to_string(),
-        )),
+        ToolKind::McpCall => crate::mcp::run_mcp_call(cmd, ctx).await,
     }
 }
 

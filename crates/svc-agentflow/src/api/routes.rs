@@ -540,6 +540,18 @@ async fn get_runtime(
     }
 }
 
+async fn get_runtime_tools(
+    _auth: IdentityAuth,
+    State(state): State<AgentFlowState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match repo::get_runtime(&state.pool, id).await {
+        Ok(Some(_)) => Json(serde_json::json!({"tools": []})).into_response(),
+        Ok(None) => not_found(),
+        Err(e) => db_error(e),
+    }
+}
+
 async fn update_runtime(
     _auth: AdminAuth,
     State(state): State<AgentFlowState>,
@@ -1744,6 +1756,10 @@ pub fn router(state: AgentFlowState) -> Router {
                 .put(update_runtime)
                 .patch(update_runtime)
                 .delete(delete_runtime),
+        )
+        .route(
+            "/api/admin/agentflow/runtimes/:id/tools",
+            get(get_runtime_tools),
         )
         .route(
             "/api/admin/agentflow/runtimes/:id/heartbeat",

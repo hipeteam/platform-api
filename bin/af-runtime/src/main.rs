@@ -1,6 +1,7 @@
 mod client;
 mod config;
 mod jail;
+mod mcp;
 mod redact;
 mod tools;
 

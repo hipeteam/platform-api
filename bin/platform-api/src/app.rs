@@ -37,7 +37,6 @@ pub struct PlatformAppState {
     pub migrations_applied: Arc<AtomicBool>,
     pub metrics: Arc<PlatformMetrics>,
     pub login_limiter: Arc<LoginRateLimiter>,
-    pub bm_state: Arc<bm_realtime::AppState>,
 }
 
 /// Build the shared application state without blocking on DB TCP connections.
@@ -51,9 +50,6 @@ pub fn build_platform_state(cfg: EnvConfig) -> Result<PlatformAppState, DbError>
         None => None,
     };
 
-    let bm_state =
-        bm_realtime::build_bm_state(auth_service.clone(), db.clone(), cfg.cors_origins.clone());
-
     Ok(PlatformAppState {
         cfg,
         auth_service,
@@ -61,14 +57,11 @@ pub fn build_platform_state(cfg: EnvConfig) -> Result<PlatformAppState, DbError>
         migrations_applied: Arc::new(AtomicBool::new(false)),
         metrics: Arc::new(PlatformMetrics::default()),
         login_limiter: Arc::new(LoginRateLimiter::default()),
-        bm_state,
     })
 }
 
-/// Spawn background simulation ticks, DB migrations, admin seeding, and hourly nonce cleanup.
+/// Spawn DB migrations, admin seeding, and hourly nonce cleanup.
 pub fn spawn_startup_tasks(state: &PlatformAppState) {
-    bm_realtime::spawn_background_tasks(state.bm_state.clone());
-
     if let Some(db) = state.db.clone() {
         let migrations_applied = state.migrations_applied.clone();
         let auth_service = state.auth_service.clone();
@@ -180,7 +173,7 @@ async fn ready_check(State(state): State<Arc<PlatformAppState>>) -> impl IntoRes
 
 async fn metrics_endpoint(State(state): State<Arc<PlatformAppState>>) -> Response {
     let migrations_ok = state.migrations_applied.load(Ordering::SeqCst);
-    let active_rooms = state.bm_state.room_manager.list_rooms().len();
+    let active_rooms = 0;
     let body = state.metrics.render_prometheus(migrations_ok, active_rooms);
     let mut resp = (StatusCode::OK, body).into_response();
     resp.headers_mut().insert(
@@ -258,22 +251,7 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         svc_assets::router(svc_assets::AssetsState::new(state.auth_service.clone())),
         db_configured,
     );
-    let anima = guard_db_router(
-        anima_arena::router(anima_arena::AnimaState::with_security(
-            pool.clone(),
-            state.auth_service.clone(),
-            state.cfg.cors_origins.clone(),
-        )),
-        db_configured,
-    );
-    let slither = guard_db_router(
-        slither_arena::router(slither_arena::SlitherState::with_security(
-            pool,
-            state.auth_service.clone(),
-            state.cfg.cors_origins.clone(),
-        )),
-        db_configured,
-    );
+    let _ = pool;
 
     let core_routes = Router::new()
         .route("/api/health", get(health_check))
