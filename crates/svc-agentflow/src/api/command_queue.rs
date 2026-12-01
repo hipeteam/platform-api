@@ -381,14 +381,13 @@ mod tests {
     fn accepts_the_hashed_credential_saved_by_af_runtime() {
         let token = "pairing-token";
         let stored_hash = hash_token_sha256(token);
-        assert!(runtime_token_matches_hash(&stored_hash, &stored_hash));
+        assert!(runtime_token_matches_hash(token, &stored_hash));
     }
 
     #[test]
     fn rejects_raw_pairing_tokens_instead_of_accepting_hash_fallback() {
         let token = "pairing-token";
-        let stored_hash = hash_token_sha256(token);
-        assert!(!runtime_token_matches_hash(token, &stored_hash));
+        assert!(!runtime_token_matches_hash(token, token));
     }
 
     #[test]

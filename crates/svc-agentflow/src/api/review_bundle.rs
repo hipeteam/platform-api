@@ -197,7 +197,9 @@ fn redact_private_keys(s: &str) -> String {
             i += 34;
             // Skip until END marker
             while i < bytes.len() {
-                if i + 32 <= bytes.len() && &bytes[i..i + 32] == b"-----END OPENSSH PRIVATE KEY-----" {
+                if i + 32 <= bytes.len()
+                    && &bytes[i..i + 32] == b"-----END OPENSSH PRIVATE KEY-----"
+                {
                     out.push_str("-----END OPENSSH PRIVATE KEY-----");
                     i += 32;
                     break;
@@ -455,8 +457,14 @@ mod tests {
             + &diff_for_file(".ssh/id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----\nANOTHER-KEY\n-----END OPENSSH PRIVATE KEY-----\n")
             + &diff_for_file("src/main.rs", "fn main() {}\n");
         let bundle = build(&diff, &[], None);
-        assert!(!bundle.markdown.contains(".ssh/id_rsa"), "Private key path should be excluded");
-        assert!(!bundle.markdown.contains(".ssh/id_ed25519"), "Private key path should be excluded");
+        assert!(
+            !bundle.markdown.contains(".ssh/id_rsa"),
+            "Private key path should be excluded"
+        );
+        assert!(
+            !bundle.markdown.contains(".ssh/id_ed25519"),
+            "Private key path should be excluded"
+        );
         assert!(bundle.markdown.contains("src/main.rs"));
     }
 
@@ -467,10 +475,26 @@ mod tests {
             "let key = \"-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE-PRIVATE-MATERIAL\n-----END OPENSSH PRIVATE KEY-----\";\n",
         );
         let bundle = build(&diff, &[], None);
-        assert!(!bundle.markdown.contains("FAKE-PRIVATE-MATERIAL"), "Private key material should be redacted");
-        assert!(bundle.markdown.contains("***REDACTED***"), "Private key should be redacted");
-        assert!(bundle.markdown.contains("-----BEGIN OPENSSH PRIVATE KEY-----"), "Armor header preserved");
-        assert!(bundle.markdown.contains("-----END OPENSSH PRIVATE KEY-----"), "Armor footer preserved");
+        assert!(
+            !bundle.markdown.contains("FAKE-PRIVATE-MATERIAL"),
+            "Private key material should be redacted"
+        );
+        assert!(
+            bundle.markdown.contains("***REDACTED***"),
+            "Private key should be redacted"
+        );
+        assert!(
+            bundle
+                .markdown
+                .contains("-----BEGIN OPENSSH PRIVATE KEY-----"),
+            "Armor header preserved"
+        );
+        assert!(
+            bundle
+                .markdown
+                .contains("-----END OPENSSH PRIVATE KEY-----"),
+            "Armor footer preserved"
+        );
     }
 
     #[test]
@@ -485,11 +509,26 @@ mod tests {
             ),
         );
         let bundle = build(&diff, &[], None);
-        assert!(bundle.markdown.contains("***REDACTED***"), "RSA key should be redacted");
-        assert!(!bundle.markdown.contains("RSA-KEY"), "RSA key material leaked");
-        assert!(!bundle.markdown.contains("GENERIC-KEY"), "Generic key material leaked");
-        assert!(!bundle.markdown.contains("DSA-KEY"), "DSA key material leaked");
-        assert!(!bundle.markdown.contains("EC-KEY"), "EC key material leaked");
+        assert!(
+            bundle.markdown.contains("***REDACTED***"),
+            "RSA key should be redacted"
+        );
+        assert!(
+            !bundle.markdown.contains("RSA-KEY"),
+            "RSA key material leaked"
+        );
+        assert!(
+            !bundle.markdown.contains("GENERIC-KEY"),
+            "Generic key material leaked"
+        );
+        assert!(
+            !bundle.markdown.contains("DSA-KEY"),
+            "DSA key material leaked"
+        );
+        assert!(
+            !bundle.markdown.contains("EC-KEY"),
+            "EC key material leaked"
+        );
     }
 
     #[test]
@@ -506,8 +545,14 @@ mod tests {
         );
         let bundle = build(diff, &[], None);
         // Path should be excluded
-        assert!(!bundle.markdown.contains(".ssh/id_rsa"), "PRIVATE_KEY_PATH_INCLUDED should be false");
+        assert!(
+            !bundle.markdown.contains(".ssh/id_rsa"),
+            "PRIVATE_KEY_PATH_INCLUDED should be false"
+        );
         // Even if path were included, material should be redacted
-        assert!(!bundle.markdown.contains("FAKE-PRIVATE-MATERIAL"), "PRIVATE_KEY_MATERIAL_INCLUDED should be false");
+        assert!(
+            !bundle.markdown.contains("FAKE-PRIVATE-MATERIAL"),
+            "PRIVATE_KEY_MATERIAL_INCLUDED should be false"
+        );
     }
 }

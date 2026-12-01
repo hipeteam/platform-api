@@ -262,6 +262,37 @@ mod tests {
         assert!(!s.contains('\n'));
     }
 
+    #[test]
+    fn sanitize_truncates_at_unicode_boundary() {
+        // CR-06: 255 ASCII bytes followed by 'é' (2 bytes in UTF-8) = 257 bytes
+        // This used to panic because truncate(256) would cut in the middle of 'é'
+        let input = "a".repeat(255) + "é";
+        assert_eq!(input.len(), 257); // 255 + 2 bytes
+        let output = sanitize_description(&input);
+        // Should not panic and should be valid UTF-8
+        assert!(output.is_ascii() || std::str::from_utf8(output.as_bytes()).is_ok());
+        // Length should be <= 256 characters (not bytes)
+        assert!(output.chars().count() <= 256);
+    }
+
+    #[test]
+    fn sanitize_handles_various_unicode_boundaries() {
+        // Test various multi-byte characters at boundary
+        let test_cases = vec![
+            ("a".repeat(255) + "é", "é (2 bytes)"),
+            ("a".repeat(254) + "😀", "emoji (4 bytes)"),
+            ("a".repeat(253) + "中", "CJK (3 bytes)"),
+            ("a".repeat(252) + "🎉", "emoji (4 bytes)"),
+        ];
+        for (input, desc) in test_cases {
+            let output = sanitize_description(&input);
+            // Should not panic
+            assert!(std::str::from_utf8(output.as_bytes()).is_ok(), "Failed for {}", desc);
+            // Should be valid and within char limit
+            assert!(output.chars().count() <= 256, "Too many chars for {}", desc);
+        }
+    }
+
     fn fixture_path() -> Option<String> {
         let p = "tests/fixtures/mock_mcp.js";
         if std::path::Path::new(p).exists() {

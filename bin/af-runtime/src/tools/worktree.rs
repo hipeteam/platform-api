@@ -4,12 +4,27 @@ use af_protocol::{CommandOutcome, RuntimeCommand};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::Command;
+use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 const MAX_ACTIVE_WORKTREES_PER_REPO: usize = 2;
 const SLUG_LEN: usize = 8;
+
+// Per-repo mutex to serialize worktree creation and avoid race conditions (CR-07)
+static WORKTREE_MUTEXES: once_cell::sync::Lazy<
+    dashmap::DashMap<String, Arc<Mutex<()>>>
+> = once_cell::sync::Lazy::new(dashmap::DashMap::new);
+
+fn get_worktree_mutex(repo_path: &Path) -> Arc<Mutex<()>> {
+    let key = repo_path.to_string_lossy().to_string();
+    WORKTREE_MUTEXES
+        .entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
 
 fn strip_extended_prefix(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();

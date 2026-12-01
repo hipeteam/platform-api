@@ -255,14 +255,12 @@ mod tests {
         guard
             .record_call("same_signature".to_string(), "call-1".to_string(), true)
             .unwrap();
-        assert!(
-            guard
-                .record_call(
-                    "different_signature".to_string(),
-                    "call-1".to_string(),
-                    true,
-                )
-                .is_err()
-        );
+        assert!(guard
+            .record_call(
+                "different_signature".to_string(),
+                "call-1".to_string(),
+                true,
+            )
+            .is_err());
     }
 }
