@@ -600,10 +600,16 @@ mod tests {
 
         // One should succeed, one should fail with WORKTREE_LIMIT
         let outcomes: Vec<_> = vec![result1, result2];
-        let ok_count = outcomes.iter().filter(|r| matches!(r, Ok(CommandOutcome::Ok { .. }))).count();
-        let limit_err_count = outcomes.iter().filter(|r| {
-            matches!(r, Ok(CommandOutcome::Err { code, .. }) if code == "WORKTREE_LIMIT")
-        }).count();
+        let ok_count = outcomes
+            .iter()
+            .filter(|r| matches!(r, Ok(CommandOutcome::Ok { .. })))
+            .count();
+        let limit_err_count = outcomes
+            .iter()
+            .filter(
+                |r| matches!(r, Ok(CommandOutcome::Err { code, .. }) if code == "WORKTREE_LIMIT"),
+            )
+            .count();
 
         assert_eq!(ok_count, 1, "Exactly one worktree creation should succeed");
         assert_eq!(limit_err_count, 1, "One should fail with WORKTREE_LIMIT");
@@ -618,6 +624,9 @@ mod tests {
                 }
             }
         }
-        assert_eq!(active, 2, "Should have exactly 2 active worktrees (pre-existing + 1 new)");
+        assert_eq!(
+            active, 2,
+            "Should have exactly 2 active worktrees (pre-existing + 1 new)"
+        );
     }
 }
