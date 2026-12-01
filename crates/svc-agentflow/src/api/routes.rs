@@ -1,10 +1,12 @@
 //! Axum router for the AgentFlow admin API (`/api/admin/agentflow/*`).
 
+use super::command_queue;
 use super::executor::{
     self, PgRunPersistence, RunControlRegistry, RunExecutionConfig, RunPersistence,
 };
 use super::model::*;
 use super::repo;
+use af_protocol::{ClaimRequest, CommandOutcome};
 use axum::{
     async_trait,
     body::Bytes,
@@ -668,6 +670,110 @@ async fn runtime_heartbeat(
         Ok(Some(rt)) => Json(rt).into_response(),
         Ok(None) => not_found(),
         Err(e) => db_error(e),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RuntimeCommandCompleteInput {
+    runtime_id: Uuid,
+    outcome: CommandOutcome,
+}
+
+#[derive(Debug, Deserialize)]
+struct RuntimeCommandFailInput {
+    runtime_id: Uuid,
+    code: String,
+    message: String,
+}
+
+#[allow(clippy::result_large_err)]
+async fn authorize_runtime_command(
+    state: &AgentFlowState,
+    headers: &HeaderMap,
+    runtime_id: Uuid,
+) -> Result<(), Response> {
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "Invalid runtime token"))?;
+
+    match command_queue::validate_runtime_token(&state.pool, runtime_id, token).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(fail(StatusCode::UNAUTHORIZED, "Invalid runtime token")),
+        Err(error) => Err(db_error(error)),
+    }
+}
+
+async fn claim_runtime_commands(
+    State(state): State<AgentFlowState>,
+    headers: HeaderMap,
+    Json(body): Json<ClaimRequest>,
+) -> Response {
+    if body.max == 0 {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "max must be greater than zero",
+        );
+    }
+    if let Err(response) = authorize_runtime_command(&state, &headers, body.runtime_id).await {
+        return response;
+    }
+
+    let wait = std::time::Duration::from_secs(u64::from(body.wait_secs.min(25)));
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        match command_queue::claim(
+            &state.pool,
+            body.runtime_id,
+            body.max,
+            std::time::Duration::from_secs(30),
+        )
+        .await
+        {
+            Ok(commands) if !commands.is_empty() => return Json(commands).into_response(),
+            Ok(_) if tokio::time::Instant::now() >= deadline => {
+                return Json(Vec::<af_protocol::RuntimeCommand>::new()).into_response()
+            }
+            Ok(_) => {}
+            Err(error) => return db_error(error),
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        tokio::time::sleep(remaining.min(std::time::Duration::from_millis(500))).await;
+    }
+}
+
+async fn complete_runtime_command(
+    State(state): State<AgentFlowState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<RuntimeCommandCompleteInput>,
+) -> Response {
+    if let Err(response) = authorize_runtime_command(&state, &headers, body.runtime_id).await {
+        return response;
+    }
+    match command_queue::complete(&state.pool, id, body.runtime_id, body.outcome).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(error) => db_error(error),
+    }
+}
+
+async fn fail_runtime_command(
+    State(state): State<AgentFlowState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<RuntimeCommandFailInput>,
+) -> Response {
+    if let Err(response) = authorize_runtime_command(&state, &headers, body.runtime_id).await {
+        return response;
+    }
+    match command_queue::fail(&state.pool, id, body.runtime_id, &body.code, &body.message).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(error) => db_error(error),
     }
 }
 
@@ -1551,6 +1657,7 @@ async fn handle_runs_ws(mut socket: WebSocket, state: AgentFlowState, run_ids: H
 
 /// Build the AgentFlow admin router (`/api/admin/agentflow/*`).
 pub fn router(state: AgentFlowState) -> Router {
+    executor::spawn_command_reaper(state.pool.clone());
     Router::new()
         .route(
             "/api/admin/agentflow/agents",
@@ -1639,6 +1746,18 @@ pub fn router(state: AgentFlowState) -> Router {
         .route(
             "/api/admin/agentflow/runtime/heartbeat",
             post(runtime_heartbeat),
+        )
+        .route(
+            "/api/admin/agentflow/runtime/commands/claim",
+            post(claim_runtime_commands),
+        )
+        .route(
+            "/api/admin/agentflow/runtime/commands/:id/complete",
+            post(complete_runtime_command),
+        )
+        .route(
+            "/api/admin/agentflow/runtime/commands/:id/fail",
+            post(fail_runtime_command),
         )
         .route(
             "/api/admin/agentflow/runtime-commands",

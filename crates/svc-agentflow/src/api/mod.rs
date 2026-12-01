@@ -6,6 +6,7 @@
 //! to manage agents, workflows, providers, runtimes, workspaces, MCP servers,
 //! skills, approvals, settings, runtime commands, and runs.
 
+pub mod command_queue;
 pub mod executor;
 pub mod llm_client;
 pub mod model;

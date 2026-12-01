@@ -1,6 +1,7 @@
 //! Background DAG execution engine, DB persistence adapter, and realtime
 //! `RunEvent` broadcasting for AgentFlow runs.
 
+use super::command_queue;
 use super::llm_client;
 use super::model::{AfProvider, Agent, AgentFlowSettings, Approval, RunEvent, RunStep, Workflow};
 use super::repo;
@@ -1397,6 +1398,23 @@ pub fn spawn_run_execution(cfg: RunExecutionConfig) -> tokio::task::JoinHandle<(
     tokio::spawn(async move {
         if let Err(err) = execute_run(cfg).await {
             tracing::warn!(%run_id, error = %err, "AgentFlow run terminated with DAG error");
+        }
+    })
+}
+
+pub fn spawn_command_reaper(pool: PgPool) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            match command_queue::reap_expired(&pool).await {
+                Ok(reaped) if reaped > 0 => {
+                    tracing::debug!(reaped, "Reaped expired AgentFlow command leases");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::error!(%error, "Failed to reap expired AgentFlow command leases");
+                }
+            }
         }
     })
 }

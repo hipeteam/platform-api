@@ -169,22 +169,23 @@ Migration thêm cột: `seq BIGSERIAL`, `attempts INT NOT NULL DEFAULT 0`, `max_
 
 **Tệp:**
 - Tạo: `crates/svc-agentflow/src/api/command_queue.rs`
-- Sửa: `routes.rs` (thêm `POST /api/admin/agentflow/runtime/commands/claim`, `POST …/commands/:id/complete`, `POST …/commands/:id/fail`), `executor.rs` (spawn reaper), `lib.rs`
+- Sửa: `crates/svc-agentflow/Cargo.toml`, `src/api/mod.rs` (đăng ký module; repo không có `src/api/lib.rs`), `routes.rs` (thêm `POST /api/admin/agentflow/runtime/commands/claim`, `POST …/commands/:id/complete`, `POST …/commands/:id/fail`), `executor.rs` (spawn reaper)
 - Kiểm thử: `crates/svc-agentflow/tests/command_queue.rs` (≥8 test, dùng Postgres test pool hiện có)
 
 **Giao diện:** Nhận dụng: `af_protocol::*`, `hash_token_sha256`. Sản xuất:
 ```rust
 pub async fn claim(pool:&PgPool, runtime_id:Uuid, max:u8, lease:Duration) -> sqlx::Result<Vec<RuntimeCommand>>
 pub async fn complete(pool:&PgPool, id:Uuid, runtime_id:Uuid, out:CommandOutcome) -> sqlx::Result<bool>
+pub async fn fail(pool:&PgPool, id:Uuid, runtime_id:Uuid, code:&str, message:&str) -> sqlx::Result<bool>
 pub async fn reap_expired(pool:&PgPool) -> sqlx::Result<u64>
 ```
 Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jwt_token_hash`/`pairing_token_hash` (kiểm tra thực tế trong `repo::pair_runtime_by_id`, dùng so sánh hằng thời gian).
 
-- [ ] **Bước 1: Test fail:** `two_claimers_get_disjoint_commands`, `claim_respects_seq_order`, `claim_sets_lease_and_attempts`, `reap_returns_expired_to_pending_once`, `reap_marks_failed_when_attempts_exhausted`, `complete_by_wrong_runtime_rejected`, `duplicate_idempotency_key_returns_existing`, `claim_requires_valid_runtime_token` (401).
-- [ ] **Bước 2:** `cargo test -p svc-agentflow --test command_queue` → FAIL.
-- [ ] **Bước 3:** Triển khai `claim` bằng `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED)`; long-poll tối đa `wait_secs` (≤25) bằng vòng `tokio::time::sleep(500ms)`.
-- [ ] **Bước 4:** PASS + clippy.
-- [ ] **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** `two_claimers_get_disjoint_commands`, `claim_respects_seq_order`, `claim_sets_lease_and_attempts`, `reap_returns_expired_to_pending_once`, `reap_marks_failed_when_attempts_exhausted`, `complete_by_wrong_runtime_rejected`, `duplicate_idempotency_key_returns_existing`, `claim_requires_valid_runtime_token` (401), và 20 claim đồng thời.
+- [x] **Bước 2:** `cargo test -p svc-agentflow --test command_queue` → FAIL do module queue/chia sẻ `af-protocol` chưa được triển khai.
+- [x] **Bước 3:** Triển khai `claim` bằng CTE với `FOR UPDATE SKIP LOCKED`; long-poll tối đa `wait_secs` (≤25) bằng vòng `tokio::time::sleep(500ms)`.
+- [x] **Bước 4:** PASS; `cargo clippy -p af-protocol -p svc-agentflow --all-targets -- -D warnings` thành công. Tất cả test Postgres trong file integration đã chạy với `--include-ignored`.
+- [x] **Bước 5:** Commit.
 
 ### Cổng Review/Audit Phase 2
 - Review: kiểm tra mọi query tham số hóa; không có race (đọc lại SQL claim).
@@ -436,7 +437,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 |---|---|---|---|
 | 0 | ToS matrix + spike tool passthrough | ☐ (Chờ user duyệt ToS matrix) | bf76f33 |
 | 1 | AgentFlow qua AI Hub | ☑ | a7137d6 (api) / 6ff40b4 (web) |
-| 2 | Giao thức & queue lease | ◐ Task 2.1 hoàn tất; Task 2.2 đang làm | |
+| 2 | Giao thức & queue lease | ☑ | 8b29846 / Task 2.2 commit follows |
 | 3 | Daemon an toàn | ☐ | |
 | 4 | Tool-calling loop | ☐ | |
 | 5 | MCP stdio | ☐ | |
