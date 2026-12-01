@@ -516,7 +516,7 @@ mod tests {
 
         let ctx = test_ctx(temp.path().to_path_buf());
         let cmd = make_cmd(
-            serde_json::json!({"path": ".wt/wt-remove", "repo": "repo", "force": true}),
+            serde_json::json!({"path": "repo/.wt/wt-remove", "repo": "repo", "force": true}),
             true,
         );
 
