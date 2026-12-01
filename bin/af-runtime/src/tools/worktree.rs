@@ -1,6 +1,8 @@
 use crate::jail::resolve;
 use crate::tools::{ToolCtx, ToolError, ToolResult};
 use af_protocol::{CommandOutcome, RuntimeCommand};
+use dashmap::DashMap;
+use once_cell::sync::Lazy;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -14,9 +16,7 @@ const MAX_ACTIVE_WORKTREES_PER_REPO: usize = 2;
 const SLUG_LEN: usize = 8;
 
 // Per-repo mutex to serialize worktree creation and avoid race conditions (CR-07)
-static WORKTREE_MUTEXES: once_cell::sync::Lazy<
-    dashmap::DashMap<String, Arc<Mutex<()>>>
-> = once_cell::sync::Lazy::new(dashmap::DashMap::new);
+static WORKTREE_MUTEXES: Lazy<DashMap<String, Arc<Mutex<()>>>> = Lazy::new(DashMap::new);
 
 fn get_worktree_mutex(repo_path: &Path) -> Arc<Mutex<()>> {
     let key = repo_path.to_string_lossy().to_string();
