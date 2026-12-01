@@ -38,10 +38,10 @@ pub async fn run_exec(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
         .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
         .unwrap_or_default();
 
-    if !is_allowed(program, &ctx.exec_allowlist) {
+    if is_shell_program(program) || !is_allowed(program, &ctx.exec_allowlist) {
         return Ok(CommandOutcome::Err {
             code: "NOT_ALLOWED".to_string(),
-            message: format!("Program '{}' is not in allowlist", program),
+            message: format!("Program '{}' is not allowed", program),
         });
     }
 
@@ -160,6 +160,30 @@ fn is_allowed(program: &str, allowlist: &[String]) -> bool {
     allowlist.contains(program_name)
 }
 
+fn is_shell_program(program: &str) -> bool {
+    let name = program
+        .rsplit(|ch| ch == '\\' || ch == '/')
+        .next()
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+
+    matches!(
+        name.as_str(),
+        "cmd"
+            | "cmd.exe"
+            | "command.com"
+            | "powershell"
+            | "powershell.exe"
+            | "pwsh"
+            | "pwsh.exe"
+            | "sh"
+            | "bash"
+            | "dash"
+            | "zsh"
+            | "fish"
+    )
+}
+
 fn contains_shell_metacharacters(arg: &str) -> bool {
     SHELL_METACHARACTERS.iter().any(|&meta| arg.contains(meta))
 }
@@ -234,6 +258,22 @@ mod tests {
         assert!(matches!(result, Ok(CommandOutcome::Err { code, .. }) if code == "NOT_ALLOWED"));
     }
 
+    #[test]
+    fn shell_program_detection_handles_windows_paths_and_case() {
+        for program in [
+            "cmd.exe",
+            "CMD",
+            r"C:\Windows\System32\cmd.exe",
+            "powershell.exe",
+            "pwsh.exe",
+            "bash",
+            "sh",
+        ] {
+            assert!(is_shell_program(program), "Failed for {program}");
+        }
+        assert!(!is_shell_program("cargo.exe"));
+    }
+
     #[tokio::test]
     async fn exec_rejects_shell_metacharacters_in_args_as_literals() {
         let temp = TempDir::new().unwrap();
@@ -269,6 +309,29 @@ mod tests {
                 arg
             );
         }
+    }
+
+    #[tokio::test]
+    async fn exec_rejects_shells_even_when_allowlisted() {
+        let temp = TempDir::new().unwrap();
+        let ctx = test_ctx(temp.path().to_path_buf(), vec!["cmd.exe".to_string()]);
+        let cmd = RuntimeCommand {
+            id: Uuid::new_v4(),
+            run_id: Uuid::new_v4(),
+            step_id: Uuid::new_v4(),
+            seq: 1,
+            kind: ToolKind::Exec,
+            args: serde_json::json!({"program": "cmd.exe", "args": ["/c", "echo harmless"]}),
+            idempotency_key: "test-key".to_string(),
+            requires_approval: false,
+            timeout_secs: 5,
+        };
+
+        let result = run_exec(&cmd, &ctx).await;
+        assert!(matches!(
+            result,
+            Ok(CommandOutcome::Err { code, .. }) if code == "NOT_ALLOWED"
+        ));
     }
 
     #[tokio::test]

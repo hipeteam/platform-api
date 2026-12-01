@@ -36,13 +36,17 @@ impl ToolCtx {
 
 pub fn resolve_worktree(root: &Path, worktree: &str) -> Result<PathBuf, ToolError> {
     let safe_path = crate::jail::resolve(root, worktree)?;
-    let worktree_root = root.join(".wt");
-    let canonical_root = if worktree_root.exists() {
-        std::fs::canonicalize(worktree_root)?
-    } else {
-        worktree_root
-    };
-    if safe_path.starts_with(&canonical_root) {
+    let canonical_root = std::fs::canonicalize(root)?;
+    if safe_path.starts_with(&canonical_root)
+        && safe_path
+            .strip_prefix(&canonical_root)
+            .map(|relative| {
+                relative
+                    .components()
+                    .any(|component| component.as_os_str() == ".wt")
+            })
+            .unwrap_or(false)
+    {
         Ok(safe_path)
     } else {
         Err(ToolError::NotAllowed(
@@ -128,11 +132,58 @@ mod tests {
         let temp = TempDir::new().unwrap();
         std::fs::create_dir_all(temp.path().join(".wt")).unwrap();
         std::fs::create_dir_all(temp.path().join("repo")).unwrap();
+        std::fs::create_dir_all(temp.path().join("repo").join(".wt")).unwrap();
 
         assert!(resolve_worktree(temp.path(), ".wt").is_ok());
+        assert!(resolve_worktree(temp.path(), "repo/.wt").is_ok());
         assert!(matches!(
             resolve_worktree(temp.path(), "repo"),
             Err(ToolError::NotAllowed(_))
+        ));
+    }
+
+    #[test]
+    fn resolve_worktree_rejects_worktree_junction_outside_root() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        let outside = temp.path().join("outside");
+        std::fs::create_dir_all(repo.join(".wt")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let worktree = repo.join(".wt").join("task");
+        std::fs::create_dir_all(&worktree).unwrap();
+
+        assert!(resolve_worktree(temp.path(), "repo/.wt/task").is_ok());
+
+        #[cfg(windows)]
+        {
+            let wt = repo.join(".wt");
+            std::fs::remove_dir_all(&wt).unwrap();
+            let output = std::process::Command::new("cmd")
+                .args([
+                    "/C",
+                    "mklink",
+                    "/J",
+                    wt.to_str().unwrap(),
+                    outside.to_str().unwrap(),
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "Failed to create junction: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir_all(repo.join(".wt")).unwrap();
+            std::os::unix::fs::symlink(&outside, repo.join(".wt")).unwrap();
+        }
+
+        assert!(matches!(
+            resolve_worktree(temp.path(), "repo/.wt/task"),
+            Err(ToolError::Jail(_))
         ));
     }
 

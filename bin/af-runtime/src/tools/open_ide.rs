@@ -1,11 +1,8 @@
-use crate::jail::resolve;
-use crate::tools::{ToolCtx, ToolError, ToolResult};
+use crate::tools::{resolve_worktree, ToolCtx, ToolError, ToolResult};
 use af_protocol::{CommandOutcome, RuntimeCommand};
 use serde_json::json;
 use std::process::Stdio;
 use tokio::process::Command;
-
-const WT_MARKER: &str = ".wt";
 
 pub async fn run_open_ide(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
     let worktree = cmd
@@ -29,21 +26,16 @@ pub async fn run_open_ide(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
         });
     }
 
-    let safe_worktree = resolve(&ctx.root, worktree)?;
-
-    let wt_dir = ctx.root.join(WT_MARKER);
-    let canonical_wt = if wt_dir.exists() {
-        std::fs::canonicalize(&wt_dir).unwrap_or(wt_dir.clone())
-    } else {
-        wt_dir.clone()
+    let safe_worktree = match resolve_worktree(&ctx.root, worktree) {
+        Ok(path) => path,
+        Err(ToolError::NotAllowed(_)) => {
+            return Ok(CommandOutcome::Err {
+                code: "OUTSIDE_WT".to_string(),
+                message: format!("Worktree path must be inside .wt/ directory: {}", worktree),
+            });
+        }
+        Err(error) => return Err(error),
     };
-
-    if !safe_worktree.starts_with(&canonical_wt) {
-        return Ok(CommandOutcome::Err {
-            code: "OUTSIDE_WT".to_string(),
-            message: format!("Worktree path must be inside .wt/ directory: {}", worktree),
-        });
-    }
 
     if let Some(task) = cmd.args.get("task_md").and_then(|v| v.as_str()) {
         let task_md_path = safe_worktree.join("TASK.md");
@@ -128,6 +120,25 @@ mod tests {
             }
             _ => panic!("expected Ok outcome"),
         }
+    }
+
+    #[tokio::test]
+    async fn open_ide_accepts_repo_scoped_worktree() {
+        let temp = TempDir::new().unwrap();
+        let wt = temp.path().join("repo").join(".wt").join("task");
+        std::fs::create_dir_all(&wt).unwrap();
+
+        let ctx = test_ctx(temp.path().to_path_buf(), "code");
+        let cmd = make_cmd(
+            serde_json::json!({"worktree": "repo/.wt/task", "ide": "vscode"}),
+            false,
+        );
+
+        let result = run_open_ide(&cmd, &ctx).await;
+        assert!(matches!(
+            result,
+            Ok(CommandOutcome::Ok { .. })
+        ));
     }
 
     #[tokio::test]

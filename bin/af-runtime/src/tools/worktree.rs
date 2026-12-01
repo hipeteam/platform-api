@@ -52,9 +52,7 @@ fn slugify(task_slug: &str) -> String {
     }
 }
 
-fn wt_parent(repo: &Path, _jail_root: &Path) -> PathBuf {
-    // Ensure worktree parent is always within the jail root
-    // Use a .wt directory inside the repo itself, not its parent
+fn wt_parent(repo: &Path) -> PathBuf {
     repo.join(".wt")
 }
 
@@ -76,12 +74,16 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
         .ok_or_else(|| ToolError::InvalidArgs("Missing 'task_slug' argument".to_string()))?;
 
     let safe_repo = strip_extended_prefix(&resolve(&ctx.root, repo)?);
-    let parent = wt_parent(&safe_repo, &ctx.root);
+    let parent_relative = Path::new(repo).join(".wt");
+    let parent_relative = parent_relative
+        .to_str()
+        .ok_or_else(|| ToolError::InvalidArgs("Repo path is not valid UTF-8".to_string()))?;
 
     // Serialize check-and-create per repo to avoid race condition (CR-07)
     let mutex = get_worktree_mutex(&safe_repo);
     let _guard = mutex.lock().await;
 
+    let mut parent = strip_extended_prefix(&resolve(&ctx.root, parent_relative)?);
     let mut active = 0usize;
     if parent.exists() {
         for entry in std::fs::read_dir(&parent).map_err(ToolError::Io)? {
@@ -102,10 +104,11 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
     }
 
     let slug = slugify(task_slug);
-    let worktree_path = parent.join(&slug);
     let branch = format!("task/{}", slug);
 
     std::fs::create_dir_all(&parent).map_err(ToolError::Io)?;
+    parent = strip_extended_prefix(&resolve(&ctx.root, parent_relative)?);
+    let worktree_path = parent.join(&slug);
 
     let output = Command::new("git")
         .args([
@@ -346,7 +349,7 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let repo = temp.path().join("repo");
         init_git_repo(&repo);
-        let parent = wt_parent(&repo, temp.path());
+        let parent = wt_parent(&repo);
         std::fs::create_dir_all(&parent).unwrap();
         std::fs::create_dir_all(parent.join("wt-one")).unwrap();
         std::fs::create_dir_all(parent.join("wt-two")).unwrap();
@@ -435,11 +438,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worktree_create_rejects_junction_outside_jail() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        let outside = temp.path().join("outside");
+        init_git_repo(&repo);
+        std::fs::create_dir_all(&outside).unwrap();
+        let wt_parent = repo.join(".wt");
+
+        #[cfg(windows)]
+        {
+            let output = std::process::Command::new("cmd")
+                .args([
+                    "/C",
+                    "mklink",
+                    "/J",
+                    wt_parent.to_str().unwrap(),
+                    outside.to_str().unwrap(),
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "Failed to create junction: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &wt_parent).unwrap();
+
+        let ctx = test_ctx(temp.path().to_path_buf());
+        let cmd = make_cmd(
+            serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "escape"}),
+            false,
+        );
+
+        let result = run_worktree_create(&cmd, &ctx).await;
+        assert!(matches!(result, Err(ToolError::Jail(_))));
+        assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
+    }
+
+    #[tokio::test]
     async fn worktree_remove_refuses_dirty_without_force() {
         let temp = TempDir::new().unwrap();
         let repo = temp.path().join("repo");
         init_git_repo(&repo);
-        let parent = wt_parent(&repo, temp.path());
+        let parent = wt_parent(&repo);
         std::fs::create_dir_all(&parent).unwrap();
         let wt = parent.join("wt-remove");
         run_git(
@@ -495,7 +540,7 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let repo = temp.path().join("repo");
         init_git_repo(&repo);
-        let parent = wt_parent(&repo, temp.path());
+        let parent = wt_parent(&repo);
         std::fs::create_dir_all(&parent).unwrap();
         let wt = parent.join("wt-remove");
         run_git(
