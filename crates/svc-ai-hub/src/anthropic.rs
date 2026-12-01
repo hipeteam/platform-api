@@ -228,7 +228,24 @@ pub fn to_openai_request(req: AnthropicMessagesRequest) -> ChatRequest {
         }
     }
     if let Some(tc) = req.tool_choice {
-        extra.insert("tool_choice".to_string(), tc);
+        let choice_type = tc.get("type").and_then(Value::as_str).map(str::to_owned);
+        let mapped = match choice_type.as_deref() {
+            Some("auto") => json!("auto"),
+            Some("any") => json!("required"),
+            Some("none") => json!("none"),
+            Some("tool") => tc
+                .get("name")
+                .and_then(Value::as_str)
+                .map(|name| {
+                    json!({
+                        "type": "function",
+                        "function": { "name": name }
+                    })
+                })
+                .unwrap_or(tc),
+            _ => tc,
+        };
+        extra.insert("tool_choice".to_string(), mapped);
     }
 
     ChatRequest {
@@ -319,7 +336,7 @@ fn format_sse(event: &str, payload: &Value) -> String {
     format!("event: {event}\ndata: {payload}\n\n")
 }
 
-fn build_anthropic_sse_stream(
+pub fn build_anthropic_sse_stream(
     inner: ProviderStream,
     breakers: Arc<crate::breaker::CircuitBreaker>,
     sink: Arc<dyn StreamMetricsSink>,
@@ -364,6 +381,10 @@ fn build_anthropic_sse_stream(
         queue: std::collections::VecDeque<String>,
         observed_usage: Option<Usage>,
         output_chars: usize,
+        next_block_index: usize,
+        text_block_index: Option<usize>,
+        tool_blocks: Vec<(u64, usize)>,
+        has_tool_calls: bool,
         done: bool,
     }
 
@@ -375,6 +396,10 @@ fn build_anthropic_sse_stream(
         queue,
         observed_usage: None,
         output_chars: 0,
+        next_block_index: 1,
+        text_block_index: Some(0),
+        tool_blocks: Vec::new(),
+        has_tool_calls: false,
         done: false,
     };
 
@@ -394,15 +419,111 @@ fn build_anthropic_sse_stream(
                     for choice in chunk.choices {
                         if let Some(text) = choice.delta.content {
                             if !text.is_empty() {
+                                let block_index = match st.text_block_index {
+                                    Some(index) => index,
+                                    None => {
+                                        let index = st.next_block_index;
+                                        st.next_block_index += 1;
+                                        st.text_block_index = Some(index);
+                                        st.queue.push_back(format_sse(
+                                            "content_block_start",
+                                            &json!({
+                                                "type": "content_block_start",
+                                                "index": index,
+                                                "content_block": { "type": "text", "text": "" }
+                                            }),
+                                        ));
+                                        index
+                                    }
+                                };
                                 st.output_chars = st.output_chars.saturating_add(text.len());
                                 st.queue.push_back(format_sse(
                                     "content_block_delta",
                                     &json!({
                                         "type": "content_block_delta",
-                                        "index": 0,
+                                        "index": block_index,
                                         "delta": { "type": "text_delta", "text": text }
                                     }),
                                 ));
+                            }
+                        }
+                        if let Some(calls) = choice
+                            .delta
+                            .extra
+                            .get("tool_calls")
+                            .and_then(Value::as_array)
+                        {
+                            for call in calls {
+                                let Some(tool_index) = call.get("index").and_then(Value::as_u64)
+                                else {
+                                    continue;
+                                };
+                                let block_index = match st
+                                    .tool_blocks
+                                    .iter()
+                                    .find(|(index, _)| *index == tool_index)
+                                    .map(|(_, block_index)| *block_index)
+                                {
+                                    Some(index) => index,
+                                    None => {
+                                        if let Some(text_index) = st.text_block_index.take() {
+                                            st.queue.push_back(format_sse(
+                                                "content_block_stop",
+                                                &json!({
+                                                    "type": "content_block_stop",
+                                                    "index": text_index
+                                                }),
+                                            ));
+                                        }
+                                        let index = st.next_block_index;
+                                        st.next_block_index += 1;
+                                        let id = call
+                                            .get("id")
+                                            .and_then(Value::as_str)
+                                            .map(str::to_owned)
+                                            .unwrap_or_else(|| format!("call_{tool_index}"));
+                                        let name = call
+                                            .get("function")
+                                            .and_then(|function| function.get("name"))
+                                            .and_then(Value::as_str)
+                                            .unwrap_or("");
+                                        st.queue.push_back(format_sse(
+                                            "content_block_start",
+                                            &json!({
+                                                "type": "content_block_start",
+                                                "index": index,
+                                                "content_block": {
+                                                    "type": "tool_use",
+                                                    "id": id,
+                                                    "name": name,
+                                                    "input": {}
+                                                }
+                                            }),
+                                        ));
+                                        st.tool_blocks.push((tool_index, index));
+                                        st.has_tool_calls = true;
+                                        index
+                                    }
+                                };
+                                if let Some(arguments) = call
+                                    .get("function")
+                                    .and_then(|function| function.get("arguments"))
+                                    .and_then(Value::as_str)
+                                {
+                                    st.output_chars =
+                                        st.output_chars.saturating_add(arguments.len());
+                                    st.queue.push_back(format_sse(
+                                        "content_block_delta",
+                                        &json!({
+                                            "type": "content_block_delta",
+                                            "index": block_index,
+                                            "delta": {
+                                                "type": "input_json_delta",
+                                                "partial_json": arguments
+                                            }
+                                        }),
+                                    ));
+                                }
                             }
                         }
                     }
@@ -496,15 +617,26 @@ fn build_anthropic_sse_stream(
                             },
                         )
                         .await;
-                    st.queue.push_back(format_sse(
-                        "content_block_stop",
-                        &json!({ "type": "content_block_stop", "index": 0 }),
-                    ));
+                    if let Some(block_index) = st.text_block_index.take() {
+                        st.queue.push_back(format_sse(
+                            "content_block_stop",
+                            &json!({ "type": "content_block_stop", "index": block_index }),
+                        ));
+                    }
+                    for (_, block_index) in &st.tool_blocks {
+                        st.queue.push_back(format_sse(
+                            "content_block_stop",
+                            &json!({ "type": "content_block_stop", "index": block_index }),
+                        ));
+                    }
                     st.queue.push_back(format_sse(
                         "message_delta",
                         &json!({
                             "type": "message_delta",
-                            "delta": { "stop_reason": "end_turn", "stop_sequence": null },
+                            "delta": {
+                                "stop_reason": if st.has_tool_calls { "tool_use" } else { "end_turn" },
+                                "stop_sequence": null
+                            },
                             "usage": { "output_tokens": out_tok }
                         }),
                     ));
