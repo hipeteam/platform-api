@@ -40,10 +40,23 @@ pub fn resolve_worktree(root: &Path, worktree: &str) -> Result<PathBuf, ToolErro
     for component in Path::new(worktree).components() {
         prefix.push(component.as_os_str());
         if component.as_os_str() == ".wt" {
-            let prefix = prefix.to_str().ok_or_else(|| {
+            let marker = prefix.to_str().ok_or_else(|| {
                 ToolError::InvalidArgs("Worktree path is not valid UTF-8".to_string())
             })?;
-            crate::jail::resolve(root, prefix)?;
+            let parent = prefix
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            let parent = parent.to_str().ok_or_else(|| {
+                ToolError::InvalidArgs("Worktree path is not valid UTF-8".to_string())
+            })?;
+            let resolved_parent = crate::jail::resolve(root, parent)?;
+            let resolved_marker = crate::jail::resolve(root, marker)?;
+            if resolved_marker != resolved_parent.join(".wt") {
+                return Err(ToolError::NotAllowed(
+                    "Worktree directory must be the repository's .wt directory".to_string(),
+                ));
+            }
             has_worktree_marker = true;
         }
     }
@@ -147,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_worktree_rejects_worktree_junction_outside_root() {
+    fn resolve_worktree_rejects_worktree_junction_outside_repo() {
         let temp = TempDir::new().unwrap();
         let repo = temp.path().join("repo");
         let outside = temp.path().join("outside");
@@ -187,7 +200,7 @@ mod tests {
 
         assert!(matches!(
             resolve_worktree(temp.path(), "repo/.wt/task"),
-            Err(ToolError::Jail(_))
+            Err(ToolError::NotAllowed(_))
         ));
     }
 

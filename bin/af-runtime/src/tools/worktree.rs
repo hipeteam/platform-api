@@ -52,6 +52,7 @@ fn slugify(task_slug: &str) -> String {
     }
 }
 
+#[allow(dead_code)]
 fn wt_parent(repo: &Path) -> PathBuf {
     repo.join(".wt")
 }
@@ -84,6 +85,11 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
     let _guard = mutex.lock().await;
 
     let mut parent = strip_extended_prefix(&resolve(&ctx.root, parent_relative)?);
+    if parent != wt_parent(&safe_repo) {
+        return Err(ToolError::NotAllowed(
+            "Worktree directory must be the repository's .wt directory".to_string(),
+        ));
+    }
     let mut active = 0usize;
     if parent.exists() {
         for entry in std::fs::read_dir(&parent).map_err(ToolError::Io)? {
@@ -108,6 +114,11 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
 
     std::fs::create_dir_all(&parent).map_err(ToolError::Io)?;
     parent = strip_extended_prefix(&resolve(&ctx.root, parent_relative)?);
+    if parent != wt_parent(&safe_repo) {
+        return Err(ToolError::NotAllowed(
+            "Worktree directory must be the repository's .wt directory".to_string(),
+        ));
+    }
     let worktree_path = parent.join(&slug);
 
     let output = Command::new("git")

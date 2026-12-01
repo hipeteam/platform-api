@@ -162,7 +162,7 @@ fn is_allowed(program: &str, allowlist: &[String]) -> bool {
 
 fn is_shell_program(program: &str) -> bool {
     let name = program
-        .rsplit(|ch| ch == '\\' || ch == '/')
+        .rsplit(&['\\', '/'][..])
         .next()
         .unwrap_or(program)
         .to_ascii_lowercase();
