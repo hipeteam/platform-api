@@ -150,6 +150,12 @@ impl McpClient {
     }
 }
 
+/// Runs a single MCP tool call. This is a one-shot operation:
+/// - Spawns a new MCP server process for each call
+/// - Executes the requested tool
+/// - Shuts down the server process after the call completes
+/// - No auto-restart or retry logic is implemented
+/// - Caller is responsible for retry logic if needed
 pub async fn run_mcp_call(
     cmd: &af_protocol::RuntimeCommand,
     ctx: &crate::tools::ToolCtx,
