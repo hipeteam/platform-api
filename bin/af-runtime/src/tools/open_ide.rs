@@ -135,10 +135,7 @@ mod tests {
         );
 
         let result = run_open_ide(&cmd, &ctx).await;
-        assert!(matches!(
-            result,
-            Ok(CommandOutcome::Ok { .. })
-        ));
+        assert!(matches!(result, Ok(CommandOutcome::Ok { .. })));
     }
 
     #[tokio::test]
