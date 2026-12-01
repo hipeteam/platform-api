@@ -52,7 +52,7 @@ fn slugify(task_slug: &str) -> String {
     }
 }
 
-fn wt_parent(repo: &Path) -> PathBuf {
+fn wt_parent(repo: &Path, _jail_root: &Path) -> PathBuf {
     // Ensure worktree parent is always within the jail root
     // Use a .wt directory inside the repo itself, not its parent
     repo.join(".wt")
@@ -76,7 +76,7 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
         .ok_or_else(|| ToolError::InvalidArgs("Missing 'task_slug' argument".to_string()))?;
 
     let safe_repo = strip_extended_prefix(&resolve(&ctx.root, repo)?);
-    let parent = wt_parent(&safe_repo);
+    let parent = wt_parent(&safe_repo, &ctx.root);
 
     // Serialize check-and-create per repo to avoid race condition (CR-07)
     let mutex = get_worktree_mutex(&safe_repo);
@@ -346,7 +346,7 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let repo = temp.path().join("repo");
         init_git_repo(&repo);
-        let parent = wt_parent(&repo);
+        let parent = wt_parent(&repo, temp.path());
         std::fs::create_dir_all(&parent).unwrap();
         std::fs::create_dir_all(parent.join("wt-one")).unwrap();
         std::fs::create_dir_all(parent.join("wt-two")).unwrap();
@@ -439,7 +439,7 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let repo = temp.path().join("repo");
         init_git_repo(&repo);
-        let parent = wt_parent(&repo);
+        let parent = wt_parent(&repo, temp.path());
         std::fs::create_dir_all(&parent).unwrap();
         let wt = parent.join("wt-remove");
         run_git(
@@ -495,7 +495,7 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let repo = temp.path().join("repo");
         init_git_repo(&repo);
-        let parent = wt_parent(&repo);
+        let parent = wt_parent(&repo, temp.path());
         std::fs::create_dir_all(&parent).unwrap();
         let wt = parent.join("wt-remove");
         run_git(
@@ -615,12 +615,16 @@ mod tests {
         assert_eq!(limit_err_count, 1, "One should fail with WORKTREE_LIMIT");
 
         // Verify only 2 worktrees total exist (the pre-existing + 1 new)
+        // Exclude _target directory from count
         let mut active = 0;
         if parent.exists() {
             for entry in std::fs::read_dir(&parent).unwrap() {
                 let entry = entry.unwrap();
                 if entry.file_type().unwrap().is_dir() {
-                    active += 1;
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name != "_target" {
+                        active += 1;
+                    }
                 }
             }
         }
