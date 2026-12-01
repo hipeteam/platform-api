@@ -437,7 +437,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 |---|---|---|---|
 | 0 | ToS matrix + spike tool passthrough | ☐ (Chờ user duyệt ToS matrix) | bf76f33 |
 | 1 | AgentFlow qua AI Hub | ☑ | a7137d6 (api) / 6ff40b4 (web) |
-| 2 | Giao thức & queue lease | ☑ | 8b29846 / Task 2.2 commit follows |
+| 2 | Giao thức & queue lease | ☑ | 8b29846 / bd47b7e |
 | 3 | Daemon an toàn | ☐ | |
 | 4 | Tool-calling loop | ☐ | |
 | 5 | MCP stdio | ☐ | |
