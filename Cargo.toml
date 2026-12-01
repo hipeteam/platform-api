@@ -17,6 +17,7 @@ members = [
     "games/bonkimals/bm-realtime",
     "games/slither-arena",
     "bin/platform-api",
+    "bin/af-runtime",
 ]
 
 [workspace.package]

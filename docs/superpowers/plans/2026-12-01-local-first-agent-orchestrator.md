@@ -203,9 +203,9 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** CLI: `af-runtime --server <url> --pair <token> --root <workspace_root>` (token đọc qua env `AF_PAIR_TOKEN` được ưu tiên để khỏi lộ trong process list). Lưu `runtime_token` vào `%APPDATA%\af-runtime\credentials.json` (ACL chỉ user hiện tại). Vòng lặp: heartbeat 15s + claim long-poll; backoff mũ khi lỗi mạng (1s→60s, jitter).
 
-- [ ] **Bước 1: Test fail:** `config_rejects_missing_root`, `config_prefers_env_token_over_flag`, `backoff_sequence_is_capped_at_60s`.
-- [ ] **Bước 2:** `cargo test -p af-runtime` → FAIL → triển khai → PASS.
-- [ ] **Bước 3:** Commit.
+- [x] **Bước 1: Test fail:** `config_rejects_missing_root`, `config_prefers_env_token_over_flag`, `backoff_sequence_is_capped_at_60s`.
+- [x] **Bước 2:** `cargo test -p af-runtime` → FAIL → triển khai → PASS.
+- [x] **Bước 3:** Commit.
 
 ### Task 3.2: `jail` — giới hạn đường dẫn
 
@@ -213,9 +213,9 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** `pub fn resolve(root:&Path, user:&str) -> Result<PathBuf, JailError>` — canonicalize cả root và đích (đích chưa tồn tại: canonicalize cha), từ chối nếu ra ngoài root, từ chối `\\?\UNC`, ổ đĩa khác, junction/symlink trỏ ra ngoài, tên thiết bị Windows (`CON`, `NUL`, …), đường dẫn chứa `..` sau khi chuẩn hóa.
 
-- [ ] **Bước 1: Test fail:** `rejects_dotdot_escape`, `rejects_absolute_other_drive`, `rejects_unc_path`, `rejects_symlink_escape` (skip có điều kiện nếu thiếu quyền tạo symlink, ghi chú rõ), `rejects_junction_escape` (Windows `mklink /J` trong test), `rejects_reserved_device_names`, `allows_nested_new_file`, `allows_root_itself`, `case_insensitive_root_match_on_windows`, `rejects_trailing_dot_space_tricks`.
-- [ ] **Bước 2–4:** FAIL → triển khai → PASS.
-- [ ] **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** `rejects_dotdot_escape`, `rejects_absolute_other_drive`, `rejects_unc_path`, `rejects_symlink_escape` (skip có điều kiện nếu thiếu quyền tạo symlink, ghi chú rõ), `rejects_junction_escape` (Windows `mklink /J` trong test), `rejects_reserved_device_names`, `allows_nested_new_file`, `allows_root_itself`, `case_insensitive_root_match_on_windows`, `rejects_trailing_dot_space_tricks`.
+- [x] **Bước 2–4:** FAIL → triển khai → PASS.
+- [x] **Bước 5:** Commit.
 
 ### Task 3.3: `redact` + giới hạn output
 
@@ -223,7 +223,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** `pub fn redact(s:&str) -> String` che `Bearer …`, `sk-…`, `AIza…`, `ghp_…`, giá trị biến có tên chứa `KEY|TOKEN|SECRET|PASSWORD`, dòng trong `.env`; `pub fn cap(s:String, max:usize) -> (String,bool)` cắt theo UTF-8 hợp lệ (mặc định 256 KiB).
 
-- [ ] Bước 1–4: test fail (`redacts_bearer`, `redacts_env_assignment`, `redacts_common_key_prefixes`, `cap_never_splits_utf8`, `cap_reports_truncated`, `redact_is_idempotent`) → triển khai → PASS → commit.
+- [x] Bước 1–4: test fail (`redacts_bearer`, `redacts_env_assignment`, `redacts_common_key_prefixes`, `cap_never_splits_utf8`, `cap_reports_truncated`, `redact_is_idempotent`) → triển khai → PASS → commit.
 
 ### Task 3.4: Tool `fs` và `exec` (allowlist, không shell)
 
@@ -231,9 +231,9 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** `pub async fn run(cmd:&RuntimeCommand, ctx:&ToolCtx) -> CommandOutcome`. `exec` nhận `{program, args[]}` (không chuỗi shell), `program` phải thuộc allowlist cấu hình (mặc định: `cargo`, `git`, `npm`, `npx`, `node`, `rustfmt`), spawn trực tiếp (`tokio::process::Command`), `kill_on_drop(true)`, timeout, cwd bị jail, env được lọc (không kế thừa `*_KEY|TOKEN|SECRET`), stdout/stderr qua `redact`+`cap`. `fs_write` ghi vào file tạm rồi rename (atomic), giới hạn kích thước, từ chối ghi vào `.git/`, `.env*`, `.cargo/config.toml`, `.githooks/`.
 
-- [ ] **Bước 1: Test fail:** `exec_rejects_program_not_in_allowlist`, `exec_rejects_shell_metacharacters_in_args_as_literals` (xác minh được truyền literal, không diễn giải), `exec_rejects_cmd_and_powershell`, `exec_timeout_kills_process_tree`, `exec_env_filters_secrets`, `exec_output_is_redacted_and_capped`, `fs_write_atomic_no_partial_file_on_error`, `fs_write_denylisted_paths`, `fs_read_rejects_outside_root`, `fs_read_large_file_truncated`, `idempotent_fs_write_same_key_returns_same_result`, `cancel_kills_child`.
-- [ ] **Bước 2–4:** FAIL → triển khai → PASS (`cargo test -p af-runtime`, `cargo clippy -p af-runtime --all-targets -- -D warnings`).
-- [ ] **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** `exec_rejects_program_not_in_allowlist`, `exec_rejects_shell_metacharacters_in_args_as_literals` (xác minh được truyền literal, không diễn giải), `exec_rejects_cmd_and_powershell`, `exec_timeout_kills_process_tree`, `exec_env_filters_secrets`, `exec_output_is_redacted_and_capped`, `fs_write_atomic_no_partial_file_on_error`, `fs_write_denylisted_paths`, `fs_read_rejects_outside_root`, `fs_read_large_file_truncated`, `idempotent_fs_write_same_key_returns_same_result`, `cancel_kills_child`.
+- [x] **Bước 2–4:** FAIL → triển khai → PASS (`cargo test -p af-runtime`, `cargo clippy -p af-runtime --all-targets -- -D warnings`).
+- [x] **Bước 5:** Commit.
 
 ### Task 3.5: Approval gate cho thao tác nguy hiểm
 
@@ -241,8 +241,8 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** `requires_approval` được server gán: `FsWrite`, `Exec` (trừ danh sách read-only: `git status|diff|log`, `cargo check|test|clippy|fmt --check`), `WorktreeRemove`, `McpCall` (tool chưa gắn nhãn read-only). Daemon **không tự thực thi** command có `requires_approval=true` cho đến khi server đánh dấu `approved` (dùng `agentflow_approvals` hiện có + `RunControlRegistry`).
 
-- [ ] **Bước 1: Test fail:** `unapproved_write_command_not_delivered_to_claim`, `approved_write_command_delivered`, `rejected_approval_marks_command_cancelled`, `readonly_git_status_needs_no_approval`.
-- [ ] **Bước 2–4:** → PASS. **Bước 5:** viết `docs/AF_RUNTIME_SECURITY.md` (mô hình đe dọa: prompt injection từ nội dung file/MCP, path escape, secret leak, DoS; kiểm soát tương ứng + test nào chứng minh). Commit.
+- [x] **Bước 1: Test fail:** `unapproved_write_command_not_delivered_to_claim`, `approved_write_command_delivered`, `rejected_approval_marks_command_cancelled`, `readonly_git_status_needs_no_approval`.
+- [x] **Bước 2–4:** → PASS. **Bước 5:** viết `docs/AF_RUNTIME_SECURITY.md` (mô hình đe dọa: prompt injection từ nội dung file/MCP, path escape, secret leak, DoS; kiểm soát tương ứng + test nào chứng minh). Commit.
 
 ### Cổng Review/Audit Phase 3 (BẮT BUỘC trước Phase 4)
 - Review độc lập (subagent reviewer, model cao nhất): đọc `jail.rs`, `exec.rs`, `redact.rs` theo mục "Tập trung Review" 1,2,5.
@@ -443,7 +443,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 | 0 | ToS matrix + spike tool passthrough | ☐ (Chờ user duyệt ToS matrix) | bf76f33 |
 | 1 | AgentFlow qua AI Hub | ☑ | a7137d6 (api) / 6ff40b4 (web) |
 | 2 | Giao thức & queue lease | ☑ | 8b29846 / bd47b7e |
-| 3 | Daemon an toàn | ☐ | |
+| 3 | Daemon an toàn | ☑ | |
 | 4 | Tool-calling loop | ☐ | |
 | 5 | MCP stdio | ☐ | |
 | 6 | Worktree/verify/bundle/handoff + UI | ☐ | |
