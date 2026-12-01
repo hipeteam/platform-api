@@ -253,11 +253,15 @@ mod tests {
         let mut guard = LoopGuard::new(LoopLimits::default()).unwrap();
 
         guard
-            .record_call("same_signature", "call-1", true)
+            .record_call("same_signature".to_string(), "call-1".to_string(), true)
             .unwrap();
         assert!(
             guard
-                .record_call("different_signature", "call-1", true)
+                .record_call(
+                    "different_signature".to_string(),
+                    "call-1".to_string(),
+                    true,
+                )
                 .is_err()
         );
     }

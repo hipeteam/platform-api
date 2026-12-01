@@ -149,7 +149,13 @@ function createMockLlm() {
       }),
     );
   });
-  return { server, getRequestCount: () => requests };
+  return {
+    server,
+    getRequestCount: () => requests,
+    resetRequestCount: () => {
+      requests = 0;
+    },
+  };
 }
 
 function issueAdminToken(secret) {
