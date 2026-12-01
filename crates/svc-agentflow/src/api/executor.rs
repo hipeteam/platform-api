@@ -5,6 +5,7 @@ use super::command_queue;
 use super::llm_client;
 use super::model::{AfProvider, Agent, AgentFlowSettings, Approval, RunEvent, RunStep, Workflow};
 use super::repo;
+use super::tool_loop::{self, LoopCtx, LoopLimits, ToolRuntime};
 use crate::{DagError, DagExecutor, DagNode, ExecutionContext, NodeError, RunReport, RunState};
 use async_trait::async_trait;
 use chrono::Utc;
@@ -542,6 +543,8 @@ pub struct AgentFlowDagNode {
     pub control: Arc<RunControlRegistry>,
     pub events_tx: broadcast::Sender<RunEvent>,
     pub http: reqwest::Client,
+    pub runtime_id: Option<Uuid>,
+    pub tool_runtime: Option<Arc<dyn ToolRuntime>>,
     pub cancel_flag: Arc<AtomicBool>,
     pub cancel_notify: Arc<Notify>,
 }
@@ -774,6 +777,39 @@ impl AgentFlowDagNode {
 
         if let Some(mock_val) = &self.step.mock_output {
             return Ok(mock_val.clone());
+        }
+
+        if let (Some(agent), Some(provider), Some(runtime), Some(runtime_id)) =
+            (agent, provider, self.tool_runtime.as_ref(), self.runtime_id)
+        {
+            if provider.enabled && agent.supports_tools() && runtime.is_online(runtime_id).await? {
+                let target =
+                    llm_client::resolve_target(provider, Some(agent)).ok_or_else(|| {
+                        "Tool-enabled agent requires a resolvable AI Hub provider".to_string()
+                    })?;
+                let step_id = self
+                    .step_db_id
+                    .ok_or_else(|| "Tool execution requires a persisted run step".to_string())?;
+                return tool_loop::run(
+                    &LoopCtx {
+                        run_id: self.run_id,
+                        step_id,
+                        step_key: &self.step.id,
+                        runtime_id,
+                        agent,
+                        provider,
+                        target: &target,
+                        prompt: rendered_prompt,
+                        http: &self.http,
+                        events_tx: &self.events_tx,
+                        runtime: runtime.as_ref(),
+                        cancel_flag: self.cancel_flag.clone(),
+                        cancel_notify: self.cancel_notify.clone(),
+                    },
+                    LoopLimits::default(),
+                )
+                .await;
+            }
         }
 
         if let Some(prov) = provider {
@@ -1074,9 +1110,10 @@ impl DagNode for AgentFlowDagNode {
 
         let agent_max_retries = agent
             .as_ref()
-            .and_then(|a| a.retry_policy_json.get("max_retries"))
-            .and_then(|v| v.as_i64())
-            .and_then(|n| i32::try_from(n).ok());
+            .map(|agent| agent.retry_policy())
+            .transpose()
+            .map_err(NodeError::Failed)?
+            .and_then(|policy| policy.max_retries);
         let max_retries = agent_max_retries
             .unwrap_or(self.default_max_retries)
             .clamp(0, 5);
@@ -1184,6 +1221,8 @@ pub struct RunExecutionConfig {
     pub control: Arc<RunControlRegistry>,
     pub events_tx: broadcast::Sender<RunEvent>,
     pub http: reqwest::Client,
+    pub runtime_id: Option<Uuid>,
+    pub tool_runtime: Option<Arc<dyn ToolRuntime>>,
 }
 
 /// Validate that parsed steps form an acyclic, non-empty DAG.
@@ -1282,6 +1321,8 @@ pub async fn execute_run(cfg: RunExecutionConfig) -> Result<RunReport, DagError>
                 control: cfg.control.clone(),
                 events_tx: cfg.events_tx.clone(),
                 http: cfg.http.clone(),
+                runtime_id: cfg.runtime_id,
+                tool_runtime: cfg.tool_runtime.clone(),
                 cancel_flag: cancel_flag.clone(),
                 cancel_notify: cancel_notify.clone(),
             }) as Arc<dyn DagNode>
@@ -1428,6 +1469,7 @@ pub fn event_matches_filter(event: &RunEvent, run_ids: &HashSet<String>) -> bool
 mod tests {
     use super::*;
     use crate::api::model::RunStep;
+    use std::sync::atomic::AtomicUsize;
 
     #[derive(Default)]
     struct InMemoryPersistence {
@@ -1762,6 +1804,8 @@ mod tests {
             control,
             events_tx,
             http: reqwest::Client::new(),
+            runtime_id: None,
+            tool_runtime: None,
         })
         .await
         .expect("DAG succeeds");
@@ -1844,6 +1888,8 @@ mod tests {
             control: Arc::new(RunControlRegistry::new()),
             events_tx,
             http: reqwest::Client::new(),
+            runtime_id: None,
+            tool_runtime: None,
         })
         .await
         .expect("DAG report");
@@ -1896,6 +1942,8 @@ mod tests {
             control: control.clone(),
             events_tx,
             http: reqwest::Client::new(),
+            runtime_id: None,
+            tool_runtime: None,
         });
 
         let mut approval_id: Option<Uuid> = None;
@@ -1953,6 +2001,8 @@ mod tests {
             control: control.clone(),
             events_tx,
             http: reqwest::Client::new(),
+            runtime_id: None,
+            tool_runtime: None,
         });
 
         let mut saw_approval = false;
@@ -1972,5 +2022,359 @@ mod tests {
         assert_eq!(persistence.run_status(run_id).as_deref(), Some("cancelled"));
         assert_eq!(persistence.step_status(run_id, "gate"), "cancelled");
         assert_eq!(persistence.step_status(run_id, "after"), "cancelled");
+    }
+
+    struct OfflineToolRuntime {
+        online_checks: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ToolRuntime for OfflineToolRuntime {
+        async fn is_online(&self, _runtime_id: Uuid) -> Result<bool, String> {
+            self.online_checks
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(false)
+        }
+
+        async fn enqueue(
+            &self,
+            _call: super::super::tool_loop::QueuedToolCall,
+        ) -> Result<Uuid, String> {
+            Err("offline runtime must not enqueue commands".to_string())
+        }
+
+        async fn wait_outcome(
+            &self,
+            _command_id: Uuid,
+            _run_id: Uuid,
+            _cancel_flag: Arc<AtomicBool>,
+            _cancel_notify: Arc<Notify>,
+            _timeout: Duration,
+        ) -> Result<af_protocol::CommandOutcome, String> {
+            Err("offline runtime must not wait for commands".to_string())
+        }
+
+        async fn cancel(&self, _command_id: Uuid, _run_id: Uuid) -> Result<(), String> {
+            Err("offline runtime must not cancel commands".to_string())
+        }
+    }
+
+    struct RestoreEnvVar {
+        name: &'static str,
+        previous: Option<String>,
+    }
+
+    impl Drop for RestoreEnvVar {
+        fn drop(&mut self) {
+            if let Some(value) = self.previous.take() {
+                std::env::set_var(self.name, value);
+            } else {
+                std::env::remove_var(self.name);
+            }
+        }
+    }
+
+    async fn record_legacy_chat(
+        axum::extract::State(requests): axum::extract::State<Arc<Mutex<Vec<Value>>>>,
+        axum::Json(request): axum::Json<Value>,
+    ) -> axum::Json<Value> {
+        requests.lock().expect("request lock").push(request);
+        axum::Json(json!({
+            "choices": [{
+                "message": {"role": "assistant", "content": "legacy-answer"},
+                "finish_reason": "stop"
+            }],
+            "usage": {"total_tokens": 2}
+        }))
+    }
+
+    async fn record_tool_chat(
+        axum::extract::State(requests): axum::extract::State<Arc<AtomicUsize>>,
+        axum::Json(_request): axum::Json<Value>,
+    ) -> axum::Json<Value> {
+        let iteration = requests.fetch_add(1, Ordering::SeqCst);
+        axum::Json(json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [{
+                        "id": format!("call-{iteration}"),
+                        "type": "function",
+                        "function": {
+                            "name": "fs_read",
+                            "arguments": json!({"path": format!("file-{iteration}")}).to_string()
+                        }
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"total_tokens": 1}
+        }))
+    }
+
+    struct SuccessfulToolRuntime {
+        queued: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ToolRuntime for SuccessfulToolRuntime {
+        async fn is_online(&self, _runtime_id: Uuid) -> Result<bool, String> {
+            Ok(true)
+        }
+
+        async fn enqueue(
+            &self,
+            _call: super::super::tool_loop::QueuedToolCall,
+        ) -> Result<Uuid, String> {
+            self.queued.fetch_add(1, Ordering::SeqCst);
+            Ok(Uuid::new_v4())
+        }
+
+        async fn wait_outcome(
+            &self,
+            _command_id: Uuid,
+            _run_id: Uuid,
+            _cancel_flag: Arc<AtomicBool>,
+            _cancel_notify: Arc<Notify>,
+            _timeout: Duration,
+        ) -> Result<af_protocol::CommandOutcome, String> {
+            Ok(af_protocol::CommandOutcome::Ok {
+                output: json!({"contents": "ok"}),
+                truncated: false,
+            })
+        }
+
+        async fn cancel(&self, _command_id: Uuid, _run_id: Uuid) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn offline_runtime_uses_legacy_provider_once_without_tools() {
+        use axum::{routing::post, Router};
+
+        const KEY_ENV: &str = "AF_AGENTFLOW_TOOL_LOOP_FALLBACK_KEY";
+        let _env_guard = RestoreEnvVar {
+            name: KEY_ENV,
+            previous: std::env::var(KEY_ENV).ok(),
+        };
+        std::env::set_var(KEY_ENV, "test-only-key");
+
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route("/v1/chat/completions", post(record_legacy_chat))
+            .with_state(requests.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock provider");
+        let address = listener.local_addr().expect("mock provider address");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .await
+                .expect("serve mock provider");
+        });
+
+        let provider = AfProvider {
+            id: Uuid::new_v4(),
+            name: "legacy-provider".to_string(),
+            type_: "openai-compatible".to_string(),
+            config_schema_json: json!({
+                "base_url": format!("http://{address}/v1"),
+                "api_key_env": KEY_ENV,
+                "default_model": "mock-model",
+            }),
+            enabled: true,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let agent = Agent {
+            id: Uuid::new_v4(),
+            name: "tool-agent".to_string(),
+            description: None,
+            role: "assistant".to_string(),
+            engine: "llm".to_string(),
+            provider_id: Some(provider.id),
+            model: Some("mock-model".to_string()),
+            system_instructions: None,
+            capabilities_json: json!(["tools"]),
+            permissions_json: json!({"tool_policy": {"allowed_tools": ["fs_write"]}}),
+            workspace_permissions_json: json!({}),
+            timeout_seconds: 5,
+            retry_policy_json: json!({"max_retries": 0}),
+            enabled: true,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let runtime = Arc::new(OfflineToolRuntime {
+            online_checks: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (events_tx, _events_rx) = broadcast::channel(16);
+        let node = AgentFlowDagNode {
+            run_id: Uuid::new_v4(),
+            step: ParsedStepDef {
+                id: "tool-step".to_string(),
+                name: "Tool step".to_string(),
+                agent_id: Some(agent.id),
+                provider_id: Some(provider.id),
+                prompt_template: None,
+                requires_approval: false,
+                action: "execute".to_string(),
+                risk_level: "low".to_string(),
+                condition: None,
+                depends_on: Vec::new(),
+                simulate_fail: false,
+                mock_output: None,
+            },
+            step_db_id: Some(Uuid::new_v4()),
+            next_step_ids: Vec::new(),
+            run_input_ref: None,
+            default_timeout_secs: 5,
+            default_max_retries: 0,
+            persistence: Arc::new(InMemoryPersistence::default()),
+            control: Arc::new(RunControlRegistry::new()),
+            events_tx,
+            http: reqwest::Client::new(),
+            runtime_id: Some(Uuid::new_v4()),
+            tool_runtime: Some(runtime.clone()),
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Arc::new(Notify::new()),
+        };
+
+        let output = node
+            .execute_once(
+                "run the step",
+                &ExecutionContext::default(),
+                Some(&agent),
+                Some(&provider),
+                5,
+            )
+            .await
+            .expect("legacy provider call succeeds");
+        server.abort();
+
+        assert_eq!(output["output"], "legacy-answer");
+        assert_eq!(runtime.online_checks.load(Ordering::SeqCst), 1);
+        let requests = requests.lock().expect("request lock");
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].get("tools").is_none());
+    }
+
+    #[tokio::test]
+    async fn tool_loop_iteration_limit_marks_step_and_run_failed() {
+        use axum::{routing::post, Router};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let app = Router::new()
+            .route("/v1/chat/completions", post(record_tool_chat))
+            .with_state(requests.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock provider");
+        let address = listener.local_addr().expect("mock provider address");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .await
+                .expect("serve mock provider");
+        });
+
+        let _env_lock = llm_client::env_test_lock().await;
+        let _url_guard = RestoreEnvVar {
+            name: "AI_HUB_INTERNAL_URL",
+            previous: std::env::var("AI_HUB_INTERNAL_URL").ok(),
+        };
+        let _key_guard = RestoreEnvVar {
+            name: "AGENTFLOW_AI_HUB_KEY",
+            previous: std::env::var("AGENTFLOW_AI_HUB_KEY").ok(),
+        };
+        std::env::set_var("AI_HUB_INTERNAL_URL", format!("http://{address}/v1"));
+        std::env::set_var("AGENTFLOW_AI_HUB_KEY", "test-only-key");
+
+        let provider = AfProvider {
+            id: Uuid::new_v4(),
+            name: "tool-loop-provider".to_string(),
+            type_: "ai-hub".to_string(),
+            config_schema_json: json!({"default_model": "mock-model"}),
+            enabled: true,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let agent = Agent {
+            id: Uuid::new_v4(),
+            name: "tool-agent".to_string(),
+            description: None,
+            role: "assistant".to_string(),
+            engine: "llm".to_string(),
+            provider_id: Some(provider.id),
+            model: Some("mock-model".to_string()),
+            system_instructions: None,
+            capabilities_json: json!(["tools"]),
+            permissions_json: json!({"tool_policy": {"allowed_tools": ["fs_read"]}}),
+            workspace_permissions_json: json!({}),
+            timeout_seconds: 5,
+            retry_policy_json: json!({"max_retries": 0}),
+            enabled: true,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let definition = json!({
+            "steps": [{
+                "id": "tool-step",
+                "name": "Tool step",
+                "agent_id": agent.id,
+                "provider_id": provider.id
+            }]
+        });
+        let workflow = test_workflow(definition);
+        let steps = parse_workflow_steps(&workflow.definition_json);
+        let run_id = Uuid::new_v4();
+        let agent_id = agent.id;
+        let persistence = Arc::new(InMemoryPersistence::default());
+        persistence
+            .agents
+            .lock()
+            .expect("agents lock")
+            .insert(agent_id, agent);
+        persistence
+            .providers
+            .lock()
+            .expect("providers lock")
+            .insert(provider.id, provider);
+        let step_id = persistence.seed_step(run_id, "tool-step", Some(agent_id));
+        let (events_tx, _events_rx) = broadcast::channel(128);
+        let runtime = Arc::new(SuccessfulToolRuntime {
+            queued: AtomicUsize::new(0),
+        });
+
+        let report = execute_run(RunExecutionConfig {
+            run_id,
+            workflow,
+            steps,
+            step_db_ids: HashMap::from([("tool-step".to_string(), step_id)]),
+            run_input_ref: None,
+            settings: AgentFlowSettings {
+                max_retries_default: 0,
+                ..AgentFlowSettings::default()
+            },
+            persistence: persistence.clone(),
+            control: Arc::new(RunControlRegistry::new()),
+            events_tx,
+            http: reqwest::Client::new(),
+            runtime_id: Some(Uuid::new_v4()),
+            tool_runtime: Some(runtime.clone()),
+        })
+        .await
+        .expect("execution report");
+        server.abort();
+
+        assert_eq!(report.state, RunState::Failed);
+        assert_eq!(persistence.run_status(run_id).as_deref(), Some("failed"));
+        assert_eq!(persistence.step_status(run_id, "tool-step"), "failed");
+        assert_eq!(
+            requests.load(Ordering::SeqCst),
+            20,
+            "unexpected execution report: {report:?}"
+        );
+        assert_eq!(runtime.queued.load(Ordering::SeqCst), 20);
     }
 }

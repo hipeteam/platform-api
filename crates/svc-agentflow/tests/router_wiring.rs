@@ -738,6 +738,8 @@ async fn live_sse_and_websocket_stream_filtered_dag_events_in_dependency_order()
         control: Arc::new(RunControlRegistry::new()),
         events_tx: state.events_tx.clone(),
         http: reqwest::Client::new(),
+        runtime_id: None,
+        tool_runtime: None,
     })
     .await
     .unwrap();

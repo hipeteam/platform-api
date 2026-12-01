@@ -9,9 +9,12 @@
 pub mod command_queue;
 pub mod executor;
 pub mod llm_client;
+mod loop_guard;
 pub mod model;
 pub mod repo;
 pub mod routes;
+mod tool_catalog;
+pub mod tool_loop;
 
 pub use model::RunEvent;
 pub use routes::{router, AgentFlowState};

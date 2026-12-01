@@ -76,6 +76,44 @@ pub struct Agent {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AgentPermissions {
+    #[serde(default)]
+    pub tool_policy: Option<ToolPolicy>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ToolPolicy {
+    #[serde(default)]
+    pub allowed_tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AgentRetryPolicy {
+    pub max_retries: Option<i32>,
+}
+
+impl Agent {
+    pub fn supports_tools(&self) -> bool {
+        self.capabilities_json
+            .as_array()
+            .map(|capabilities| capabilities.iter().any(|value| value == "tools"))
+            .unwrap_or(false)
+    }
+
+    pub fn tool_policy(&self) -> Result<ToolPolicy, String> {
+        let permissions: AgentPermissions =
+            serde_json::from_value(self.permissions_json.clone())
+                .map_err(|error| format!("Invalid agent permissions: {error}"))?;
+        Ok(permissions.tool_policy.unwrap_or_default())
+    }
+
+    pub fn retry_policy(&self) -> Result<AgentRetryPolicy, String> {
+        serde_json::from_value(self.retry_policy_json.clone())
+            .map_err(|error| format!("Invalid agent retry policy: {error}"))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct AgentInput {
     pub name: String,

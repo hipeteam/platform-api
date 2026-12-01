@@ -1473,6 +1473,10 @@ fn launch_run_dag(
         control: state.control.clone(),
         events_tx: state.events_tx.clone(),
         http: state.http.clone(),
+        runtime_id: run.runtime_id,
+        tool_runtime: Some(Arc::new(super::tool_loop::PgToolRuntime::new(
+            state.pool.clone(),
+        ))),
     });
 }
 

@@ -1,8 +1,15 @@
 use af_protocol::{CommandOutcome, RuntimeCommand, ToolKind};
 use serde_json::{json, Value};
 use sqlx::{FromRow, PgPool};
-use std::time::Duration;
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use subtle::ConstantTimeEq;
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 #[derive(FromRow)]
@@ -55,6 +62,144 @@ fn decode_command(row: ClaimedCommand) -> Result<RuntimeCommand, sqlx::Error> {
         requires_approval,
         timeout_secs,
     })
+}
+
+pub async fn enqueue(
+    pool: &PgPool,
+    runtime_id: Uuid,
+    step_id: Uuid,
+    command_type: &str,
+    payload: &Value,
+    idempotency_key: &str,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO agentflow_runtime_commands
+            (runtime_id, step_id, command_type, payload_json, status, idempotency_key)
+         VALUES ($1, $2, $3, $4, 'PENDING', $5)
+         ON CONFLICT (step_id, idempotency_key)
+         DO UPDATE SET idempotency_key = EXCLUDED.idempotency_key
+         RETURNING id",
+    )
+    .bind(runtime_id)
+    .bind(step_id)
+    .bind(command_type)
+    .bind(payload)
+    .bind(idempotency_key)
+    .fetch_one(pool)
+    .await
+}
+
+pub async fn cancel(pool: &PgPool, command_id: Uuid, run_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE agentflow_runtime_commands AS command
+         SET status = 'CANCELLED',
+             result_json = $3,
+             completed_at = NOW(),
+             lease_expires_at = NULL
+         FROM agentflow_run_steps AS step
+         WHERE command.id = $1 AND command.step_id = step.id
+           AND step.run_id = $2
+           AND UPPER(command.status::text) IN ('PENDING', 'PROCESSING')",
+    )
+    .bind(command_id)
+    .bind(run_id)
+    .bind(json!({"cancelled": true}))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn wait_outcome(
+    pool: &PgPool,
+    command_id: Uuid,
+    run_id: Uuid,
+    cancel_flag: Arc<AtomicBool>,
+    cancel_notify: Arc<Notify>,
+    timeout: Duration,
+) -> Result<CommandOutcome, String> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if cancel_flag.load(Ordering::SeqCst) {
+            cancel(pool, command_id, run_id)
+                .await
+                .map_err(|error| error.to_string())?;
+            return Ok(CommandOutcome::Cancelled);
+        }
+
+        let row: Option<(String, Option<Value>, Option<String>)> = sqlx::query_as(
+            "SELECT command.status::text, command.result_json, command.error
+                 FROM agentflow_runtime_commands AS command
+                 JOIN agentflow_run_steps AS step ON step.id = command.step_id
+                 WHERE command.id = $1 AND step.run_id = $2",
+        )
+        .bind(command_id)
+        .bind(run_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+        let Some((status, result, error)) = row else {
+            return Err("Runtime command disappeared while waiting for its outcome".to_string());
+        };
+        match status.to_ascii_uppercase().as_str() {
+            "COMPLETED" => {
+                let result = result.unwrap_or(Value::Null);
+                let output = result
+                    .get("output")
+                    .cloned()
+                    .unwrap_or_else(|| result.clone());
+                let truncated = result
+                    .get("truncated")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                return Ok(CommandOutcome::Ok { output, truncated });
+            }
+            "FAILED" => {
+                let result = result.unwrap_or(Value::Null);
+                return Ok(CommandOutcome::Err {
+                    code: result
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("tool_failed")
+                        .to_string(),
+                    message: result
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .or(error.as_deref())
+                        .unwrap_or("Runtime command failed")
+                        .to_string(),
+                });
+            }
+            "CANCELLED" => return Ok(CommandOutcome::Cancelled),
+            "PENDING" | "PROCESSING" => {}
+            _ => return Err(format!("Runtime command has unexpected status: {status}")),
+        }
+
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            sqlx::query(
+                "UPDATE agentflow_runtime_commands AS command
+                 SET status = 'FAILED',
+                     error = 'tool command timed out',
+                     completed_at = NOW(),
+                     lease_expires_at = NULL
+                 FROM agentflow_run_steps AS step
+                 WHERE command.id = $1 AND command.step_id = step.id
+                   AND step.run_id = $2
+                   AND UPPER(command.status::text) IN ('PENDING', 'PROCESSING')",
+            )
+            .bind(command_id)
+            .bind(run_id)
+            .execute(pool)
+            .await
+            .map_err(|error| error.to_string())?;
+            return Err("Runtime tool command timed out".to_string());
+        }
+
+        tokio::select! {
+            _ = cancel_notify.notified() => {},
+            _ = tokio::time::sleep(remaining.min(Duration::from_millis(100))) => {},
+        }
+    }
 }
 
 pub async fn validate_runtime_token(

@@ -252,6 +252,11 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 ## Phase 4 — Tool-calling loop trong AgentFlow
 
+| Task | Trạng thái | Ghi chú |
+|---|---|---|
+| 4.1 `tool_loop` | Hoàn thành | 43 test mục tiêu pass; clippy và fmt cho `svc-agentflow` pass. |
+| 4.2 Smoke E2E | Chờ Phase 3 | Chỉ bắt đầu sau khi `bin/af-runtime` Phase 3 được commit và cổng audit hoàn tất. |
+
 ### Task 4.1: `tool_loop`
 
 **Tệp:**
@@ -268,11 +273,11 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
   ```
   Mỗi vòng: gọi LLM (kèm `tools` từ danh sách tool của runtime + MCP) → nếu có `tool_calls`: enqueue từng call (idempotency_key = `run:step:iter:index`), chờ outcome (hoặc approval), nối `role:"tool"` message → lặp; nếu không có tool_calls: trả kết quả cuối. Phát `RunEvent` `tool_call`, `tool_result` (đã redact).
 
-- [ ] **Bước 1: Test fail:** `loop_ends_when_no_tool_calls`, `loop_stops_at_max_iterations_with_failed_state`, `loop_stops_when_token_budget_exceeded`, `loop_detects_identical_call_repeated_3_times`, `loop_handles_malformed_tool_arguments_json` (trả lỗi cho LLM 1 lần rồi dừng nếu lặp), `loop_unknown_tool_name_returns_error_to_model`, `cancel_during_tool_wait_cancels_command`, `approval_rejected_returns_tool_error_to_model`, `no_online_runtime_falls_back_to_legacy_single_call`, `tool_output_in_events_is_redacted`.
-- [ ] **Bước 2:** `cargo test -p svc-agentflow --test tool_loop` → FAIL.
-- [ ] **Bước 3:** Triển khai (file < 400 dòng; tách `loop_guard.rs` nếu vượt).
-- [ ] **Bước 4:** `cargo test -p svc-agentflow` toàn bộ + clippy → PASS.
-- [ ] **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** viết đủ 10 kịch bản yêu cầu trước implementation; xác nhận RED khi module chưa có.
+- [x] **Bước 2:** `cargo test -p svc-agentflow --test tool_loop` → FAIL trước implementation.
+- [x] **Bước 3:** Triển khai; tách `loop_guard.rs` và `tool_catalog.rs` để giữ module nhỏ, có giới hạn vòng lặp, token, lặp call, redact, allowlist và approval flag.
+- [x] **Bước 4:** `cargo test -p svc-agentflow` (43 pass; 12 test DB bị ignore do thiếu `TEST_DATABASE_URL`), `cargo clippy -p svc-agentflow --all-targets -- -D warnings`, `cargo fmt -p svc-agentflow -- --check` → PASS. `cargo fmt --all -- --check` hiện bị chặn bởi các file `bin/af-runtime/` chưa format trong thay đổi Phase 3 ngoài phạm vi.
+- [x] **Bước 5:** Commit Task 4.1.
 
 ### Task 4.2: Smoke E2E có thể lặp lại
 

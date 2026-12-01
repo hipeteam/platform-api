@@ -75,6 +75,12 @@ pub fn resolve_target(
     })
 }
 
+#[cfg(test)]
+pub(crate) async fn env_test_lock() -> tokio::sync::MutexGuard<'static, ()> {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    LOCK.lock().await
+}
+
 /// Execute a single chat turn against the resolved LLM target.
 ///
 /// `messages` and `tools` are passed through verbatim as JSON. Returns the
@@ -261,16 +267,14 @@ mod tests {
             .into_response()
     }
 
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn env_set() -> std::sync::MutexGuard<'static, ()> {
-        let g = ENV_LOCK.lock().unwrap();
+    async fn env_set() -> tokio::sync::MutexGuard<'static, ()> {
+        let g = super::env_test_lock().await;
         std::env::set_var("AI_HUB_INTERNAL_URL", "http://127.0.0.1:9999/v1");
         std::env::set_var("AGENTFLOW_AI_HUB_KEY", "sk-test-key");
         g
     }
 
-    fn env_clear(g: std::sync::MutexGuard<'static, ()>) {
+    fn env_clear(g: tokio::sync::MutexGuard<'static, ()>) {
         std::env::remove_var("AI_HUB_INTERNAL_URL");
         std::env::remove_var("AGENTFLOW_AI_HUB_KEY");
         drop(g);
@@ -278,7 +282,7 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_target_ai_hub_uses_internal_url() {
-        let _g = env_set();
+        let _g = env_set().await;
         let res = resolve_target(&provider("ai-hub"), Some(&agent(Some("gpt-4"))));
         let t = res.expect("ai-hub provider should resolve");
         env_clear(_g);
@@ -289,7 +293,7 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_target_legacy_provider_unchanged() {
-        let _g = env_set();
+        let _g = env_set().await;
         let res = resolve_target(&provider("openai"), Some(&agent(Some("gpt-4"))));
         env_clear(_g);
         assert!(
