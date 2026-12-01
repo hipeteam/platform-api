@@ -89,3 +89,36 @@ TEST_EXIT=0
 ```
 
 **Kết luận:** Các lệnh build/test mục tiêu đều pass, nhưng test hiện có bỏ sót các đường rò rỉ dữ liệu và escape đã tái hiện ở CR-01, CR-03, CR-04, cùng các lỗi runtime ở CR-05/CR-06. Không approve cho đến khi các finding Cao/TB được xử lý và có regression tests tương ứng.
+
+## Tái kiểm tra sau sửa lỗi (2026-12-01)
+
+Review độc lập commit `6f65152` phát hiện thêm ba bypass:
+
+| Finding | Mức | Trạng thái sau sửa |
+|---|---|---|
+| `resolve_worktree` chỉ giới hạn canonical path trong jail root, nên `.wt/task/../../outside` thoát khỏi `.wt` nhưng vẫn nằm trong root. | Cao | Đã giới hạn kết quả trong `.wt` đầu tiên đã resolve; có regression test. |
+| `node`, `npm`, `npx` có thể được allowlist để thực thi mã tùy ý mà không qua shell. | Cao | Các executable và Windows aliases bị từ chối kể cả khi được allowlist; có regression test. |
+| `WorktreeRemove` nhận worktree bất kỳ trong jail thay vì chỉ worktree thuộc `repo/.wt`. | TB | Đã giới hạn thao tác xóa vào `.wt` của đúng repo; có regression test bảo đảm worktree ngoài phạm vi còn nguyên. |
+
+### Xác minh sau sửa
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy -p af-protocol -p af-runtime -p svc-agentflow --all-targets -- -D warnings
+PASS
+
+cargo test -p af-protocol -p af-runtime -p svc-agentflow
+af-protocol: 4 passed
+af-runtime: 86 passed
+svc-agentflow unit: 35 passed
+svc-agentflow command_queue: 11 ignored (requires TEST_DATABASE_URL)
+svc-agentflow router_wiring: 11 passed, 1 ignored (requires TEST_DATABASE_URL)
+svc-agentflow tool_loop: 16 passed
+TEST_EXIT=0
+```
+
+`cargo test` phát cảnh báo dependency `tokio-test` chưa được sử dụng trong `bin/af-runtime/Cargo.toml`; không có lỗi Clippy. MCP vẫn chạy one-shot và không tự restart; do đó không có restart loop cần áp dụng giới hạn 3 lần/10 phút. Nếu sản phẩm yêu cầu auto-restart, đó vẫn là yêu cầu riêng chưa được triển khai.
+
+**Kết luận tái kiểm tra:** Các bypass mới nêu trên đã được sửa và regression tests pass. Verdict `REJECT` ở đầu báo cáo là verdict của đợt audit ban đầu; các yêu cầu chưa triển khai (đặc biệt auto-restart MCP nếu vẫn bắt buộc) cần được đánh giá riêng.

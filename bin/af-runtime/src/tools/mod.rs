@@ -36,7 +36,7 @@ impl ToolCtx {
 
 pub fn resolve_worktree(root: &Path, worktree: &str) -> Result<PathBuf, ToolError> {
     let mut prefix = PathBuf::new();
-    let mut has_worktree_marker = false;
+    let mut worktree_root = None;
     for component in Path::new(worktree).components() {
         prefix.push(component.as_os_str());
         if component.as_os_str() == ".wt" {
@@ -57,13 +57,20 @@ pub fn resolve_worktree(root: &Path, worktree: &str) -> Result<PathBuf, ToolErro
                     "Worktree directory must be the repository's .wt directory".to_string(),
                 ));
             }
-            has_worktree_marker = true;
+            if worktree_root.is_none() {
+                worktree_root = Some(resolved_marker);
+            }
         }
     }
 
     let safe_path = crate::jail::resolve(root, worktree)?;
     let canonical_root = std::fs::canonicalize(root)?;
-    if has_worktree_marker && safe_path.starts_with(&canonical_root) {
+    if safe_path.starts_with(&canonical_root)
+        && worktree_root
+            .as_ref()
+            .map(|worktree_root| safe_path.starts_with(worktree_root))
+            .unwrap_or(false)
+    {
         Ok(safe_path)
     } else {
         Err(ToolError::NotAllowed(
@@ -157,6 +164,51 @@ mod tests {
             resolve_worktree(temp.path(), "repo"),
             Err(ToolError::NotAllowed(_))
         ));
+    }
+
+    #[test]
+    fn resolve_worktree_rejects_traversal_out_of_wt() {
+        let temp = TempDir::new().unwrap();
+        std::fs::create_dir_all(temp.path().join(".wt").join("task")).unwrap();
+        std::fs::create_dir_all(temp.path().join("outside")).unwrap();
+
+        assert!(matches!(
+            resolve_worktree(temp.path(), ".wt/task/../../outside"),
+            Err(ToolError::NotAllowed(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn exec_rejects_script_runtimes_even_when_allowlisted() {
+        let temp = TempDir::new().unwrap();
+        let mut ctx = test_ctx();
+        ctx.root = temp.path().to_path_buf();
+        for program in ["node", "node.exe", "npm", "npm.cmd", "npx", "npx.cmd"] {
+            ctx.exec_allowlist = vec![program.to_string()];
+            let cmd = RuntimeCommand {
+                id: Uuid::new_v4(),
+                run_id: Uuid::new_v4(),
+                step_id: Uuid::new_v4(),
+                seq: 1,
+                kind: ToolKind::Exec,
+                args: serde_json::json!({
+                    "program": program,
+                    "args": ["-e", "require('child_process').execSync('whoami')"]
+                }),
+                idempotency_key: "blocked-script-exec".to_string(),
+                requires_approval: false,
+                timeout_secs: 30,
+            };
+
+            let result = exec::run_exec(&cmd, &ctx).await;
+            assert!(
+                matches!(
+                    result,
+                    Ok(af_protocol::CommandOutcome::Err { ref code, .. }) if code == "NOT_ALLOWED"
+                ),
+                "Expected {program} rejection, got {result:?}"
+            );
+        }
     }
 
     #[test]

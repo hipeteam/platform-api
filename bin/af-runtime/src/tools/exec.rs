@@ -167,6 +167,22 @@ fn is_shell_program(program: &str) -> bool {
         .unwrap_or(program)
         .to_ascii_lowercase();
 
+    if matches!(
+        name.as_str(),
+        "node"
+            | "node.exe"
+            | "nodejs"
+            | "nodejs.exe"
+            | "npm"
+            | "npm.cmd"
+            | "npm.exe"
+            | "npx"
+            | "npx.cmd"
+            | "npx.exe"
+    ) {
+        return true;
+    }
+
     matches!(
         name.as_str(),
         "cmd"

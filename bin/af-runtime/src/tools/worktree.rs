@@ -1,5 +1,5 @@
 use crate::jail::resolve;
-use crate::tools::{ToolCtx, ToolError, ToolResult};
+use crate::tools::{resolve_worktree, ToolCtx, ToolError, ToolResult};
 use af_protocol::{CommandOutcome, RuntimeCommand};
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
@@ -182,14 +182,21 @@ pub async fn run_worktree_remove(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    let safe_path = resolve(&ctx.root, path)?;
+    let candidate_path = resolve(&ctx.root, path)?;
     let safe_repo = resolve(&ctx.root, repo)?;
-
-    if !safe_path.exists() {
+    if !candidate_path.exists() {
         return Ok(CommandOutcome::Err {
             code: "NOT_FOUND".to_string(),
             message: format!("Worktree not found: {}", path),
         });
+    }
+
+    let safe_path = resolve_worktree(&ctx.root, path)?;
+    let worktree_parent = wt_parent(&safe_repo);
+    if safe_path == worktree_parent || !safe_path.starts_with(&worktree_parent) {
+        return Err(ToolError::NotAllowed(
+            "Worktree path must be inside the repository's .wt directory".to_string(),
+        ));
     }
 
     if !force {
@@ -493,6 +500,57 @@ mod tests {
             "Expected jail rejection, got {result:?}"
         );
         assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
+    }
+
+    #[tokio::test]
+    async fn worktree_remove_rejects_worktree_outside_repo_wt() {
+        let temp = TempDir::new().unwrap();
+        let root = temp.path();
+        let repo = root.join("repo");
+        let outside = root.join("outside-task");
+        init_git_repo(&repo);
+        std::fs::create_dir_all(repo.join(".wt")).unwrap();
+
+        let output = std::process::Command::new("git")
+            .args([
+                "worktree",
+                "add",
+                outside.to_str().unwrap(),
+                "-b",
+                "task/outside",
+                "main",
+            ])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "Failed to create linked worktree: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let cmd = RuntimeCommand {
+            id: uuid::Uuid::new_v4(),
+            run_id: uuid::Uuid::new_v4(),
+            step_id: uuid::Uuid::new_v4(),
+            seq: 1,
+            kind: af_protocol::ToolKind::WorktreeRemove,
+            args: serde_json::json!({
+                "path": "outside-task",
+                "repo": "repo",
+                "force": true
+            }),
+            idempotency_key: "remove-outside-worktree".to_string(),
+            requires_approval: false,
+            timeout_secs: 30,
+        };
+
+        let result = run_worktree_remove(&cmd, &test_ctx(root.to_path_buf())).await;
+        assert!(
+            matches!(result, Err(ToolError::NotAllowed(_))),
+            "Expected worktree removal rejection, got {result:?}"
+        );
+        assert!(outside.exists(), "Outside worktree must not be removed");
     }
 
     #[tokio::test]
