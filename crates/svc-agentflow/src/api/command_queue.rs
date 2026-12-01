@@ -204,9 +204,7 @@ pub async fn wait_outcome(
 
 fn runtime_token_matches_hash(token: &str, stored_hash: &str) -> bool {
     let candidate_hash = core_auth::hash_token_sha256(token);
-    let raw_token_matches = bool::from(token.as_bytes().ct_eq(stored_hash.as_bytes()));
-    let hash_matches = bool::from(candidate_hash.as_bytes().ct_eq(stored_hash.as_bytes()));
-    raw_token_matches | hash_matches
+    bool::from(candidate_hash.as_bytes().ct_eq(stored_hash.as_bytes()))
 }
 
 pub async fn validate_runtime_token(
@@ -250,7 +248,7 @@ pub async fn claim(
             "command lease must be greater than zero".to_string(),
         ));
     }
-    let lease_secs = i64::try_from(lease.as_secs())
+    let lease_millis = i64::try_from(lease.as_millis())
         .map_err(|_| sqlx::Error::Protocol("command lease is too large".to_string()))?;
     let rows = sqlx::query_as::<_, ClaimedCommand>(
         "WITH candidates AS (
@@ -265,7 +263,7 @@ pub async fn claim(
              UPDATE agentflow_runtime_commands AS command
              SET status = 'PROCESSING',
                  attempts = command.attempts + 1,
-                 lease_expires_at = NOW() + ($3::BIGINT * INTERVAL '1 second'),
+                 lease_expires_at = NOW() + ($3::BIGINT * INTERVAL '1 millisecond'),
                  claimed_by = $1,
                  started_at = COALESCE(command.started_at, NOW())
              FROM candidates
@@ -282,7 +280,7 @@ pub async fn claim(
     )
     .bind(runtime_id)
     .bind(i64::from(max))
-    .bind(lease_secs)
+    .bind(lease_millis)
     .fetch_all(pool)
     .await?;
     rows.into_iter().map(decode_command).collect()
@@ -387,10 +385,10 @@ mod tests {
     }
 
     #[test]
-    fn continues_to_accept_raw_pairing_tokens() {
+    fn rejects_raw_pairing_tokens_instead_of_accepting_hash_fallback() {
         let token = "pairing-token";
         let stored_hash = hash_token_sha256(token);
-        assert!(runtime_token_matches_hash(token, &stored_hash));
+        assert!(!runtime_token_matches_hash(token, &stored_hash));
     }
 
     #[test]

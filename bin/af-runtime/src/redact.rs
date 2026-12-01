@@ -225,4 +225,75 @@ mod tests {
         let twice = redact(&once);
         assert_eq!(once, twice);
     }
+
+    #[test]
+    fn redact_short_sk_tokens() {
+        let inputs = vec![
+            "sk-TESTSECRET123",
+            "sk-short",
+            "sk-a1b2c3",
+        ];
+        for input in inputs {
+            let output = redact(input);
+            assert!(
+                output.contains("***REDACTED***"),
+                "Failed to redact short sk-: {}",
+                input
+            );
+            assert!(
+                !output.contains(input),
+                "Original short sk- token still present: {}",
+                input
+            );
+        }
+    }
+
+    #[test]
+    fn redact_short_aiza_tokens() {
+        let inputs = vec![
+            "AIzaTestKey",
+            "AIzashort",
+            "AIzaAbc123",
+        ];
+        for input in inputs {
+            let output = redact(input);
+            assert!(
+                output.contains("***REDACTED***"),
+                "Failed to redact short AIza: {}",
+                input
+            );
+            assert!(
+                !output.contains(input),
+                "Original short AIza token still present: {}",
+                input
+            );
+        }
+    }
+
+    #[test]
+    fn redact_preserves_long_tokens() {
+        // Long tokens should still be redacted (by the longer patterns first)
+        let long_sk = "sk-abcdef1234567890abcdef1234567890abcd";
+        let long_aiza = "AIzaSyAbcdefghijklmnopqrstuvwxyz123456";
+        
+        let output_sk = redact(long_sk);
+        assert!(output_sk.contains("***REDACTED***"));
+        assert!(!output_sk.contains(long_sk));
+        
+        let output_aiza = redact(long_aiza);
+        assert!(output_aiza.contains("***REDACTED***"));
+        assert!(!output_aiza.contains(long_aiza));
+    }
+
+    #[test]
+    fn redact_mixed_short_and_long() {
+        let input = "sk-TESTSECRET123 sk-abcdef1234567890abcdef1234567890abcd AIzaTestKey AIzaSyAbcdefghijklmnopqrstuvwxyz123456";
+        let output = redact(input);
+        // All should be redacted
+        assert_eq!(output.matches("***REDACTED***").count(), 4);
+        assert!(!output.contains("sk-TESTSECRET123"));
+        assert!(!output.contains("sk-abcdef1234567890abcdef1234567890abcd"));
+        assert!(!output.contains("AIzaTestKey"));
+        assert!(!output.contains("AIzaSyAbcdefghijklmnopqrstuvwxyz123456"));
+    }
 }

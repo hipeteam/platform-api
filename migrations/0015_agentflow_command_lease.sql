@@ -7,6 +7,14 @@ ALTER TABLE agentflow_runtime_commands
     ADD COLUMN IF NOT EXISTS claimed_by UUID,
     ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
 
+UPDATE agentflow_runtime_commands
+SET idempotency_key = gen_random_uuid()::text
+WHERE idempotency_key IS NULL;
+
+ALTER TABLE agentflow_runtime_commands
+    ALTER COLUMN idempotency_key SET DEFAULT gen_random_uuid()::text,
+    ALTER COLUMN idempotency_key SET NOT NULL;
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_agentflow_runtime_command_step_idempotency
     ON agentflow_runtime_commands (step_id, idempotency_key);
 

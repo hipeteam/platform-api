@@ -55,11 +55,16 @@ impl LoopGuard {
         Ok(())
     }
 
-    pub(super) fn record_call(&mut self, signature: String, malformed: bool) -> Result<(), String> {
+    pub(super) fn record_call(
+        &mut self,
+        signature: String,
+        call_id: String,
+        malformed: bool,
+    ) -> Result<(), String> {
         let call_count = self.repeated_calls.entry(signature.clone()).or_default();
         *call_count = call_count.saturating_add(1);
         if malformed {
-            let malformed_count = self.malformed_calls.entry(signature).or_default();
+            let malformed_count = self.malformed_calls.entry(call_id).or_default();
             *malformed_count = malformed_count.saturating_add(1);
             if *malformed_count > 1 {
                 return Err("Tool loop repeated malformed tool arguments".to_string());
@@ -237,4 +242,23 @@ fn token_end(text: &str, start: usize) -> usize {
         })
         .map(|end| start + end)
         .unwrap_or(text.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LoopGuard, LoopLimits};
+
+    #[test]
+    fn malformed_retries_are_keyed_by_call_id_not_signature() {
+        let mut guard = LoopGuard::new(LoopLimits::default()).unwrap();
+
+        guard
+            .record_call("same_signature", "call-1", true)
+            .unwrap();
+        assert!(
+            guard
+                .record_call("different_signature", "call-1", true)
+                .is_err()
+        );
+    }
 }

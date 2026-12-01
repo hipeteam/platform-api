@@ -342,7 +342,7 @@ pub async fn run(ctx: &LoopCtx<'_>, limits: LoopLimits) -> Result<Value, String>
                 .as_ref()
                 .map(|args| call_signature(call, args))
                 .unwrap_or_else(|_| call_signature(call, &raw_args));
-            guard.record_call(signature, parsed_args.is_err())?;
+            guard.record_call(signature, call.id.clone(), parsed_args.is_err())?;
             if parsed_args.is_err() {
                 append_tool_error(
                     ctx,

@@ -2,6 +2,14 @@ use serde::{Deserialize, Serialize};
 
 const DENYLIST_SUFFIXES: &[&str] = &[".env", ".pem", ".key"];
 const DENYLIST_PREFIXES: &[&str] = &[".env"];
+// Common private key paths (extensionless) that should be excluded
+const DENYLIST_PATHS: &[&str] = &[
+    ".ssh/id_rsa",
+    ".ssh/id_dsa",
+    ".ssh/id_ecdsa",
+    ".ssh/id_ed25519",
+    ".ssh/identity",
+];
 const MAX_DIFF_BYTES: usize = 200 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +119,12 @@ fn is_denylisted(path: &str) -> bool {
             return true;
         }
     }
+    // Check for common private key paths (CR-03)
+    for pk_path in DENYLIST_PATHS {
+        if normalized == pk_path || normalized.ends_with(&format!("/{}", pk_path)) {
+            return true;
+        }
+    }
     false
 }
 
@@ -168,7 +182,86 @@ fn redact_diff(s: &str) -> String {
     result = redact_bearer(&result);
     result = redact_api_keys(&result);
     result = redact_env_assignments(&result);
+    result = redact_private_keys(&result);
     result
+}
+
+fn redact_private_keys(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        // Check for OPENSSH PRIVATE KEY armor
+        if i + 34 <= bytes.len() && &bytes[i..i + 34] == b"-----BEGIN OPENSSH PRIVATE KEY-----" {
+            out.push_str("-----BEGIN OPENSSH PRIVATE KEY-----\n***REDACTED***\n");
+            i += 34;
+            // Skip until END marker
+            while i < bytes.len() {
+                if i + 32 <= bytes.len() && &bytes[i..i + 32] == b"-----END OPENSSH PRIVATE KEY-----" {
+                    out.push_str("-----END OPENSSH PRIVATE KEY-----");
+                    i += 32;
+                    break;
+                }
+                i += 1;
+            }
+        }
+        // Check for RSA PRIVATE KEY armor (PEM)
+        else if i + 31 <= bytes.len() && &bytes[i..i + 31] == b"-----BEGIN RSA PRIVATE KEY-----" {
+            out.push_str("-----BEGIN RSA PRIVATE KEY-----\n***REDACTED***\n");
+            i += 31;
+            while i < bytes.len() {
+                if i + 29 <= bytes.len() && &bytes[i..i + 29] == b"-----END RSA PRIVATE KEY-----" {
+                    out.push_str("-----END RSA PRIVATE KEY-----");
+                    i += 29;
+                    break;
+                }
+                i += 1;
+            }
+        }
+        // Check for generic PRIVATE KEY armor
+        else if i + 27 <= bytes.len() && &bytes[i..i + 27] == b"-----BEGIN PRIVATE KEY-----" {
+            out.push_str("-----BEGIN PRIVATE KEY-----\n***REDACTED***\n");
+            i += 27;
+            while i < bytes.len() {
+                if i + 25 <= bytes.len() && &bytes[i..i + 25] == b"-----END PRIVATE KEY-----" {
+                    out.push_str("-----END PRIVATE KEY-----");
+                    i += 25;
+                    break;
+                }
+                i += 1;
+            }
+        }
+        // Check for DSA PRIVATE KEY armor
+        else if i + 31 <= bytes.len() && &bytes[i..i + 31] == b"-----BEGIN DSA PRIVATE KEY-----" {
+            out.push_str("-----BEGIN DSA PRIVATE KEY-----\n***REDACTED***\n");
+            i += 31;
+            while i < bytes.len() {
+                if i + 29 <= bytes.len() && &bytes[i..i + 29] == b"-----END DSA PRIVATE KEY-----" {
+                    out.push_str("-----END DSA PRIVATE KEY-----");
+                    i += 29;
+                    break;
+                }
+                i += 1;
+            }
+        }
+        // Check for EC PRIVATE KEY armor
+        else if i + 30 <= bytes.len() && &bytes[i..i + 30] == b"-----BEGIN EC PRIVATE KEY-----" {
+            out.push_str("-----BEGIN EC PRIVATE KEY-----\n***REDACTED***\n");
+            i += 30;
+            while i < bytes.len() {
+                if i + 28 <= bytes.len() && &bytes[i..i + 28] == b"-----END EC PRIVATE KEY-----" {
+                    out.push_str("-----END EC PRIVATE KEY-----");
+                    i += 28;
+                    break;
+                }
+                i += 1;
+            }
+        } else {
+            out.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    out
 }
 
 fn redact_bearer(s: &str) -> String {
@@ -354,5 +447,63 @@ mod tests {
     fn bundle_empty_diff_reports_no_changes() {
         let bundle = build("", &[], None);
         assert!(bundle.markdown.contains("No changes to review"));
+    }
+
+    #[test]
+    fn bundle_excludes_private_key_paths() {
+        let diff = diff_for_file(".ssh/id_rsa", "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE-PRIVATE-MATERIAL\n-----END OPENSSH PRIVATE KEY-----\n")
+            + &diff_for_file(".ssh/id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----\nANOTHER-KEY\n-----END OPENSSH PRIVATE KEY-----\n")
+            + &diff_for_file("src/main.rs", "fn main() {}\n");
+        let bundle = build(&diff, &[], None);
+        assert!(!bundle.markdown.contains(".ssh/id_rsa"), "Private key path should be excluded");
+        assert!(!bundle.markdown.contains(".ssh/id_ed25519"), "Private key path should be excluded");
+        assert!(bundle.markdown.contains("src/main.rs"));
+    }
+
+    #[test]
+    fn bundle_redacts_private_key_armor_in_diff() {
+        let diff = diff_for_file(
+            "src/config.rs",
+            "let key = \"-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE-PRIVATE-MATERIAL\n-----END OPENSSH PRIVATE KEY-----\";\n",
+        );
+        let bundle = build(&diff, &[], None);
+        assert!(!bundle.markdown.contains("FAKE-PRIVATE-MATERIAL"), "Private key material should be redacted");
+        assert!(bundle.markdown.contains("***REDACTED***"), "Private key should be redacted");
+        assert!(bundle.markdown.contains("-----BEGIN OPENSSH PRIVATE KEY-----"), "Armor header preserved");
+        assert!(bundle.markdown.contains("-----END OPENSSH PRIVATE KEY-----"), "Armor footer preserved");
+    }
+
+    #[test]
+    fn bundle_redacts_various_private_key_armors() {
+        let diff = diff_for_file(
+            "keys.txt",
+            "-----BEGIN RSA PRIVATE KEY-----\nRSA-KEY\n-----END RSA PRIVATE KEY-----\n"
+            + "-----BEGIN PRIVATE KEY-----\nGENERIC-KEY\n-----END PRIVATE KEY-----\n"
+            + "-----BEGIN DSA PRIVATE KEY-----\nDSA-KEY\n-----END DSA PRIVATE KEY-----\n"
+            + "-----BEGIN EC PRIVATE KEY-----\nEC-KEY\n-----END EC PRIVATE KEY-----\n",
+        );
+        let bundle = build(&diff, &[], None);
+        assert!(bundle.markdown.contains("***REDACTED***"), "RSA key should be redacted");
+        assert!(!bundle.markdown.contains("RSA-KEY"), "RSA key material leaked");
+        assert!(!bundle.markdown.contains("GENERIC-KEY"), "Generic key material leaked");
+        assert!(!bundle.markdown.contains("DSA-KEY"), "DSA key material leaked");
+        assert!(!bundle.markdown.contains("EC-KEY"), "EC key material leaked");
+    }
+
+    #[test]
+    fn bundle_output_excludes_private_key_material() {
+        // Simulate the exact probe from CR-03
+        let diff = "diff --git a/.ssh/id_rsa b/.ssh/id_rsa\n"
+            + "--- a/.ssh/id_rsa\n"
+            + "+++ b/.ssh/id_rsa\n"
+            + "@@ -0,0 +1,3 @@\n"
+            + "+-----BEGIN OPENSSH PRIVATE KEY-----\n"
+            + "+FAKE-PRIVATE-MATERIAL\n"
+            + "+-----END OPENSSH PRIVATE KEY-----\n";
+        let bundle = build(diff, &[], None);
+        // Path should be excluded
+        assert!(!bundle.markdown.contains(".ssh/id_rsa"), "PRIVATE_KEY_PATH_INCLUDED should be false");
+        // Even if path were included, material should be redacted
+        assert!(!bundle.markdown.contains("FAKE-PRIVATE-MATERIAL"), "PRIVATE_KEY_MATERIAL_INCLUDED should be false");
     }
 }
