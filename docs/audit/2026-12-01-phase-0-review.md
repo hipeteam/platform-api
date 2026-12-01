@@ -45,3 +45,15 @@
 ## Kết luận
 
 Các gate format, clippy, test AI Hub và web changed-scope hiện chạy qua, nhưng không đóng các thiếu hụt của Phase 0. Còn finding **Cao** P0-01; theo cổng trong plan, **không chuyển sang Phase 1**.
+
+## Remediation follow-up
+
+Scope được người dùng chọn: sửa docs và hoàn tất Task 0.2; không đổi routing runtime và không tự ghi xác nhận ToS thay người dùng.
+
+- P0-01: đã thêm `crates/svc-ai-hub/tests/tool_passthrough.rs` với 5 test theo plan; test/clippy pass. Phần DoD cần người dùng duyệt ma trận vẫn đang chờ.
+- P0-02–P0-04: ma trận đã phân biệt policy dự án với ToS nhà cung cấp, sửa giới hạn OpenRouter, và thay/thêm nguồn chính thức. Antigravity/Kilo được phân tách theo UI handoff và CLI.
+- P0-05: ma trận nay ghi rõ routing nhiều account/fallback là capability hiện hữu và policy chưa được enforce; không thay đổi runtime theo scope người dùng chọn.
+- Mutation check: bỏ `flatten` của `ChatRequest.extra` làm test forward-tools fail; bỏ `ChatMessage.extra` làm response, role-tool và Anthropic mapping tests fail; bỏ `Delta.extra` làm SSE delta test fail. Các mutation đã được hoàn nguyên; `provider.rs` không có diff cuối.
+- Gate sau hoàn nguyên: `cargo fmt --all -- --check` pass; `cargo clippy -p svc-ai-hub --all-targets -- -D warnings` pass; `cargo test -p svc-ai-hub` pass (80 tests, 0 fail); `git diff --check` pass.
+
+**Trạng thái phase:** ToS matrix vẫn chưa được người dùng duyệt. Verdict của review range gốc không đổi; cần xác nhận người dùng trước Phase 1.

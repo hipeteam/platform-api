@@ -63,12 +63,12 @@
 
 **Giao diện:** Sản xuất: bảng `nguồn → {Tự động hóa | Handoff-only | Cấm} → lý do → điều kiện` cho: Gemini API free, Groq, DeepSeek, OpenRouter free, Ollama/LM Studio, Kilo (trong VS Code), Antigravity, ChatGPT/Claude app, MCP server, CLI chính thức.
 
-- [ ] **Bước 1:** Với mỗi nguồn, tra điều khoản **hiện hành** trên trang chính thức của nhà cung cấp (dùng `search_web`), ghi URL + ngày kiểm tra + trích ý về: automation, nhiều account, dùng dữ liệu để train (free tier), proxy/relay.
-- [ ] **Bước 2:** Viết bảng + mục "Quy tắc vận hành AI Hub" (mỗi nhà cung cấp 1 tài khoản chủ sở hữu; không xoay account lách quota; nguồn local cho dữ liệu nhạy cảm).
-- [ ] **Bước 3:** Xác minh: mỗi dòng có URL nguồn + ngày; không dòng nào "chưa rõ" mà không có hành động mặc định = Handoff-only.
+- [x] **Bước 1:** Tra điều khoản hiện hành trên nguồn chính thức; ghi ngày/URL và các ghi chú automation, account, data-use, proxy/relay có áp dụng. Khi nguồn không đủ rõ, dùng Handoff-only theo policy dự án.
+- [x] **Bước 2:** Viết bảng và quy tắc vận hành AI Hub; phân biệt policy nội bộ với điều khoản nhà cung cấp.
+- [x] **Bước 3:** Kiểm tra từng dòng có URL nguồn, ngày và hành động mặc định Handoff-only khi thông tin chưa rõ.
 - [x] **Bước 4:** Commit `docs: add AI hub ToS matrix`.
 
-**DoD:** Người dùng đọc & xác nhận ma trận (ghi "Đã duyệt: <ngày>" cuối file) trước Phase 1.
+**DoD:** Người dùng đọc & xác nhận ma trận (ghi "Đã duyệt: <ngày>" cuối file) trước Phase 1. Các bước trên không thay thế xác nhận này; trạng thái duyệt hiện vẫn chờ người dùng.
 
 ### Task 0.2: Spike tool-calling qua AI Hub (chứng minh F5)
 
@@ -78,16 +78,16 @@
 
 **Giao diện:** Sản xuất: gateway giữ nguyên `tools`, `tool_choice`, `messages[].tool_calls`, `messages[].tool_call_id`, `role:"tool"` ở JSON, và `delta.tool_calls[]` ở SSE.
 
-- [ ] **Bước 1: Viết test fail** (dùng mock upstream pattern của `tests/gateway_fallback.rs`):
+- [x] **Bước 1: Viết test** (dùng mock upstream pattern của `tests/gateway_fallback.rs`):
   - `chat_completions_forwards_tools_field`
   - `response_tool_calls_roundtrip_non_stream`
   - `sse_tool_call_deltas_reassemble_in_order` (chia `arguments` thành ≥3 mảnh)
   - `role_tool_message_with_tool_call_id_forwarded`
   - `anthropic_messages_tool_use_maps_to_tool_calls` (và ngược lại `tool_result`)
-- [ ] **Bước 2:** `cargo test -p svc-ai-hub --test tool_passthrough` → ghi lại test nào fail (hiện trạng thật).
-- [ ] **Bước 3:** Sửa tối thiểu tại tệp bị lỗi để pass (ưu tiên giữ `extra` flatten; chỉ thêm struct khi test chứng minh cần).
-- [ ] **Bước 4:** `cargo test -p svc-ai-hub && cargo clippy -p svc-ai-hub --all-targets -- -D warnings` → PASS.
-- [ ] **Bước 5:** Commit `test(ai-hub): prove tool-calling passthrough (json+sse+anthropic)`.
+- [x] **Bước 2:** Trước khi thêm test file, `cargo test -p svc-ai-hub --test tool_passthrough` xác nhận target chưa tồn tại; sau khi thêm, chạy target và ghi kết quả.
+- [x] **Bước 3:** Chỉ sửa production nếu test chứng minh có lỗi. Năm test mới pass với implementation hiện tại nên không cần sửa production.
+- [x] **Bước 4:** `cargo test -p svc-ai-hub && cargo clippy -p svc-ai-hub --all-targets -- -D warnings` → PASS.
+- [x] **Bước 5:** Commit `test(ai-hub): prove tool-calling passthrough (json+sse+anthropic)`.
 
 **DoD:** 5/5 test pass; không đổi hành vi endpoint hiện có (test cũ vẫn pass).
 
