@@ -477,13 +477,6 @@ mod tests {
     fn bundle_redacts_various_private_key_armors() {
         let diff = diff_for_file(
             "keys.txt",
-            "-----BEGIN RSA PRIVATE KEY-----\nRSA-KEY\n-----END RSA PRIVATE KEY-----\n"
-                .to_string()
-                + ""
-            ,
-        );
-        let diff = diff_for_file(
-            "keys.txt",
             concat!(
                 "-----BEGIN RSA PRIVATE KEY-----\nRSA-KEY\n-----END RSA PRIVATE KEY-----\n",
                 "-----BEGIN PRIVATE KEY-----\nGENERIC-KEY\n-----END PRIVATE KEY-----\n",
@@ -491,12 +484,6 @@ mod tests {
                 "-----BEGIN EC PRIVATE KEY-----\nEC-KEY\n-----END EC PRIVATE KEY-----\n",
             ),
         );
-        /*
-            + "-----BEGIN PRIVATE KEY-----\nGENERIC-KEY\n-----END PRIVATE KEY-----\n"
-            + "-----BEGIN DSA PRIVATE KEY-----\nDSA-KEY\n-----END DSA PRIVATE KEY-----\n"
-            + "-----BEGIN EC PRIVATE KEY-----\nEC-KEY\n-----END EC PRIVATE KEY-----\n",
-        );
-        */
         let bundle = build(&diff, &[], None);
         assert!(bundle.markdown.contains("***REDACTED***"), "RSA key should be redacted");
         assert!(!bundle.markdown.contains("RSA-KEY"), "RSA key material leaked");
