@@ -78,6 +78,10 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
     let safe_repo = strip_extended_prefix(&resolve(&ctx.root, repo)?);
     let parent = wt_parent(&safe_repo, &ctx.root);
 
+    // Serialize check-and-create per repo to avoid race condition (CR-07)
+    let mutex = get_worktree_mutex(&safe_repo);
+    let _guard = mutex.lock().await;
+
     let mut active = 0usize;
     if parent.exists() {
         for entry in std::fs::read_dir(&parent).map_err(ToolError::Io)? {
