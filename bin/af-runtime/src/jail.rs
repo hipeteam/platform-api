@@ -169,12 +169,21 @@ fn has_parent_reference_after_normalize(path: &Path, root: &Path) -> bool {
 }
 
 fn check_symlink_escape(path: &Path, root: &Path) -> Result<(), JailError> {
-    if !path.exists() {
-        return Ok(());
-    }
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
 
-    let metadata = std::fs::metadata(path)?;
-    if metadata.file_type().is_symlink() {
+    #[cfg(windows)]
+    let is_reparse_point = {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let is_reparse_point = false;
+
+    if metadata.file_type().is_symlink() || is_reparse_point {
         let target = std::fs::read_link(path)?;
         let target_canonical = if target.is_absolute() {
             canonicalize_existing(&target)?

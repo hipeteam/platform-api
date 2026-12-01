@@ -35,18 +35,22 @@ impl ToolCtx {
 }
 
 pub fn resolve_worktree(root: &Path, worktree: &str) -> Result<PathBuf, ToolError> {
+    let mut prefix = PathBuf::new();
+    let mut has_worktree_marker = false;
+    for component in Path::new(worktree).components() {
+        prefix.push(component.as_os_str());
+        if component.as_os_str() == ".wt" {
+            let prefix = prefix.to_str().ok_or_else(|| {
+                ToolError::InvalidArgs("Worktree path is not valid UTF-8".to_string())
+            })?;
+            crate::jail::resolve(root, prefix)?;
+            has_worktree_marker = true;
+        }
+    }
+
     let safe_path = crate::jail::resolve(root, worktree)?;
     let canonical_root = std::fs::canonicalize(root)?;
-    if safe_path.starts_with(&canonical_root)
-        && safe_path
-            .strip_prefix(&canonical_root)
-            .map(|relative| {
-                relative
-                    .components()
-                    .any(|component| component.as_os_str() == ".wt")
-            })
-            .unwrap_or(false)
-    {
+    if has_worktree_marker && safe_path.starts_with(&canonical_root) {
         Ok(safe_path)
     } else {
         Err(ToolError::NotAllowed(

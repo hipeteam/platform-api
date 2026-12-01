@@ -440,7 +440,9 @@ mod tests {
     #[tokio::test]
     async fn worktree_create_rejects_junction_outside_jail() {
         let temp = TempDir::new().unwrap();
-        let repo = temp.path().join("repo");
+        let root = temp.path().join("workspace");
+        std::fs::create_dir_all(&root).unwrap();
+        let repo = root.join("repo");
         let outside = temp.path().join("outside");
         init_git_repo(&repo);
         std::fs::create_dir_all(&outside).unwrap();
@@ -468,14 +470,17 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, &wt_parent).unwrap();
 
-        let ctx = test_ctx(temp.path().to_path_buf());
+        let ctx = test_ctx(root);
         let cmd = make_cmd(
             serde_json::json!({"repo": "repo", "base_branch": "main", "task_slug": "escape"}),
             false,
         );
 
         let result = run_worktree_create(&cmd, &ctx).await;
-        assert!(matches!(result, Err(ToolError::Jail(_))));
+        assert!(
+            matches!(result, Err(ToolError::Jail(_))),
+            "Expected jail rejection, got {result:?}"
+        );
         assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
     }
 
