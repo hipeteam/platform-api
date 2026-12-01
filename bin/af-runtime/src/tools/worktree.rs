@@ -366,11 +366,41 @@ mod tests {
             CommandOutcome::Ok { output, .. } => {
                 let path = output["worktree_path"].as_str().unwrap();
                 let pb = PathBuf::from(path);
-                assert!(pb.starts_with(temp.path().join(".wt")));
+                assert!(pb.starts_with(temp.path().join("repo").join(".wt")));
             }
             _ => {
                 panic!("expected Ok outcome, got {:?}", outcome);
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_create_with_dot_repo_stays_in_jail() {
+        // Test CR-04: repo="." should create worktree inside jail root, not outside
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("repo");
+        init_git_repo(&repo);
+
+        // Use ctx.root = repo, and repo="."
+        let ctx = test_ctx(repo.clone());
+        let cmd = make_cmd(
+            serde_json::json!({"repo": ".", "base_branch": "main", "task_slug": "audit"}),
+            false,
+        );
+
+        let result = run_worktree_create(&cmd, &ctx).await;
+        assert!(result.is_ok());
+        let outcome = result.unwrap();
+        match outcome {
+            CommandOutcome::Ok { output, .. } => {
+                let path = output["worktree_path"].as_str().unwrap();
+                let pb = PathBuf::from(path);
+                // Worktree should be inside the repo (ctx.root), not in parent
+                assert!(pb.starts_with(&repo), "Worktree path should be within repo: {}", path);
+                assert!(pb.starts_with(repo.join(".wt")), "Worktree should be under .wt dir: {}", path);
+                assert!(!path.contains(".."), "Worktree path should not contain parent traversal");
+            }
+            _ => panic!("expected Ok outcome, got {:?}", outcome),
         }
     }
 

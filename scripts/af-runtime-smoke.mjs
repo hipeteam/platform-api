@@ -430,7 +430,13 @@ async function smoke() {
       }
     });
 
-    const run = await apiRequest(
+    const outputPath = join(workspaceRoot, outputName);
+    for (let runNumber = 1; runNumber <= 3; runNumber++) {
+      console.log(`\n=== SMOKE RUN ${runNumber}/3 ===`);
+      mock.resetRequestCount();
+      await rm(outputPath, { force: true });
+
+      const run = await apiRequest(
       apiUrl,
       adminToken,
       "POST",
@@ -441,75 +447,81 @@ async function smoke() {
         workspace_id: null,
         input_artifact_ref: null,
       },
-    );
-    const approvalsPath =
+      );
+      const approvalsPath =
       `/api/admin/agentflow/approvals?run_id=${encodeURIComponent(run.id)}&pending_only=true`;
-    const pendingApproval = await waitFor("pending tool approval", async () => {
-      const approvals = await apiRequest(apiUrl, adminToken, "GET", approvalsPath);
-      return approvals[0] ?? false;
-    });
+      const pendingApproval = await waitFor("pending tool approval", async () => {
+        const approvals = await apiRequest(apiUrl, adminToken, "GET", approvalsPath);
+        return approvals[0] ?? false;
+      });
 
-    const outputPath = join(workspaceRoot, outputName);
-    try {
-      await readFile(outputPath);
-      throw new Error("fs_write created the file before approval");
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    const commandsBeforeApproval = await apiRequest(
-      apiUrl,
-      adminToken,
-      "GET",
-      `/api/admin/agentflow/runtime-commands?runtime_id=${encodeURIComponent(runtime.id)}`,
-    );
-    if (commandsBeforeApproval.length !== 0) {
-      throw new Error("Runtime received a tool command before approval");
-    }
-
-    await apiRequest(
-      apiUrl,
-      adminToken,
-      "POST",
-      `/api/admin/agentflow/approvals/${pendingApproval.id}/approve`,
-      { resolution_note: "Approved by smoke test" },
-    );
-
-    const completedRun = await waitFor("successful AgentFlow run", async () => {
-      const current = await apiRequest(
+      try {
+        await readFile(outputPath);
+        throw new Error("fs_write created the file before approval");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      const commandsBeforeApproval = await apiRequest(
         apiUrl,
         adminToken,
         "GET",
-        `/api/admin/agentflow/runs/${run.id}`,
+        `/api/admin/agentflow/runtime-commands?runtime_id=${encodeURIComponent(runtime.id)}`,
       );
-      const status = current.status.toLowerCase();
-      if (status === "failed" || status === "cancelled") {
-        throw new Error(`AgentFlow run ended with status ${current.status}`);
+      if (
+        commandsBeforeApproval.some((command) =>
+          ["RUNNING", "PROCESSING", "PENDING"].includes(command.status.toUpperCase()),
+        )
+      ) {
+        throw new Error(`Run ${runNumber}: runtime received a tool command before approval`);
       }
-      return status === "succeeded" ? current : false;
-    });
-    const contents = await readFile(outputPath, "utf8");
-    if (contents !== expectedContent) {
-      throw new Error("Runtime wrote unexpected file contents");
-    }
 
-    const commands = await apiRequest(
-      apiUrl,
-      adminToken,
-      "GET",
-      `/api/admin/agentflow/runtime-commands?runtime_id=${encodeURIComponent(runtime.id)}`,
-    );
-    if (
-      commands.some((command) =>
-        ["RUNNING", "PROCESSING", "PENDING"].includes(command.status.toUpperCase()),
-      )
-    ) {
-      throw new Error("A runtime command remained running after the run completed");
-    }
-    if (mock.getRequestCount() !== 2) {
-      throw new Error(`Mock LLM received ${mock.getRequestCount()} requests instead of 2`);
-    }
-    if (completedRun.status.toLowerCase() !== "succeeded") {
-      throw new Error("AgentFlow run did not succeed");
+      await apiRequest(
+        apiUrl,
+        adminToken,
+        "POST",
+        `/api/admin/agentflow/approvals/${pendingApproval.id}/approve`,
+        { resolution_note: "Approved by smoke test" },
+      );
+
+      const completedRun = await waitFor("successful AgentFlow run", async () => {
+        const current = await apiRequest(
+          apiUrl,
+          adminToken,
+          "GET",
+          `/api/admin/agentflow/runs/${run.id}`,
+        );
+        const status = current.status.toLowerCase();
+        if (status === "failed" || status === "cancelled") {
+          throw new Error(`AgentFlow run ended with status ${current.status}`);
+        }
+        return status === "succeeded" ? current : false;
+      });
+      const contents = await readFile(outputPath, "utf8");
+      if (contents !== expectedContent) {
+        throw new Error(`Run ${runNumber}: runtime wrote unexpected file contents`);
+      }
+
+      const commands = await apiRequest(
+        apiUrl,
+        adminToken,
+        "GET",
+        `/api/admin/agentflow/runtime-commands?runtime_id=${encodeURIComponent(runtime.id)}`,
+      );
+      if (
+        commands.some((command) =>
+          ["RUNNING", "PROCESSING", "PENDING"].includes(command.status.toUpperCase()),
+        )
+      ) {
+        throw new Error(`Run ${runNumber}: A runtime command remained running after completion`);
+      }
+      if (mock.getRequestCount() !== 2) {
+        throw new Error(
+          `Run ${runNumber}: mock LLM received ${mock.getRequestCount()} requests instead of 2`,
+        );
+      }
+      if (completedRun.status.toLowerCase() !== "succeeded") {
+        throw new Error(`Run ${runNumber}: AgentFlow run did not succeed`);
+      }
     }
   } finally {
     await stopProcess(runtimeProcess);
@@ -533,7 +545,7 @@ async function smoke() {
 
 smoke()
   .then(() => {
-    console.log("SMOKE OK");
+    console.log("SMOKE OK (3/3 runs passed)");
   })
   .catch((error) => {
     console.error(`SMOKE FAILED: ${error.message}`);
