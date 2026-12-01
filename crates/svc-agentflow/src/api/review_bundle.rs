@@ -121,7 +121,7 @@ fn is_denylisted(path: &str) -> bool {
     }
     // Check for common private key paths (CR-03)
     for pk_path in DENYLIST_PATHS {
-        if normalized == pk_path || normalized.ends_with(&format!("/{}", pk_path)) {
+        if normalized == *pk_path || normalized.ends_with(&format!("/{}", pk_path)) {
             return true;
         }
     }
@@ -478,10 +478,25 @@ mod tests {
         let diff = diff_for_file(
             "keys.txt",
             "-----BEGIN RSA PRIVATE KEY-----\nRSA-KEY\n-----END RSA PRIVATE KEY-----\n"
+                .to_string()
+                + ""
+            ,
+        );
+        let diff = diff_for_file(
+            "keys.txt",
+            concat!(
+                "-----BEGIN RSA PRIVATE KEY-----\nRSA-KEY\n-----END RSA PRIVATE KEY-----\n",
+                "-----BEGIN PRIVATE KEY-----\nGENERIC-KEY\n-----END PRIVATE KEY-----\n",
+                "-----BEGIN DSA PRIVATE KEY-----\nDSA-KEY\n-----END DSA PRIVATE KEY-----\n",
+                "-----BEGIN EC PRIVATE KEY-----\nEC-KEY\n-----END EC PRIVATE KEY-----\n",
+            ),
+        );
+        /*
             + "-----BEGIN PRIVATE KEY-----\nGENERIC-KEY\n-----END PRIVATE KEY-----\n"
             + "-----BEGIN DSA PRIVATE KEY-----\nDSA-KEY\n-----END DSA PRIVATE KEY-----\n"
             + "-----BEGIN EC PRIVATE KEY-----\nEC-KEY\n-----END EC PRIVATE KEY-----\n",
         );
+        */
         let bundle = build(&diff, &[], None);
         assert!(bundle.markdown.contains("***REDACTED***"), "RSA key should be redacted");
         assert!(!bundle.markdown.contains("RSA-KEY"), "RSA key material leaked");
