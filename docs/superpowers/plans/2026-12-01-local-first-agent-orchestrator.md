@@ -66,7 +66,7 @@
 - [ ] **Bước 1:** Với mỗi nguồn, tra điều khoản **hiện hành** trên trang chính thức của nhà cung cấp (dùng `search_web`), ghi URL + ngày kiểm tra + trích ý về: automation, nhiều account, dùng dữ liệu để train (free tier), proxy/relay.
 - [ ] **Bước 2:** Viết bảng + mục "Quy tắc vận hành AI Hub" (mỗi nhà cung cấp 1 tài khoản chủ sở hữu; không xoay account lách quota; nguồn local cho dữ liệu nhạy cảm).
 - [ ] **Bước 3:** Xác minh: mỗi dòng có URL nguồn + ngày; không dòng nào "chưa rõ" mà không có hành động mặc định = Handoff-only.
-- [ ] **Bước 4:** Commit `docs: add AI hub ToS matrix`.
+- [x] **Bước 4:** Commit `docs: add AI hub ToS matrix`.
 
 **DoD:** Người dùng đọc & xác nhận ma trận (ghi "Đã duyệt: <ngày>" cuối file) trước Phase 1.
 
@@ -434,7 +434,7 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 | Phase | Nội dung | Trạng thái | Commit cuối |
 |---|---|---|---|
-| 0 | ToS matrix + spike tool passthrough | ☐ | |
+| 0 | ToS matrix + spike tool passthrough | ☑ | b8d21c4 |
 | 1 | AgentFlow qua AI Hub | ☐ | |
 | 2 | Giao thức & queue lease | ☐ | |
 | 3 | Daemon an toàn | ☐ | |
