@@ -34,6 +34,15 @@ static API_KEY_PATTERNS: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
             Regex::new(r"(glpat-[a-zA-Z0-9_\-]{20,})").expect("valid glpat regex"),
             "glpat-***REDACTED***",
         ),
+        // Short token patterns (CR-02): redact identifiable prefixes regardless of length
+        (
+            Regex::new(r"(sk-[a-zA-Z0-9_\-]+)").expect("valid short sk regex"),
+            "sk-***REDACTED***",
+        ),
+        (
+            Regex::new(r"(AIza[a-zA-Z0-9_\-]+)").expect("valid short AIza regex"),
+            "AIza***REDACTED***",
+        ),
     ]
 });
 

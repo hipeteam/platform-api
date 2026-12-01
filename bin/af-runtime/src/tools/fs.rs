@@ -17,6 +17,13 @@ pub async fn run_read(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
         .and_then(|v| v.as_str())
         .ok_or_else(|| ToolError::InvalidArgs("Missing 'path' argument".to_string()))?;
 
+    if is_denylisted(path) {
+        return Ok(CommandOutcome::Err {
+            code: "DENYLISTED".to_string(),
+            message: format!("Path is denylisted: {}", path),
+        });
+    }
+
     let safe_path = resolve(&ctx.root, path)?;
 
     if !safe_path.exists() {
@@ -34,15 +41,6 @@ pub async fn run_read(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
     }
 
     let metadata = fs::metadata(&safe_path)?;
-    if metadata.len() > MAX_WRITE_SIZE as u64 {
-        let content = async_fs::read_to_string(&safe_path).await?;
-        let (capped, truncated) = cap(content, ctx.max_output_bytes);
-        return Ok(CommandOutcome::Ok {
-            output: json!({"content": capped, "size": metadata.len(), "truncated": truncated}),
-            truncated,
-        });
-    }
-
     let content = async_fs::read_to_string(&safe_path).await?;
     let redacted = redact(&content);
     let (capped, truncated) = cap(redacted, ctx.max_output_bytes);
@@ -310,5 +308,113 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(content, "same content");
+    }
+
+    #[tokio::test]
+    async fn fs_read_denylisted_paths_rejected() {
+        let temp = TempDir::new().unwrap();
+        let ctx = test_ctx(temp.path().to_path_buf());
+
+        for denylisted in [
+            ".git/config",
+            ".env",
+            ".env.local",
+            ".cargo/config.toml",
+            ".githooks/pre-commit",
+        ] {
+            let cmd = RuntimeCommand {
+                id: Uuid::new_v4(),
+                run_id: Uuid::new_v4(),
+                step_id: Uuid::new_v4(),
+                seq: 1,
+                kind: ToolKind::FsRead,
+                args: serde_json::json!({"path": denylisted}),
+                idempotency_key: format!("test-key-{}", denylisted),
+                requires_approval: false,
+                timeout_secs: 30,
+            };
+
+            let result = run_read(&cmd, &ctx).await;
+            assert!(
+                matches!(result, Ok(CommandOutcome::Err { code, .. }) if code == "DENYLISTED"),
+                "Failed for {}",
+                denylisted
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn fs_read_large_file_redacts_secrets_before_cap() {
+        let temp = TempDir::new().unwrap();
+        let mut ctx = test_ctx(temp.path().to_path_buf());
+        ctx.max_output_bytes = 100; // Small limit to trigger truncation
+
+        // Create a file > 10 MiB with secrets at the beginning
+        let secret_prefix = "sk-TESTSECRET123 Bearer abc.xyz AIzaTestKey\n";
+        let large_content = secret_prefix.to_string() + &"x".repeat(11 * 1024 * 1024);
+        async_fs::write(temp.path().join("large.txt"), &large_content)
+            .await
+            .unwrap();
+
+        let cmd = RuntimeCommand {
+            id: Uuid::new_v4(),
+            run_id: Uuid::new_v4(),
+            step_id: Uuid::new_v4(),
+            seq: 1,
+            kind: ToolKind::FsRead,
+            args: serde_json::json!({"path": "large.txt"}),
+            idempotency_key: "test-key-large".to_string(),
+            requires_approval: false,
+            timeout_secs: 30,
+        };
+
+        let result = run_read(&cmd, &ctx).await;
+        assert!(matches!(result, Ok(CommandOutcome::Ok { output, truncated: true })));
+
+        let output = result.unwrap();
+        if let CommandOutcome::Ok { output, .. } = output {
+            let content = output["content"].as_str().unwrap();
+            // Secrets should be redacted, not exposed
+            assert!(!content.contains("sk-TESTSECRET123"), "sk- secret leaked in large file");
+            assert!(!content.contains("abc.xyz"), "Bearer token leaked in large file");
+            assert!(!content.contains("AIzaTestKey"), "AIza key leaked in large file");
+            assert!(content.contains("***REDACTED***"), "Secrets should be redacted");
+        }
+    }
+
+    #[tokio::test]
+    async fn fs_read_small_file_redacts_secrets() {
+        let temp = TempDir::new().unwrap();
+        let ctx = test_ctx(temp.path().to_path_buf());
+
+        let secret_content = "sk-TESTSECRET123 Bearer abc.xyz AIzaTestKey";
+        async_fs::write(temp.path().join("small.txt"), secret_content)
+            .await
+            .unwrap();
+
+        let cmd = RuntimeCommand {
+            id: Uuid::new_v4(),
+            run_id: Uuid::new_v4(),
+            step_id: Uuid::new_v4(),
+            seq: 1,
+            kind: ToolKind::FsRead,
+            args: serde_json::json!({"path": "small.txt"}),
+            idempotency_key: "test-key-small".to_string(),
+            requires_approval: false,
+            timeout_secs: 30,
+        };
+
+        let result = run_read(&cmd, &ctx).await;
+        assert!(matches!(result, Ok(CommandOutcome::Ok { output, .. })));
+
+        let output = result.unwrap();
+        if let CommandOutcome::Ok { output, .. } = output {
+            let content = output["content"].as_str().unwrap();
+            // Secrets should be redacted
+            assert!(!content.contains("sk-TESTSECRET123"), "sk- secret leaked in small file");
+            assert!(!content.contains("abc.xyz"), "Bearer token leaked in small file");
+            assert!(!content.contains("AIzaTestKey"), "AIza key leaked in small file");
+            assert!(content.contains("***REDACTED***"), "Secrets should be redacted");
+        }
     }
 }
