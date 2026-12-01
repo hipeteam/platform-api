@@ -1,6 +1,7 @@
 //! Background DAG execution engine, DB persistence adapter, and realtime
 //! `RunEvent` broadcasting for AgentFlow runs.
 
+use super::llm_client;
 use super::model::{AfProvider, Agent, AgentFlowSettings, Approval, RunEvent, RunStep, Workflow};
 use super::repo;
 use crate::{DagError, DagExecutor, DagNode, ExecutionContext, NodeError, RunReport, RunState};
@@ -810,6 +811,39 @@ impl AgentFlowDagNode {
         timeout_secs: u64,
     ) -> Result<Option<Value>, String> {
         let cfg = &provider.config_schema_json;
+
+        // Route `ai-hub` provider through the internal AI Hub gateway client.
+        if provider.type_ == "ai-hub" {
+            if let Some(target) = llm_client::resolve_target(provider, agent) {
+                let system = agent.and_then(|a| a.system_instructions.as_deref());
+                let mut messages = Vec::new();
+                if let Some(sys) = system.filter(|s| !s.trim().is_empty()) {
+                    messages.push(json!({ "role": "system", "content": sys }));
+                }
+                messages.push(json!({ "role": "user", "content": prompt }));
+                let turn = llm_client::chat_turn(
+                    &self.http,
+                    &target,
+                    &messages,
+                    None,
+                    Duration::from_secs(timeout_secs.max(1)),
+                )
+                .await?;
+                let output = turn.content.map(Value::String).unwrap_or(Value::Null);
+                return Ok(Some(json!({
+                    "mode": "provider",
+                    "status": "succeeded",
+                    "provider": provider.name,
+                    "provider_type": provider.type_,
+                    "model": target.model,
+                    "output": output,
+                    "usage": turn.usage,
+                })));
+            }
+            // Target could not be resolved (no key): fall through to legacy,
+            // which will resolve to Ok(None) when base_url/key are missing.
+        }
+
         let base_url = cfg
             .get("base_url")
             .or_else(|| cfg.get("endpoint"))

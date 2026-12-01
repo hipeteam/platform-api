@@ -116,11 +116,11 @@
   ```
   Provider `type_ = "ai-hub"` ⇒ `base_url` = `AI_HUB_INTERNAL_URL` (env, mặc định `http://127.0.0.1:<port>/v1`), key = gateway key dành cho AgentFlow (env `AGENTFLOW_AI_HUB_KEY`). Provider type khác giữ hành vi cũ (tương thích ngược).
 
-- [ ] **Bước 1: Viết test fail:** `resolve_target_ai_hub_uses_internal_url`, `resolve_target_legacy_provider_unchanged`, `chat_turn_parses_plain_content`, `chat_turn_parses_tool_calls`, `chat_turn_http_error_is_err_without_secret_in_message`, `chat_turn_timeout`.
-- [ ] **Bước 2:** `cargo test -p svc-agentflow llm_client` → FAIL (module chưa có).
-- [ ] **Bước 3:** Triển khai theo chữ ký trên; chuyển `try_invoke_provider` sang gọi `chat_turn` (không tools) và giữ nguyên JSON output (`mode`, `provider`, `output`, `usage`).
-- [ ] **Bước 4:** `cargo test -p svc-agentflow` (toàn bộ test cũ `diamond_dag…`, `failure_skips…`, `approval_gate…`, `cancel_while…` vẫn PASS).
-- [ ] **Bước 5:** Commit `feat(agentflow): route LLM calls via AI Hub client with tools support`.
+- [x] **Bước 1: Viết test fail:** `resolve_target_ai_hub_uses_internal_url`, `resolve_target_legacy_provider_unchanged`, `chat_turn_parses_plain_content`, `chat_turn_parses_tool_calls`, `chat_turn_http_error_is_err_without_secret_in_message`, `chat_turn_timeout`.
+- [x] **Bước 2:** `cargo test -p svc-agentflow llm_client` → FAIL (module chưa có / stub trả về lỗi).
+- [x] **Bước 3:** Triển khai theo chữ ký trên; chuyển `try_invoke_provider` sang gọi `chat_turn` (không tools) và giữ nguyên JSON output (`mode`, `provider`, `output`, `usage`).
+- [x] **Bước 4:** `cargo test -p svc-agentflow` (toàn bộ test cũ `diamond_dag…`, `failure_skips…`, `approval_gate…`, `cancel_while…` vẫn PASS).
+- [x] **Bước 5:** Commit `feat(agentflow): route LLM calls via AI Hub client with tools support`.
 
 **DoD:** Test mới + cũ pass; thông báo lỗi không chứa key/Authorization.
 

@@ -7,6 +7,7 @@
 //! skills, approvals, settings, runtime commands, and runs.
 
 pub mod executor;
+pub mod llm_client;
 pub mod model;
 pub mod repo;
 pub mod routes;
