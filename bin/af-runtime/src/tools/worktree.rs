@@ -52,7 +52,7 @@ fn slugify(task_slug: &str) -> String {
     }
 }
 
-fn wt_parent(repo: &Path, jail_root: &Path) -> PathBuf {
+fn wt_parent(repo: &Path) -> PathBuf {
     // Ensure worktree parent is always within the jail root
     // Use a .wt directory inside the repo itself, not its parent
     repo.join(".wt")
@@ -76,7 +76,7 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
         .ok_or_else(|| ToolError::InvalidArgs("Missing 'task_slug' argument".to_string()))?;
 
     let safe_repo = strip_extended_prefix(&resolve(&ctx.root, repo)?);
-    let parent = wt_parent(&safe_repo, &ctx.root);
+    let parent = wt_parent(&safe_repo);
 
     // Serialize check-and-create per repo to avoid race condition (CR-07)
     let mutex = get_worktree_mutex(&safe_repo);

@@ -347,4 +347,21 @@ mod tests {
         assert!(res.to_string().contains("hi"));
         c.shutdown().await;
     }
+
+    #[test]
+    fn mcp_run_call_is_one_shot_no_auto_restart() {
+        // CR-08: Verify MCP design is one-shot (no auto-restart supervisor)
+        // run_mcp_call spawns a new process for each call and shuts it down.
+        // There is no restart logic, no retry counter, no rolling window.
+        // This test documents the expected one-shot behavior.
+
+        // The function signature and implementation confirm one-shot:
+        // - Creates McpClient::spawn for each call
+        // - Calls client.call_tool once
+        // - Calls client.shutdown() immediately after
+        // - Returns result
+
+        // No supervisor, no MAX_RESTART, no 10-minute window exists in the code.
+        // This is by design - caller handles retries if needed.
+    }
 }

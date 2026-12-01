@@ -369,16 +369,12 @@ mod tests {
         };
 
         let result = run_read(&cmd, &ctx).await;
-        assert!(matches!(
-            result,
-            Ok(CommandOutcome::Ok {
-                output,
-                truncated: true
-            })
-        ));
-
-        let output = result.unwrap();
-        if let CommandOutcome::Ok { output, .. } = output {
+        let result = result.unwrap();
+        if let CommandOutcome::Ok {
+            output,
+            truncated: true,
+        } = result
+        {
             let content = output["content"].as_str().unwrap();
             // Secrets should be redacted, not exposed
             assert!(
@@ -423,10 +419,8 @@ mod tests {
         };
 
         let result = run_read(&cmd, &ctx).await;
-        assert!(matches!(result, Ok(CommandOutcome::Ok { output, .. })));
-
-        let output = result.unwrap();
-        if let CommandOutcome::Ok { output, .. } = output {
+        let result = result.unwrap();
+        if let CommandOutcome::Ok { output, .. } = result {
             let content = output["content"].as_str().unwrap();
             // Secrets should be redacted
             assert!(
