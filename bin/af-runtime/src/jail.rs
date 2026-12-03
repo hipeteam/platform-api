@@ -216,11 +216,8 @@ mod tests {
     fn setup_test_jail() -> PathBuf {
         // Use a unique directory per test to avoid parallel test interference
         let test_id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::current_dir().unwrap().join(format!(
-            "test_jail_root_{}_{}",
-            std::process::id(),
-            test_id
-        ));
+        let base =
+            std::env::temp_dir().join(format!("test_jail_root_{}_{}", std::process::id(), test_id));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         base
