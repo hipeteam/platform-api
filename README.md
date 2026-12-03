@@ -44,7 +44,6 @@ Unified Pure Rust backend (`axum` + `tokio` + `sqlx` + `rapier3d`) serving all p
 | `DATABASE_URL` | Prod | - | PostgreSQL connection URL (use Supabase `:6543` pooler in production) |
 | `DB_MAX_CONNECTIONS` | No | `8` | Requested pool size (clamped to `5..=8`) |
 | `JWT_SECRET` | Prod | Dev fallback | HS256 signing secret (>= 32 chars in production) |
-| `BONKIMALS_TICKET_SECRET` | Prod | Dev fallback | HMAC secret for Bonkimals WS tickets (>= 32 chars in production) |
 | `CORS_ORIGINS` | No | `http://localhost:3000,http://127.0.0.1:3000,https://*.vercel.app` | Comma-separated exact origins or host wildcards |
 | `TRUSTED_PROXIES` | No | Empty | Comma-separated trusted proxy IPs/CIDRs for `X-Forwarded-For` extraction |
 | `ADMIN_SEED_USERNAME` | No | - | Optional initial admin username seeded idempotently on startup |

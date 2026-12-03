@@ -14,9 +14,6 @@ pub const DEV_DEFAULT_JWT_SECRET: &str = "dev-jwt-secret-change-in-production";
 /// Legacy development fallback that must also be rejected in production.
 pub const LEGACY_DEV_JWT_SECRET: &str = "dev-secret-change-in-production";
 
-/// Consistent development fallback for `BONKIMALS_TICKET_SECRET`.
-pub const DEV_DEFAULT_TICKET_SECRET: &str = "dev-bonkimals-ticket-secret-change-me-32chars";
-
 /// Default CORS allowlist for local development and Vercel preview domains.
 pub const DEFAULT_CORS_ORIGINS: &str =
     "http://localhost:3000,http://127.0.0.1:3000,https://*.vercel.app";
@@ -42,8 +39,6 @@ pub struct EnvConfig {
     pub server_port: u16,
     /// Secret used to sign session and room JWTs (`JWT_SECRET`).
     pub jwt_secret: String,
-    /// Secret used to sign single-use Bonkimals WebSocket tickets (`BONKIMALS_TICKET_SECRET`).
-    pub ticket_secret: String,
     /// PostgreSQL connection string (`DATABASE_URL`). `None` runs without a database.
     pub database_url: Option<String>,
     /// Requested maximum pool size (`DB_MAX_CONNECTIONS`, default `8`, clamped in `core-db`).
@@ -71,11 +66,6 @@ impl EnvConfig {
             _ => DEV_DEFAULT_JWT_SECRET.to_string(),
         };
 
-        let ticket_secret = match std::env::var("BONKIMALS_TICKET_SECRET") {
-            Ok(v) if is_prod || !v.trim().is_empty() => v,
-            _ => DEV_DEFAULT_TICKET_SECRET.to_string(),
-        };
-
         let cors_raw = std::env::var("CORS_ORIGINS").unwrap_or_default();
         let mut cors_origins = parse_origin_list(&cors_raw);
         if cors_origins.is_empty() {
@@ -91,7 +81,6 @@ impl EnvConfig {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(3000),
             jwt_secret,
-            ticket_secret,
             database_url: std::env::var("DATABASE_URL")
                 .ok()
                 .map(|s| s.trim().to_string())
@@ -124,11 +113,6 @@ impl EnvConfig {
             "JWT_SECRET",
             &self.jwt_secret,
             &[DEV_DEFAULT_JWT_SECRET, LEGACY_DEV_JWT_SECRET],
-        )?;
-        validate_secret(
-            "BONKIMALS_TICKET_SECRET",
-            &self.ticket_secret,
-            &[DEV_DEFAULT_TICKET_SECRET],
         )?;
 
         Ok(())
@@ -334,11 +318,10 @@ impl From<&str> for ErrorResponse {
 mod tests {
     use super::*;
 
-    fn prod_config(jwt: &str, ticket: &str) -> EnvConfig {
+    fn prod_config(jwt: &str) -> EnvConfig {
         EnvConfig {
             server_port: 3000,
             jwt_secret: jwt.to_string(),
-            ticket_secret: ticket.to_string(),
             database_url: None,
             db_max_connections: 8,
             environment: "production".to_string(),
@@ -349,45 +332,22 @@ mod tests {
 
     #[test]
     fn production_rejects_default_or_short_secrets() {
-        assert!(prod_config(
-            DEV_DEFAULT_JWT_SECRET,
-            "valid-production-ticket-secret-32c!"
-        )
-        .validate_for_production()
-        .is_err());
-        assert!(
-            prod_config(LEGACY_DEV_JWT_SECRET, "valid-production-ticket-secret-32c!")
-                .validate_for_production()
-                .is_err()
-        );
-        assert!(
-            prod_config("too-short", "valid-production-ticket-secret-32c!")
-                .validate_for_production()
-                .is_err()
-        );
-        assert!(prod_config("", "valid-production-ticket-secret-32c!")
+        assert!(prod_config(DEV_DEFAULT_JWT_SECRET)
             .validate_for_production()
             .is_err());
-        assert!(prod_config(
-            "valid-production-jwt-secret-32chars!",
-            DEV_DEFAULT_TICKET_SECRET
-        )
-        .validate_for_production()
-        .is_err());
-        assert!(prod_config("valid-production-jwt-secret-32chars!", "short")
+        assert!(prod_config(LEGACY_DEV_JWT_SECRET)
             .validate_for_production()
             .is_err());
+        assert!(prod_config("too-short").validate_for_production().is_err());
+        assert!(prod_config("").validate_for_production().is_err());
     }
 
     #[test]
     fn production_accepts_strong_secrets_and_dev_allows_defaults() {
-        let prod = prod_config(
-            "super-strong-prod-jwt-secret-32bytes!",
-            "super-strong-prod-ticket-secret-32b!",
-        );
+        let prod = prod_config("super-strong-prod-jwt-secret-32bytes!");
         assert!(prod.validate_for_production().is_ok());
 
-        let mut dev = prod_config(DEV_DEFAULT_JWT_SECRET, DEV_DEFAULT_TICKET_SECRET);
+        let mut dev = prod_config(DEV_DEFAULT_JWT_SECRET);
         dev.environment = "development".to_string();
         assert!(dev.validate_for_production().is_ok());
     }

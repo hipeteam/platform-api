@@ -17,7 +17,7 @@ use tower::ServiceExt;
 
 fn app() -> Router {
     let db = Arc::new(DbPool::from_url("postgresql://user:pass@127.0.0.1:1/devnexus").unwrap());
-    let auth = Arc::new(AuthService::new("test-jwt", "test-ticket"));
+    let auth = Arc::new(AuthService::new("test-jwt"));
     router(LoveLabState::new(db, auth).with_secure_cookies(false))
 }
 
@@ -50,7 +50,7 @@ async fn session_reports_locked_without_token_and_ignores_devnexus_session() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("\"authenticated\":false"), "body: {body}");
 
-    let auth = AuthService::new("test-jwt", "test-ticket");
+    let auth = AuthService::new("test-jwt");
     let (admin_tok, _) = auth
         .issue_session_token("admin-1", None, Some("Admin"), &["admin".into()], &[])
         .unwrap();

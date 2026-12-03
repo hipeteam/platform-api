@@ -18,7 +18,6 @@ fn test_config(database_url: Option<String>) -> EnvConfig {
     EnvConfig {
         server_port: 3000,
         jwt_secret: "test-jwt-secret-min-32-bytes!!".to_string(),
-        ticket_secret: "test-ticket-secret-32-bytes!!".to_string(),
         database_url,
         db_max_connections: 5,
         environment: "development".to_string(),

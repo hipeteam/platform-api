@@ -7,25 +7,18 @@ pub use rate_limit::LoginRateLimiter;
 pub use router::{extract_session_token, router, AuthRouterState};
 pub use store::AuthStore;
 
-use base64::Engine;
 use chrono::{Duration, Utc};
-use hmac::{Hmac, Mac};
+use hmac::Hmac;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use uuid::Uuid;
 
-pub const HC_GAME_ID: &str = "bonkimals";
-pub const HC_PROTOCOL_VERSION: u32 = 2;
-pub const HC_TICKET_TTL_SECONDS: i64 = 120;
 pub const SESSION_TTL_HOURS: i64 = 24;
 pub const PBKDF2_ITERATIONS: u32 = 120_000;
 /// Iteration count used when *hashing* new passwords. Kept in the range the
 /// legacy Python backend accepts (100_000..=2_000_000) so hashes are cross-verifiable.
 pub const PBKDF2_HASH_ITERATIONS: u32 = 600_000;
-
-type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -39,18 +32,6 @@ pub enum AuthError {
     TokenExpired,
     #[error("Invalid token")]
     InvalidToken,
-    #[error("Ticket invalid: {0}")]
-    TicketInvalid(String),
-    #[error("Ticket replayed")]
-    TicketReplayed,
-    #[error("Ticket expired")]
-    TicketExpired,
-    #[error("Wrong room")]
-    WrongRoom,
-    #[error("Wrong game")]
-    WrongGame,
-    #[error("Unsupported version")]
-    UnsupportedVersion,
     #[error("Token generation error: {0}")]
     TokenGeneration(String),
     #[error("Database error: {0}")]
@@ -158,31 +139,25 @@ pub async fn seed_admin_if_configured(db: &core_db::DbPool) -> Result<(), String
 
 pub struct AuthService {
     jwt_secret: Vec<u8>,
-    ticket_secret: Vec<u8>,
     session_ttl_hours: i64,
 }
 
 impl AuthService {
-    pub fn new(jwt_secret: impl Into<Vec<u8>>, ticket_secret: impl Into<Vec<u8>>) -> Self {
+    pub fn new(jwt_secret: impl Into<Vec<u8>>) -> Self {
         Self {
             jwt_secret: jwt_secret.into(),
-            ticket_secret: ticket_secret.into(),
             session_ttl_hours: SESSION_TTL_HOURS,
         }
     }
 
-    /// Construct from [`core_common::EnvConfig`] so `JWT_SECRET` and
-    /// `BONKIMALS_TICKET_SECRET` always come from a single source of truth.
+    /// Construct from [`core_common::EnvConfig`] so `JWT_SECRET` always comes from a single source of truth.
     pub fn from_env() -> Self {
         let cfg = core_common::EnvConfig::from_env();
         Self::from_config(&cfg)
     }
 
     pub fn from_config(cfg: &core_common::EnvConfig) -> Self {
-        Self::new(
-            cfg.jwt_secret.as_bytes().to_vec(),
-            cfg.ticket_secret.as_bytes().to_vec(),
-        )
+        Self::new(cfg.jwt_secret.as_bytes().to_vec())
     }
 
     pub fn session_ttl_hours(&self) -> i64 {
@@ -301,150 +276,6 @@ impl AuthService {
 
         constant_time_eq(actual.as_slice(), expected.as_slice())
     }
-
-    fn b64url_encode(data: &[u8]) -> String {
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(data)
-    }
-
-    fn b64url_decode(data: &str) -> Option<Vec<u8>> {
-        base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .decode(data)
-            .ok()
-    }
-
-    fn sign_ticket_payload(&self, payload_json: &str) -> AuthResult<String> {
-        let body = Self::b64url_encode(payload_json.as_bytes());
-        let mut mac = HmacSha256::new_from_slice(&self.ticket_secret)
-            .map_err(|e| AuthError::TokenGeneration(e.to_string()))?;
-        mac.update(body.as_bytes());
-        let sig = mac.finalize().into_bytes();
-        Ok(format!("{}.{}", body, Self::b64url_encode(&sig)))
-    }
-
-    pub async fn issue_ticket(
-        &self,
-        db: &core_db::DbPool,
-        subject_id: &str,
-        room_id: &str,
-        room_code: &str,
-    ) -> AuthResult<(String, i64)> {
-        let now = Utc::now();
-        let expires_at = now + Duration::seconds(HC_TICKET_TTL_SECONDS);
-        let nonce = Uuid::new_v4().to_string() + &Uuid::new_v4().to_string()[..8];
-
-        let payload = serde_json::json!({
-            "sub": subject_id,
-            "playerId": subject_id,
-            "roomId": room_id,
-            "roomCode": room_code,
-            "gameId": HC_GAME_ID,
-            "v": HC_PROTOCOL_VERSION,
-            "protocolVersion": HC_PROTOCOL_VERSION,
-            "nonce": nonce,
-            "ticketId": nonce,
-            "exp": (expires_at.timestamp() * 1000),
-            "expiresAt": (expires_at.timestamp() * 1000),
-            "iat": (now.timestamp() * 1000),
-        });
-
-        let payload_json = serde_json::to_string(&payload)?;
-        let token = self.sign_ticket_payload(&payload_json)?;
-
-        db.issue_ticket(&nonce, room_id, subject_id, expires_at)
-            .await?;
-
-        Ok((token, HC_TICKET_TTL_SECONDS))
-    }
-
-    pub async fn verify_and_consume_ticket(
-        &self,
-        db: &core_db::DbPool,
-        token: &str,
-        expected_room: &str,
-    ) -> AuthResult<HashMap<String, serde_json::Value>> {
-        let parts: Vec<&str> = token.splitn(2, '.').collect();
-        if parts.len() != 2 {
-            return Err(AuthError::TicketInvalid("INVALID_TICKET".into()));
-        }
-
-        let body = parts[0];
-        let sig_part = parts[1];
-
-        let mut mac = HmacSha256::new_from_slice(&self.ticket_secret)
-            .map_err(|e| AuthError::TokenGeneration(e.to_string()))?;
-        mac.update(body.as_bytes());
-        let expected_sig = mac.finalize().into_bytes();
-
-        let provided_sig = Self::b64url_decode(sig_part)
-            .ok_or_else(|| AuthError::TicketInvalid("INVALID_TICKET".into()))?;
-
-        if !constant_time_eq(expected_sig.as_slice(), provided_sig.as_slice()) {
-            return Err(AuthError::TicketInvalid("INVALID_TICKET".into()));
-        }
-
-        let payload_bytes = Self::b64url_decode(body)
-            .ok_or_else(|| AuthError::TicketInvalid("INVALID_TICKET".into()))?;
-        let payload: serde_json::Value = serde_json::from_slice(&payload_bytes)?;
-
-        let game_id = payload.get("gameId").and_then(|v| v.as_str()).unwrap_or("");
-        if game_id != HC_GAME_ID {
-            return Err(AuthError::WrongGame);
-        }
-
-        let version = payload.get("v").and_then(|v| v.as_u64()).unwrap_or(0);
-        if version as u32 != HC_PROTOCOL_VERSION {
-            return Err(AuthError::UnsupportedVersion);
-        }
-
-        let room_id = payload.get("roomId").and_then(|v| v.as_str()).unwrap_or("");
-        let room_code = payload
-            .get("roomCode")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let expected_norm = expected_room.trim().to_uppercase();
-
-        if expected_room != room_id && expected_norm != room_code.to_uppercase() {
-            return Err(AuthError::WrongRoom);
-        }
-
-        let sub = payload.get("sub").and_then(|v| v.as_str()).unwrap_or("");
-        let nonce = payload.get("nonce").and_then(|v| v.as_str()).unwrap_or("");
-        let exp_ms = payload.get("exp").and_then(|v| v.as_i64()).unwrap_or(0);
-
-        if sub.is_empty() || nonce.is_empty() {
-            return Err(AuthError::TicketInvalid("INVALID_TICKET".into()));
-        }
-
-        let now = Utc::now();
-        let exp_dt = chrono::DateTime::from_timestamp_millis(exp_ms).unwrap_or(now);
-        if exp_dt <= now {
-            let consumed = db.consume_ticket(nonce, room_id, sub, now).await?;
-            if consumed {
-                return Err(AuthError::TicketReplayed);
-            }
-            return Err(AuthError::TicketExpired);
-        }
-
-        let consumed = db.consume_ticket(nonce, room_id, sub, now).await?;
-        if !consumed {
-            return Err(AuthError::TicketReplayed);
-        }
-
-        let mut result = HashMap::new();
-        if let Some(obj) = payload.as_object() {
-            for (k, v) in obj {
-                result.insert(k.clone(), v.clone());
-            }
-        }
-
-        Ok(result)
-    }
-
-    pub async fn cleanup_expired_nonces(&self, db: &core_db::DbPool) -> AuthResult<u64> {
-        let cutoff = Utc::now() - Duration::hours(24);
-        let count = db.cleanup_expired_nonces(cutoff).await?;
-        Ok(count)
-    }
 }
 
 #[cfg(test)]
@@ -452,10 +283,7 @@ mod tests {
     use super::*;
 
     fn test_auth_service() -> AuthService {
-        AuthService::new(
-            b"test-jwt-secret-min-32-bytes!!",
-            b"test-ticket-secret-32-bytes!!",
-        )
+        AuthService::new(b"test-jwt-secret-min-32-bytes!!")
     }
 
     #[test]
@@ -487,14 +315,8 @@ mod tests {
 
     #[test]
     fn test_jwt_wrong_secret_rejected() {
-        let svc1 = AuthService::new(
-            b"secret-one-min-32-bytes!!!!!",
-            b"ticket-one-32-bytes!!!!!!",
-        );
-        let svc2 = AuthService::new(
-            b"secret-two-min-32-bytes!!!!!",
-            b"ticket-two-32-bytes!!!!!!",
-        );
+        let svc1 = AuthService::new(b"secret-one-min-32-bytes!!!!!");
+        let svc2 = AuthService::new(b"secret-two-min-32-bytes!!!!!");
         let (token, _) = svc1
             .issue_session_token("u1", None, None, &[], &[])
             .unwrap();
@@ -611,26 +433,5 @@ mod tests {
         let h2 = hash_token_sha256("token-b");
         assert_eq!(h1.len(), 64);
         assert_ne!(h1, h2);
-    }
-
-    #[test]
-    fn test_ticket_sign_and_tamper_detection() {
-        let svc = test_auth_service();
-        let payload = serde_json::json!({"sub": "u1", "roomId": "r1", "roomCode": "ABC"});
-        let payload_json = serde_json::to_string(&payload).unwrap();
-        let token = svc.sign_ticket_payload(&payload_json).unwrap();
-        let parts: Vec<&str> = token.splitn(2, '.').collect();
-        assert_eq!(parts.len(), 2, "token must have body.signature");
-
-        let tampered = format!("{}x", token);
-        let tampered_parts: Vec<&str> = tampered.splitn(2, '.').collect();
-        let mut mac = HmacSha256::new_from_slice(&svc.ticket_secret).unwrap();
-        mac.update(tampered_parts[0].as_bytes());
-        let expected_sig = mac.finalize().into_bytes();
-        let provided_sig = AuthService::b64url_decode(tampered_parts[1]).unwrap();
-        assert!(!constant_time_eq(
-            expected_sig.as_slice(),
-            provided_sig.as_slice()
-        ));
     }
 }

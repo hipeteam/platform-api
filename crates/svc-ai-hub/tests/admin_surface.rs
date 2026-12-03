@@ -20,7 +20,7 @@ fn lazy_pool() -> sqlx::PgPool {
 }
 
 fn test_auth() -> Arc<AuthService> {
-    Arc::new(AuthService::new("test-jwt-secret", "test-ticket-secret"))
+    Arc::new(AuthService::new("test-jwt-secret"))
 }
 
 fn app() -> (Router, Arc<AuthService>) {

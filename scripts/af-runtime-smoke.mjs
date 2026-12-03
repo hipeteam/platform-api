@@ -286,7 +286,6 @@ async function smoke() {
     const apiPort = await freePort();
     const apiUrl = `http://127.0.0.1:${apiPort}`;
     const jwtSecret = randomBytes(32).toString("hex");
-    const ticketSecret = randomBytes(32).toString("hex");
     const gatewayKey = randomBytes(32).toString("hex");
     const databaseUrl = `postgresql://${databaseUser}:${databasePassword}@127.0.0.1:${databasePort}/${databaseName}`;
     const apiEnv = {
@@ -294,7 +293,6 @@ async function smoke() {
       DATABASE_URL: databaseUrl,
       PORT: String(apiPort),
       JWT_SECRET: jwtSecret,
-      BONKIMALS_TICKET_SECRET: ticketSecret,
       ENVIRONMENT: "development",
       AI_HUB_INTERNAL_URL: `http://127.0.0.1:${mockPort}/v1`,
       AGENTFLOW_AI_HUB_KEY: gatewayKey,

@@ -95,10 +95,7 @@ async fn versions_crud_roundtrip() {
         .await
         .expect("migrations apply in temp schema");
 
-    let auth = Arc::new(AuthService::new(
-        b"test-jwt-secret-min-32-bytes!!",
-        b"test-ticket-secret-32-bytes!!",
-    ));
+    let auth = Arc::new(AuthService::new(b"test-jwt-secret-min-32-bytes!!"));
     let (token, _) = auth
         .issue_session_token("admin-1", None, Some("Admin"), &["admin".into()], &[])
         .unwrap();

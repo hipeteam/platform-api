@@ -27,7 +27,6 @@ services:
     environment:
       DATABASE_URL: postgres://devnexus:devnexus@db:5432/devnexus
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production}
-      BONKIMALS_TICKET_SECRET: ${BONKIMALS_TICKET_SECRET:-dev-bonkimals-ticket-secret-change-me-32chars}
       RUST_LOG: ${RUST_LOG:-info}
     depends_on:
       db:

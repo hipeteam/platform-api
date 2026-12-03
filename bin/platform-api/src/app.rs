@@ -60,11 +60,10 @@ pub fn build_platform_state(cfg: EnvConfig) -> Result<PlatformAppState, DbError>
     })
 }
 
-/// Spawn DB migrations, admin seeding, and hourly nonce cleanup.
+/// Spawn DB migrations and admin seeding.
 pub fn spawn_startup_tasks(state: &PlatformAppState) {
     if let Some(db) = state.db.clone() {
         let migrations_applied = state.migrations_applied.clone();
-        let auth_service = state.auth_service.clone();
 
         tokio::spawn(async move {
             // Retry migration briefly so Render/Supabase cold-start wakeups recover cleanly.
@@ -94,23 +93,6 @@ pub fn spawn_startup_tasks(state: &PlatformAppState) {
                         if attempt < 3 {
                             tokio::time::sleep(Duration::from_secs(2)).await;
                         }
-                    }
-                }
-            }
-
-            let mut interval = tokio::time::interval(Duration::from_secs(3600));
-            // Skip immediate first tick; wait one hour before periodic cleanup.
-            interval.tick().await;
-            loop {
-                interval.tick().await;
-                match auth_service.cleanup_expired_nonces(&db).await {
-                    Ok(removed) => {
-                        if removed > 0 {
-                            tracing::info!("Cleaned up {removed} expired ticket nonces");
-                        }
-                    }
-                    Err(err) => {
-                        tracing::warn!("Hourly nonce cleanup failed: {err}");
                     }
                 }
             }

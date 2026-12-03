@@ -342,10 +342,7 @@ async fn claim_requires_valid_runtime_token() {
     let _guard = TEST_LOCK.lock().await;
     let pool = pool().await;
     let runtime = runtime_fixture(&pool).await;
-    let state = AgentFlowState::new(
-        pool,
-        Arc::new(AuthService::new("test-jwt-secret", "test-ticket-secret")),
-    );
+    let state = AgentFlowState::new(pool, Arc::new(AuthService::new("test-jwt-secret")));
     let app = router(state);
     let body = serde_json::to_vec(&ClaimRequest {
         runtime_id: runtime.runtime_id,

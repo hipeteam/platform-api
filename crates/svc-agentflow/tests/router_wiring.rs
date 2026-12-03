@@ -37,7 +37,7 @@ fn lazy_pool() -> sqlx::PgPool {
 }
 
 fn test_auth() -> Arc<AuthService> {
-    Arc::new(AuthService::new("test-jwt", "test-ticket"))
+    Arc::new(AuthService::new("test-jwt"))
 }
 
 fn app_with_state() -> (Router, AgentFlowState, Arc<AuthService>) {

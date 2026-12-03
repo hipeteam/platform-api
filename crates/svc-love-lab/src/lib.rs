@@ -1216,10 +1216,7 @@ mod tests {
     }
 
     fn test_auth() -> Arc<AuthService> {
-        Arc::new(AuthService::new(
-            b"test-jwt-secret-min-32-bytes!!",
-            b"test-ticket-secret-32-bytes!!",
-        ))
+        Arc::new(AuthService::new(b"test-jwt-secret-min-32-bytes!!"))
     }
 
     fn test_state(

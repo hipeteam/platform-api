@@ -298,10 +298,7 @@ impl AuthStore for InMemoryAuthStore {
 }
 
 fn test_app(store: Option<Arc<InMemoryAuthStore>>, secure_cookies: bool) -> Router {
-    let auth = Arc::new(AuthService::new(
-        b"test-jwt-secret-min-32-bytes!!",
-        b"test-ticket-secret-32-bytes!!",
-    ));
+    let auth = Arc::new(AuthService::new(b"test-jwt-secret-min-32-bytes!!"));
     let dyn_store: Option<Arc<dyn AuthStore>> = store.map(|s| s as Arc<dyn AuthStore>);
     let state = Arc::new(AuthRouterState::with_store(
         auth,

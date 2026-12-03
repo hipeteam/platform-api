@@ -25,7 +25,7 @@ fn lazy_pool() -> sqlx::PgPool {
 }
 
 fn test_auth() -> AuthService {
-    AuthService::new("test-jwt-secret", "test-ticket-secret")
+    AuthService::new("test-jwt-secret")
 }
 
 fn app() -> Router {
