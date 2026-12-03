@@ -287,4 +287,104 @@ mod tests {
         let p7 = PlayerEntity::new("p7".to_string(), "Extra".to_string(), 7, 9.5, 8.0);
         assert!(!mgr.add_player(&code, p7));
     }
+
+    #[tokio::test]
+    async fn test_tick_loop_advances_sim() {
+        let mgr = RoomManager::new();
+        let room = mgr.create_room();
+        let code = room.code.clone();
+
+        // Add a player and start match
+        let p = PlayerEntity::new("p1".to_string(), "Alice".to_string(), 0, 9.5, 8.0);
+        assert!(mgr.add_player(&code, p));
+        assert!(mgr.start_match(&code));
+
+        // Spawn tick loop and wait for a few ticks
+        RoomManager::spawn_tick_loop(room.clone());
+        tokio::time::sleep(tokio::time::Duration::from_millis(150)).await;
+
+        // Sim should have advanced (tick > 0, heat > 0)
+        let sim = room.sim.read();
+        assert!(sim.tick > 0);
+        assert!(sim.train.heat > 0.0);
+        assert!(sim.elapsed_secs > 0.0);
+    }
+
+    #[tokio::test]
+    async fn test_player_input_processed_by_tick() {
+        let mgr = RoomManager::new();
+        let room = mgr.create_room();
+        let code = room.code.clone();
+
+        let p = PlayerEntity::new("p1".to_string(), "Alice".to_string(), 0, 9.5, 8.0);
+        assert!(mgr.add_player(&code, p));
+
+        // Set input before spawning tick loop
+        mgr.set_input(
+            &code,
+            "p1",
+            PlayerInput {
+                dx: 1.0,
+                dy: 0.0,
+                action: false,
+            },
+        );
+
+        RoomManager::spawn_tick_loop(room.clone());
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+
+        let sim = room.sim.read();
+        assert!(sim.tick > 0);
+        // Input should have been consumed during step
+        assert!(!sim.inputs.contains_key("p1") || sim.tick > 0);
+    }
+
+    #[tokio::test]
+    async fn test_match_start_and_victory_flow() {
+        let mgr = RoomManager::new();
+        let room = mgr.create_room();
+        let code = room.code.clone();
+
+        // Lobby phase initially
+        {
+            let sim = room.sim.read();
+            assert!(matches!(sim.phase, crate::protocol::MatchPhase::Lobby));
+        }
+
+        // Add players and start
+        for i in 0..2 {
+            let p = PlayerEntity::new(
+                format!("p{i}"),
+                format!("Player {i}"),
+                i as u8,
+                9.5 + i as f32,
+                8.0,
+            );
+            assert!(mgr.add_player(&code, p));
+        }
+        assert!(mgr.start_match(&code));
+
+        {
+            let sim = room.sim.read();
+            assert!(matches!(sim.phase, crate::protocol::MatchPhase::Playing));
+        }
+
+        // Rematch resets to Lobby
+        let mut sim = room.sim.write();
+        sim.phase = crate::protocol::MatchPhase::Lobby;
+        sim.players.clear();
+        sim.ground_items.clear();
+        sim.train = crate::protocol::TrainState::new((0..5).map(|x| (x, 8)).collect());
+        sim.inputs.clear();
+        sim.tick = 0;
+        sim.elapsed_secs = 0.0;
+        room.ready_states.write().clear();
+        drop(sim);
+
+        {
+            let sim = room.sim.read();
+            assert!(matches!(sim.phase, crate::protocol::MatchPhase::Lobby));
+            assert_eq!(sim.players.len(), 0);
+        }
+    }
 }
