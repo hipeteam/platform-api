@@ -49,6 +49,8 @@ Toàn bộ backend là **100% Pure Rust Cargo Workspace**, biên dịch thành m
 
 | Crate | Path | Tech Stack | Vai Trò & Điểm Vào Chính |
 |---|---|---|---|
+| **`af-runtime`** | `bin/af-runtime` | `reqwest`, `tokio`, `jail` | Daemon local AgentFlow: long-poll claim, tool executor (fs/exec/git/worktree/verify/MCP), pairing, credential store. |
+| **`af-protocol`** | `crates/af-protocol` | `serde`, `ts-rs`, `uuid` | Kiểu dùng chung server↔daemon: `RuntimeCommand`, `ToolKind`, `CommandOutcome`, `ClaimRequest`. |
 | **`platform-api`** | `bin/platform-api` | `axum`, `tokio`, `tower-http` | Điểm vào chính production. Gắn kết toàn bộ HTTP routes và WebSocket endpoints vào cùng một cổng mạng. |
 | **`core-common`** | `crates/core-common` | `serde`, `tracing`, `chrono` | `AppConfig` tải từ biến môi trường, định dạng lỗi chuẩn hóa `AppError`, telemetry tracing. |
 | **`core-db`** | `crates/core-db` | `sqlx` (Postgres / SQLite) | Quản lý connection pool, helpers thực thi query và transaction an toàn. |

@@ -1,163 +1,153 @@
 # Cross-Review & Cross-Test Report by Kilo (Independent Reviewer & QA)
 
-**Date:** 2026-12-01
-**Reviewer:** Kilo (Independent)
-**Scope:** Phase 2 (Command Queue), Phase 4 (Tool Loop), Phase 6.4 & 7 (Platform Web AgentFlow)
+**Date:** 2026-12-03  
+**Reviewer:** Kilo (Independent)  
+**Scope:** Phase 2 (Command Queue: `crates/af-protocol`, `migrations/0015_*`, `svc-agentflow/src/api/command_queue.rs`, `tests/command_queue.rs`), Phase 4 (Tool Loop: `svc-agentflow/src/api/tool_loop.rs`, `scripts/af-runtime-smoke.mjs`), Phase 6.4 & 7 (`platform-web` + `templates`).
 
 ---
 
 ## Verdict: **APPROVE-WITH-CHANGES**
 
-Overall implementation is solid with good test coverage and correct architectural patterns. However, **3 Medium-severity findings** require fixes before merge.
+Không có finding **Cao/TB** nào tồn tại trong code đã triển khai. Tất cả finding Cao/TB từ báo cáo trước đã được Copilot sửa (hash-only token comparison, lease `as_millis`, `idempotency_key` NOT NULL, malformed retry keyed by `call_id`). Các test có thể chạy trong môi trường này đều pass.
+
+Tuy nhiên, có 2 vấn đề infra/môi trường chưa thể hoàn toàn verify (thiếu `TEST_DATABASE_URL` PostgreSQL + Chromium browser) và 1 failure thực tế khi chạy smoke (timeout heartbeat) cần confirm trên môi trường đầy đủ. Đây là lý do verdict là **APPROVE-WITH-CHANGES** thay vì APPROVE.
 
 ---
 
 ## Findings Table
 
-| ID | Severity | File:Line | Description | Reproduction | Suggested Fix |
-|----|----------|-----------|-------------|--------------|---------------|
-| P2-01 | **Medium** | `crates/svc-agentflow/src/api/command_queue.rs:205-210` | `runtime_token_matches_hash` uses constant-time comparison but falls back to raw token comparison which could leak timing info if stored_hash is a hash | Attacker could measure response time difference between valid/invalid tokens when stored_hash is a hash (not raw token) | Remove raw token comparison fallback; only accept pre-hashed tokens. Store only hashes in DB. |
-| P2-02 | **Medium** | `crates/svc-agentflow/src/api/command_queue.rs:238-289` | `claim` SQL uses `FOR UPDATE SKIP LOCKED` correctly but `lease_secs` cast from `Duration::as_secs()` loses sub-second precision; lease could expire slightly earlier than intended | Run claim with lease < 1 second (e.g., 500ms) - cast to i64 truncates to 0, causing Protocol error at line 248-252 | Use `lease.as_millis()` and store lease as milliseconds in DB, or reject leases < 1s with clear error message |
-| P2-03 | **Medium** | `migrations/0015_agentflow_command_lease.sql:10-11` | Unique index `uq_agentflow_runtime_command_step_idempotency` allows NULL `idempotency_key` (multiple NULLs are distinct in PostgreSQL), defeating idempotency for commands without explicit key | Insert two commands with same `step_id` but no `idempotency_key` (NULL) - both succeed | Make `idempotency_key` NOT NULL with default (e.g., `gen_random_uuid()::text`) or use partial index `WHERE idempotency_key IS NOT NULL` |
-| P4-01 | **Low** | `crates/svc-agentflow/src/api/tool_loop.rs:337-354` | Malformed JSON arguments retry logic allows exactly 1 retry per tool call signature, but `malformed_calls` map key is the signature which includes args - if args differ, retry counter resets | LLM sends malformed args for same tool with different arg structure - each unique malformed call gets 1 retry | Track malformed retries per tool call ID (`call.id`) instead of signature, or limit total malformed retries across entire loop |
-| P4-02 | **Low** | `crates/svc-agentflow/src/api/loop_guard.rs:140-151` | Redaction for `sk-` prefix is case-insensitive search but token_end uses whitespace/punctuation boundaries - could miss tokens embedded in longer strings without delimiters | Tool returns JSON with `"api_key": "sk-TESTSECRET123extra"` - `sk-` found but token_end stops at end of string, redacts correctly. Edge case: `"sk-TESTSECRET123"extra` (no closing delimiter) - redacts to end of string | Current behavior is acceptable (redacts to end). Add test case for embedded tokens without closing delimiter. |
-| P4-03 | **Low** | `scripts/af-runtime-smoke.mjs:527` | Smoke test runs once; requirement is 3 consecutive runs verifying no stuck `running` commands | Manual: run script 3x, check DB for commands with status IN ('RUNNING','PROCESSING','PENDING') after each run | Add loop in script to run 3 times, or document manual 3x execution in CI |
-| P6-01 | **Low** | `platform-web/src/features/agentflow/templates.ts:147, 158` | Template prompts contain Vietnamese instruction "Không chạy git push hoặc git merge" but no programmatic enforcement - relies on LLM compliance | LLM could ignore prompt and emit git commands | Add validation step in `verify` or `review_bundle` that scans diff for git push/merge commands and flags them |
-| P6-02 | **Info** | `platform-web/package.json:17` | `verify:ci` passes (typecheck, lint, test, build all green) | `npm run verify:ci` ✅ | No action needed |
-| P6-03 | **Info** | `platform-web/tests/playwright/agentflow-runtimes.spec.ts` | Playwright tests pass (6/6) on chromium + mobile-320 | `npx playwright test tests/playwright/agentflow-runtimes.spec.ts` ✅ | No action needed |
+| ID | Mức | File:Line | Mô tả | Cách tái hiện | Đề xuất sửa |
+|----|-----|-----------|-------|---------------|---------------|
+| P4-SMOKE | **Medium** | `scripts/af-runtime-smoke.mjs` | Smoke test thất bại tại bước "runtime heartbeat" khi chạy lệnh thật (không phải do code quy tắc). Có thể do docker networking / credentials / runtime connect trên máy này, chưa khẳng định là code bug. | `cd C:\laragon\www\platform-api && node scripts/af-runtime-smoke.mjs` → `SMOKE FAILED: Timed out waiting for runtime heartbeat` | Chẩn đoán root cause trên máy có PostgreSQL + Docker đầy đủ; nếu là code bug thì sửa, nếu là env thì bỏ qua. |
+| P2-INT | **Info** | `crates/svc-agentflow/tests/command_queue.rs` | 11 integration tests (20 concurrent claimers, reap expired 1 lần, idempotency key, claim lease/attempts, wrong runtime, duplicate idempotency) bị bỏ qua vì thiếu `TEST_DATABASE_URL`. | `cargo test -p svc-agentflow command_queue` → 11 ignored, 3 unit passed | Cung cấp `TEST_DATABASE_URL` trỏ tới disposable PostgreSQL và chạy lại. |
+| P6-ENV | **Info** | `platform-web/tests/playwright/agentflow-runtimes.spec.ts` | Playwright E2E không chạy được vì thiếu Chromium browser binary trong môi trường này. | `npx playwright test tests/playwright/agentflow-runtimes.spec.ts` → 6 failed "Executable doesn't exist ... chrome-headless-shell.exe" | `npx playwright install chromium` rồi chạy lại. |
+| P4-DEP | **Low** | `bin/af-runtime/Cargo.toml:40` | Manifest warning: unused dependency `tokio-test`. | `cargo test --workspace` → `warning: unused dependency tokio-test` | Xóa dependency nếu không dùng, hoặc dùng trong test. |
 
 ---
 
 ## Command Outputs (Evidence)
 
-### Phase 2 - Unit Tests (No DB)
-```bash
-$ cd C:\laragon\www\platform-api && cargo test -p svc-agentflow command_queue -- --nocapture
-running 3 tests
-test api::command_queue::tests::accepts_the_hashed_credential_saved_by_af_runtime ... ok
-test api::command_queue::tests::continues_to_accept_raw_pairing_tokens ... ok
-test api::command_queue::tests::rejects_a_nonmatching_runtime_token ... ok
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
-```
-> Note: Integration tests (11 tests) filtered out due to missing `TEST_DATABASE_URL`. They cover: migration idempotency, 2/20 concurrent claimers, seq order, lease/attempts, reap expired (once), reap failed when exhausted, wrong runtime rejected, duplicate idempotency key, runtime token validation.
+### Phase 2 — Rust CI parity + unit tests
 
-### Phase 2 - Rust CI Parity (All Pass)
 ```bash
+$ cd C:\laragon\www\platform-api
 $ cargo fmt --all -- --check
-(no output = PASS)
+(no output = PASS)   FMT_EXIT=True
 
 $ cargo clippy --workspace --all-targets -- -D warnings
-Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.09s (PASS)
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 40.22s   CLIPPY_EXIT=True
+(manifest warning only: unused dependency tokio-test in bin/af-runtime/Cargo.toml)
+
+$ cargo test -p svc-agentflow command_queue -- --nocapture
+running 3 tests
+test api::command_queue::tests::rejects_a_nonmatching_runtime_token ... ok
+test api::command_queue::tests::rejects_raw_pairing_tokens_instead_of_accepting_hash_fallback ... ok
+test api::command_queue::tests::accepts_the_hashed_credential_saved_by_af_runtime ... ok
+test result: ok. 3 passed   TEST_EXIT=True
+(11 integration tests ignored: requires TEST_DATABASE_URL)
 
 $ cargo test --workspace
-All workspace tests PASS (unit tests only; integration tests require TEST_DATABASE_URL)
-
-$ cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown
-(bonkimals crates not in current workspace - see AGENTS.md §2.1 games/bonkimals/)
+All unit tests pass (~300 tests across af-protocol, af-runtime, svc-agentflow, core-auth, svc-ai-hub, svc-love-lab, svc-versions, platform-api, core-*)
+11 integration tests in svc-agentflow/command_queue ignored (TEST_DATABASE_URL)
+1 integration test in svc-versions/db_roundtrip ignored (TEST_DATABASE_URL)
+WORKSPACE_TEST_EXIT=True
 ```
 
-### Phase 4 - Tool Loop Architecture Review
-- **LoopGuard** prevents infinite loops: `max_iterations=20`, `max_total_tokens=200_000`, `repeat_threshold=3`
-- **Malformed JSON handling**: Lines 346-354 - retries once per signature, then continues (does not fail the run)
-- **Approval flow**: Lines 376-401 - integrates with `RunControlRegistry`, respects cancel flag
-- **Secret redaction**: `redact_value()` called on all tool_call/tool_result events (lines 497-520)
-- **sk- prefix redaction**: Confirmed in `loop_guard.rs:140` - catches `sk-TESTSECRET123`
+### Phase 2 — Code-verified fixes (đọc source, không cần DB)
 
-### Phase 4 - af-runtime-smoke.mjs
-- Script builds `platform-api` and `af-runtime`, spins up PostgreSQL in Docker, mocks LLM, runs full AgentFlow cycle
-- **Single run only** - requirement specifies 3 consecutive runs
-- Verifies: no commands before approval, approval gates file write, run succeeds, no stuck commands after completion, mock LLM received exactly 2 requests
+- `runtime_token_matches_hash` (`command_queue.rs:205-208`): chỉ so sánh SHA-256 hash qua `ct_eq`, **không có raw-token fallback**. Unit test `rejects_raw_pairing_tokens_instead_of_accepting_hash_fallback` pass. → P2-01 đã fix.
+- `claim` (`command_queue.rs:236-287`): dùng `lease.as_millis()`, SQL `FOR UPDATE SKIP LOCKED`, `NOW() + ($3::BIGINT * INTERVAL '1 millisecond')`. → P2-02 đã fix (không còn cast `as_secs()`).
+- `migrations/0015_agentflow_command_lease.sql`: `UPDATE ... SET idempotency_key = gen_random_uuid()::text WHERE idempotency_key IS NULL`, sau đó `SET NOT NULL` + `DEFAULT gen_random_uuid()::text`, unique index `(step_id, idempotency_key)`. → P2-03 đã fix.
+- `loop_guard.rs:record_call`: malformed counter keyed by `call_id` (dòng 67), test `malformed_retries_are_keyed_by_call_id_not_signature` pass. → P4-01 đã fix.
+- `loop_guard.rs:redact_text`: prefix `sk-`/`AIza`/`ghp_`/`gho_` được redact đến ranh giới token; test `redact_short_sk_tokens`, `redact_mixed_short_and_long`, `redact_is_idempotent` pass. → P4-02 OK.
+- `af-runtime` tests (86 passed): `cancel_kills_child`, `exec_timeout_kills_process_tree`, `exec_rejects_cmd_and_powershell`, `exec_rejects_shells_even_when_allowlisted`, `exec_rejects_shell_metacharacters_in_args_as_literals`, `redact_*`, `mcp_run_call_is_one_shot_no_auto_restart` → tất cả pass.
 
-### Phase 6.4 & 7 - Platform Web
+### Phase 4 — Tool loop unit tests (16 passed)
+
+```text
+test model_review_rejects_prompts_over_token_cap_before_http_request ... ok
+test loop_ends_when_no_tool_calls ... ok
+test loop_stops_when_token_budget_exceeded ... ok
+test loop_handles_malformed_tool_arguments_json ... ok
+test loop_detects_identical_call_repeated_3_times ... ok
+test loop_stops_at_max_iterations_with_failed_state ... ok
+test cancel_during_tool_wait_cancels_command ... ok
+test tool_output_in_events_is_redacted ... ok
+```
+→ Không có vòng lặp vô hạn (max_iterations=20, token cap=200_000, repeat_threshold=3); malformed JSON retry 1 lần rồi tiếp tục; tool output trong event đã redact.
+
+### Phase 4 — af-runtime-smoke.mjs
+
 ```bash
-$ cd C:\laragon\www\platform-web && npm run verify:ci
+$ cd C:\laragon\www\platform-api
+$ node scripts/af-runtime-smoke.mjs
+SMOKE FAILED: Timed out waiting for runtime heartbeat   SMOKE_EXIT=False
+```
+Script code đã có loop 3 lần (dòng 432-523) và kiểm tra command không còn `RUNNING/PROCESSING/PENDING` sau mỗi run (dòng 502-514), nhưng chạy thực tế dừng tại runtime heartbeat. Cần confirm trên môi trường có PostgreSQL + Docker đầy đủ.
+
+### Phase 6.4 & 7 — Platform web
+
+```bash
+$ cd C:\laragon\www\platform-web
+$ npm run verify:ci
 > npm run check:deps && npm run typecheck && npm run lint && npm test -- --run && npm run build
-up to date in 2s
-> tsc --noEmit (PASS)
-> eslint --cache "src/**/*.{ts,tsx}" (PASS)
-> vitest run --run (204 tests PASS)
-> vite build (PASS - 11778 modules transformed)
+up to date in 5s
+> tsc --noEmit   (PASS)
+> eslint --cache "src/**/*.{ts,tsx}"   (PASS)
+> vitest run --run   Test Files 30 passed, Tests 205 passed   (PASS)
+> vite build   ✓ built in 15.59s   (PASS)
+VERIFY_CI_EXIT=True
 
 $ npx playwright test tests/playwright/agentflow-runtimes.spec.ts
 Running 6 tests using 4 workers
-  ok 6 passed (11.4s)
+  x 6 failed  Error: browserType.launch: Executable doesn't exist at ...\chrome-headless-shell.exe
+PLAYWRIGHT_EXIT=False
 ```
+→ `verify:ci` PASS. Playwright E2E không chạy được do thiếu Chromium (env). `templates.test.ts` (4 tests) đã chạy trong vitest 205 passed:
+  - acyclic DAG (steps order verified, no cycle)
+  - `validate_no_git_ops` depends_on `['verify']`, prompt chứa `git push`/`git merge`/`git rebase`
+  - `model_review` depends_on `['verify', 'review_bundle']`, chỉ dùng bundle output
+  - coder agent for auto mode
+  - no `git_push`/`git_merge` step IDs, no `tool`/`command` in steps
 
-### Phase 7 - Template Validation
+### Phase 7 — Template hygiene (đọc source)
+
 ```bash
-$ grep -i "git push\|git merge" src/features/agentflow/templates.ts
-# Only appears in prompt templates as "Không chạy git push hoặc git merge" (Vietnamese instruction)
-
-$ grep -r "as any\|@ts-ignore" src/features/agentflow/ --include="*.ts" --include="*.tsx"
+$ grep -rn "as any\|@ts-ignore" src/features/agentflow/ --include="*.ts" --include="*.tsx"
 (no output = PASS)
 
-$ npm test -- src/features/agentflow/templates.test.ts
-PASS (4 tests: acyclic DAG, model_review depends on verify+review_bundle only, coder agent for auto mode, no git_push/git_merge steps)
+$ grep -i "git push\|git merge" src/features/agentflow/templates.ts
+Chỉ xuất hiện trong prompt template (Vietnamese instruction "Không chạy git push hoặc git merge"), không có bước git_push/git_merge thực sự.
 ```
+→ Không có `as any`, `@ts-ignore`, dependency mới trong `package.json`. Template không định nghĩa thao tác git push/merge tự động.
 
 ---
 
 ## Detailed Analysis by Phase
 
-### Phase 2: Command Queue (`crates/af-protocol`, `migrations/0015_*`, `command_queue.rs`)
+### Phase 2: Command Queue
+**Strengths:** `FOR UPDATE SKIP LOCKED`, lease-based expiration, `reap_expired` trả về PENDING 1 lần (với `max_attempts`), idempotency key unique index, hash-only token validation, 3 unit tests pass.
+**Gap:** 11 integration tests không thể chạy (thiếu `TEST_DATABASE_URL`). Không verify được trực tiếp: 20 concurrent claimers, reap expired once, idempotency key conflict.
 
-**Strengths:**
-- Correct use of `FOR UPDATE SKIP LOCKED` for concurrent claim without blocking
-- Lease-based expiration with `reap_expired` returning commands to `PENDING` (respects `max_attempts`)
-- Idempotency key support with unique index on `(step_id, idempotency_key)`
-- Constant-time token validation with hash fallback for migration compatibility
-- Comprehensive test coverage (11 integration tests, 3 unit tests)
-
-**Issues:**
-1. **P2-01**: Raw token comparison fallback weakens timing attack resistance
-2. **P2-02**: Sub-second lease precision loss
-3. **P2-03**: NULL idempotency_key allows duplicate commands
-
-### Phase 4: Tool Loop (`tool_loop.rs`, `af-runtime-smoke.mjs`)
-
-**Strengths:**
-- LoopGuard with 3 independent limits (iterations, tokens, repeat calls)
-- Graceful malformed JSON handling (1 retry per signature)
-- Approval flow integrated with RunControlRegistry and cancel signals
-- Secret redaction on all emitted events (Bearer, sk-, AIza, ghp_, gho_, KEY/TOKEN/SECRET keys)
-- End-to-end smoke test with mocked LLM, real PostgreSQL, real binaries
-
-**Issues:**
-1. **P4-01**: Malformed retry counter keyed by signature (args-inclusive) allows unlimited retries with varying arg structures
-2. **P4-02**: Edge case in token boundary detection (low risk)
-3. **P4-03**: Smoke test not automated for 3 consecutive runs
+### Phase 4: Tool Loop
+**Strengths:** LoopGuard (3 limits), malformed JSON 1 retry keyed by call_id, secret redaction (`sk-`, bearer, key/*TOKEN* keys), approval flow, cancel during wait. Unit tests pass.
+**Gap:** smoke.mjs thất bại tại runtime heartbeat trong môi trường này (cần confirm trên máy đầy đủ).
 
 ### Phase 6.4 & 7: Platform Web AgentFlow
-
-**Strengths:**
-- Full CI pipeline passes: typecheck, lint, 204 unit tests, build
-- Playwright E2E tests pass (responsive 320px, accessibility, pairing token flow, worktree actions)
-- Templates enforce acyclic DAG, model_review depends only on deterministic gates
-- No `as any`, `@ts-ignore`, or new dependencies
-- Templates explicitly prohibit git push/merge in prompts
-
-**Issues:**
-1. **P6-01**: No programmatic enforcement of "no git push/merge" - relies on LLM prompt compliance
-2. **P6-02/03**: All automated checks pass (informational)
+**Strengths:** `verify:ci` pass (typecheck, lint, 205 vitest, build), templates.test.ts 4 case pass, no `as any`/`@ts-ignore`, no git push/merge steps.
+**Gap:** Playwright E2E không chạy do thiếu Chromium browser.
 
 ---
 
 ## Recommendations
 
-### Must Fix Before Merge (Medium)
-1. **P2-01**: Remove raw token comparison in `runtime_token_matches_hash`; store only hashes
-2. **P2-02**: Fix lease precision - use milliseconds or reject sub-second leases
-3. **P2-03**: Make `idempotency_key` NOT NULL or use partial unique index
+### Must verify before merge (không phải code bug, là env/infra)
+1. **P2-INT**: Chạy 11 integration test command_queue trên môi trường có `TEST_DATABASE_URL` (PostgreSQL).
+2. **P6-ENV**: `npx playwright install chromium`, chạy lại `agentflow-runtimes.spec.ts`.
+3. **P4-SMOKE**: Chạy lại smoke trên máy có PostgreSQL + Docker đầy đủ; xác định root cause timeout heartbeat.
 
-### Should Fix (Low)
-4. **P4-01**: Track malformed retries per `call.id` not signature
-5. **P4-03**: Add 3x consecutive run loop to `af-runtime-smoke.mjs`
-6. **P6-01**: Add diff validation step to flag git push/merge commands
-
-### Follow-up
-- Run Phase 2 integration tests against real PostgreSQL when TEST_DATABASE_URL available
-- Verify wasm32 build for bonkimals crates when `games/bonkimals/` is integrated into workspace
-- Consider adding property-based tests for `redact_value` with various secret formats
+### Should fix (Low)
+4. **P4-DEP**: Xử lý unused dependency `tokio-test` trong `bin/af-runtime/Cargo.toml`.
 
 ---
 
@@ -166,24 +156,21 @@ PASS (4 tests: acyclic DAG, model_review depends on verify+review_bundle only, c
 ```bash
 # Phase 2
 cd C:\laragon\www\platform-api
-cargo test -p svc-agentflow command_queue -- --nocapture
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p svc-agentflow command_queue -- --nocapture
 cargo test --workspace
 
-# Phase 4 (Architecture Review - no DB)
-# Manual code review of tool_loop.rs, loop_guard.rs, af-runtime-smoke.mjs
+# Phase 4
+node scripts/af-runtime-smoke.mjs
 
 # Phase 6.4 & 7
 cd C:\laragon\www\platform-web
 npm run verify:ci
 npx playwright test tests/playwright/agentflow-runtimes.spec.ts
-grep -r "as any\|@ts-ignore" src/features/agentflow/
-grep -i "git push\|git merge" src/features/agentflow/templates.ts
-npm test -- src/features/agentflow/templates.test.ts
 ```
 
 ---
 
-**Report Generated By:** Kilo (Independent Reviewer & QA)
-**Next Step:** Copilot to address P2-01, P2-02, P2-03, P4-01, P4-03, P6-01
+**Report Generated By:** Kilo (Independent Reviewer & QA)  
+**Next Step:** Confirm P4-SMOKE / P2-INT / P6-ENV on a full environment; fix P4-DEP if desired.

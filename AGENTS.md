@@ -48,14 +48,18 @@ Verify these paths before editing and update this section if the repository diff
 
 ### 2.1 Target Pure Rust Workspace (`Cargo.toml` at Root)
 - `bin/platform-api/`: Single production binary entrypoint (`axum` + `tokio`) combining all platform and game routers on one port (~30–50 MB RAM on Render Free).
+- `bin/af-runtime/`: Local daemon binary (Rust) for AgentFlow tool execution — long-poll claim loop, jailed FS/exec/git/worktree tools, MCP stdio client, verify/review-bundle/handoff, pairing + credential store (Windows `%APPDATA%` ACL).
 - `crates/`: Core platform and business domain crates (100% Pure Rust):
   - `crates/core-common/`: Environment config, typed error envelope, UTC datetime helpers, tracing/telemetry.
   - `crates/core-db/`: `sqlx` PostgreSQL/SQLite connection pool, shared repositories, transaction helpers.
   - `crates/core-auth/`: Unified authentication (`/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/anima/*`), JWT, session cookies, and single-use HMAC/DB ticket nonces.
+  - `crates/af-protocol/`: Shared server↔daemon protocol types (`RuntimeCommand`, `ToolKind`, `CommandOutcome`, `ClaimRequest`) + `ts-rs` for potential WASM use.
   - `crates/svc-ai-hub/`: AI Hub admin, universal OpenAI-compatible gateway (`/api/ai-hub/*`, `/v1/*`), SSE streaming, fallback chain & circuit breaker.
   - `crates/svc-agentflow/`: AgentFlow orchestration (`/api/admin/agentflow/*`), typed `enum RunState` DAG runner, realtime run WebSockets, MCP & skills.
   - `crates/svc-love-lab/`: Love Lab Studio routes and session locks (`/api/love-lab/*`).
   - `crates/svc-versions/`: Version and changelog management (`/api/versions/*`).
+  - `crates/svc-assets/`: Asset management (stub).
+  - `crates/api-contracts/`: Shared DTOs + `ts-rs` TypeScript generator for `platform-web`.
 - `games/`: Native Rust game simulation engines, protocols, and realtime WebSocket routers (do **not** place standalone game folders at the repository root):
   - `games/bonkimals/`:
     - `bm-protocol/`: Shared network/snapshot structs + `ts-rs` TypeScript type generator for `platform-web`.

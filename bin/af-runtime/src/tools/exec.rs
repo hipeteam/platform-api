@@ -96,11 +96,23 @@ pub async fn run_exec(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
         .spawn()
         .map_err(|e| ToolError::Execution(format!("Failed to spawn process: {}", e)))?;
 
-    let result = match timeout(timeout_duration, child.wait()).await {
-        Ok(Ok(status)) => {
-            let stdout = read_and_process_output(child.stdout.take(), ctx.max_output_bytes).await;
-            let stderr = read_and_process_output(child.stderr.take(), ctx.max_output_bytes).await;
+    // Read stdout/stderr concurrently with waiting for the child. Reading only
+    // after `wait()` would deadlock once the pipe buffer (~64 KiB) fills: the
+    // child blocks writing while `wait()` blocks on exit.
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
 
+    let collect = async {
+        let (stdout, stderr) = tokio::join!(
+            read_and_process_output(stdout_pipe, ctx.max_output_bytes),
+            read_and_process_output(stderr_pipe, ctx.max_output_bytes),
+        );
+        let status = child.wait().await;
+        (status, stdout, stderr)
+    };
+
+    let result = match timeout(timeout_duration, collect).await {
+        Ok((Ok(status), stdout, stderr)) => {
             let (stdout_redacted, stdout_truncated) = cap(redact(&stdout), ctx.max_output_bytes);
             let (stderr_redacted, stderr_truncated) = cap(redact(&stderr), ctx.max_output_bytes);
 
@@ -125,7 +137,7 @@ pub async fn run_exec(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
                 }
             }
         }
-        Ok(Err(e)) => {
+        Ok((Err(e), _, _)) => {
             let _ = child.kill().await;
             CommandOutcome::Err {
                 code: "EXEC_ERROR".to_string(),

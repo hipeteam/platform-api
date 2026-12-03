@@ -351,15 +351,29 @@ pub async fn fail(
 }
 
 pub async fn reap_expired(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    // A lease expiring on a mutating / non-idempotent tool must NOT re-queue the
+    // command: another daemon could re-execute it and duplicate side effects. Such
+    // commands fail terminally. Only read-only / idempotent kinds may be retried,
+    // and only while attempts remain. This holds even if max_attempts is raised.
     let result = sqlx::query(
         "UPDATE agentflow_runtime_commands
-         SET status = CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PENDING' END,
+         SET status = CASE
+                 WHEN attempts >= max_attempts
+                      OR command_type IN ('fs_write', 'exec', 'mcp_call', 'worktree_remove')
+                     THEN 'FAILED'
+                 ELSE 'PENDING'
+             END,
              error = CASE
-                 WHEN attempts >= max_attempts THEN COALESCE(error, 'lease expired after final attempt')
+                 WHEN attempts >= max_attempts
+                     THEN COALESCE(error, 'lease expired after final attempt')
+                 WHEN command_type IN ('fs_write', 'exec', 'mcp_call', 'worktree_remove')
+                     THEN COALESCE(error, 'lease expired; mutating tool not re-queued to avoid duplicate execution')
                  ELSE error
              END,
              completed_at = CASE
-                 WHEN attempts >= max_attempts THEN NOW()
+                 WHEN attempts >= max_attempts
+                      OR command_type IN ('fs_write', 'exec', 'mcp_call', 'worktree_remove')
+                     THEN NOW()
                  ELSE completed_at
              END,
              lease_expires_at = NULL,

@@ -174,7 +174,8 @@ mod tests {
 
         assert!(matches!(
             resolve_worktree(temp.path(), ".wt/task/../../outside"),
-            Err(ToolError::NotAllowed(_))
+            // Rejected either by the parse-time ".." guard (Jail) or the .wt check.
+            Err(ToolError::NotAllowed(_)) | Err(ToolError::Jail(_))
         ));
     }
 

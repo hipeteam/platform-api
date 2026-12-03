@@ -34,6 +34,17 @@ pub fn resolve(root: &Path, user_path: &str) -> Result<PathBuf, JailError> {
         ));
     }
 
+    // Reject ANY parent-directory component up front (e.g. "subdir/../../etc/passwd").
+    // Canonicalization below is a second barrier, but rejecting here removes the
+    // TOCTOU window where a symlink could be swapped between the check and the use.
+    if let Some(component) = user_path
+        .to_string_lossy()
+        .split(['/', '\\'])
+        .find(|segment| *segment == "..")
+    {
+        return Err(JailError::ParentReference(component.to_string()));
+    }
+
     // Handle "." and ".." specially - allow "." but reject ".." at root level
     let user_path_str = user_path.to_string_lossy();
     if user_path_str == "." {
@@ -74,7 +85,10 @@ pub fn resolve(root: &Path, user_path: &str) -> Result<PathBuf, JailError> {
     let canonical = if requested.exists() {
         canonicalize_existing(&requested)?
     } else {
-        canonical_parent.join(requested.file_name().unwrap())
+        let file_name = requested
+            .file_name()
+            .ok_or_else(|| JailError::Escape("resolved path has no final component".to_string()))?;
+        canonical_parent.join(file_name)
     };
 
     if cfg!(windows) && different_drive(&canonical, &root) {
@@ -253,6 +267,25 @@ mod tests {
                         | JailError::Io(_)
                 ));
             }
+        }
+    }
+
+    #[test]
+    fn rejects_embedded_parent_component() {
+        let root = setup_test_jail();
+        fs::create_dir_all(root.join("subdir")).unwrap();
+
+        // Any ".." component is rejected at parse time, regardless of position.
+        for candidate in [
+            "subdir/../../etc/passwd",
+            "subdir/../secret",
+            "a/b/../../../x",
+        ] {
+            let result = resolve(&root, candidate);
+            assert!(
+                matches!(result, Err(JailError::ParentReference(_))),
+                "expected ParentReference for {candidate}, got {result:?}"
+            );
         }
     }
 

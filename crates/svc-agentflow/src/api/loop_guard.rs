@@ -142,7 +142,7 @@ fn redact_text(text: &str) -> String {
         redacted.replace_range(start..end, "[REDACTED]");
         offset = start + "[REDACTED]".len();
     }
-    for prefix in ["sk-", "AIza", "ghp_", "gho_"] {
+    for prefix in ["sk-", "AIza", "ghp_", "gho_", "ghu_", "ghs_", "glpat-"] {
         let mut offset = 0;
         while let Some(relative) = redacted[offset..]
             .to_ascii_lowercase()

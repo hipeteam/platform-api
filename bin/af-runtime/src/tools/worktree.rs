@@ -120,12 +120,15 @@ pub async fn run_worktree_create(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolRes
         ));
     }
     let worktree_path = parent.join(&slug);
+    let worktree_path_str: &str = worktree_path
+        .to_str()
+        .ok_or_else(|| ToolError::NotAllowed("worktree path is not valid UTF-8".to_string()))?;
 
     let output = Command::new("git")
         .args([
             "worktree",
             "add",
-            worktree_path.to_str().unwrap(),
+            worktree_path_str,
             "-b",
             &branch,
             base_branch,

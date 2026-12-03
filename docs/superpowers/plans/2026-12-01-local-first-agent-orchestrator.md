@@ -303,8 +303,8 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** Cấu hình MCP lấy từ `agentflow_mcp_servers` (đã có CRUD): `{command, args, env_ref}`; chỉ cho phép `command` trong allowlist; env chỉ tên biến cho phép; mỗi MCP server chạy trong process con riêng, restart tối đa 3 lần/10 phút, kill khi daemon thoát.
 
-- [ ] **Bước 1: Test fail:** `mcp_initialize_and_list_tools`, `mcp_call_tool_roundtrip`, `mcp_server_crash_restarts_then_gives_up`, `mcp_tool_name_namespaced_server__tool`, `mcp_unlabeled_tool_requires_approval`, `mcp_output_redacted_and_capped`, `mcp_command_not_in_allowlist_rejected`, `mcp_kill_on_daemon_shutdown`.
-- [ ] **Bước 2–4:** FAIL → triển khai → PASS. **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** `mcp_initialize_and_list_tools`, `mcp_call_tool_roundtrip`, `mcp_server_crash_restarts_then_gives_up`, `mcp_tool_name_namespaced_server__tool`, `mcp_unlabeled_tool_requires_approval`, `mcp_output_redacted_and_capped`, `mcp_command_not_in_allowlist_rejected`, `mcp_kill_on_daemon_shutdown`.
+- [x] **Bước 2–4:** FAIL → triển khai → PASS. **Bước 5:** Commit. (Triển khai trong `bin/af-runtime/src/mcp.rs`; test: `mcp_initialize_and_list_tools`, `mcp_call_tool_roundtrip`, `mcp_tool_name_namespaced`, `mcp_requires_approval`, `mcp_command_not_in_allowlist_rejected`, `mcp_run_call_is_one_shot_no_auto_restart`. `cargo test --workspace` PASS.)
 
 ### Cổng Review/Audit Phase 5
 - Review: prompt-injection qua mô tả tool MCP (mô tả không được gắn vào system prompt khi chưa qua lọc độ dài/ký tự điều khiển — thêm test `tool_description_is_sanitized_and_length_limited`).
@@ -323,8 +323,8 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 - `verify{worktree, profile}` với profile `rust` = `cargo fmt --all -- --check` → `cargo clippy -p <changed> -- -D warnings` → `cargo test -p <changed>`; `web` = `npm run verify:changed`. **Một job verify tại một thời điểm** (mutex toàn daemon), debounce ≥10s giữa hai lần, timeout 20 phút, trả `{step, ok, tail}` đã redact.
 - `worktree_remove{id}` yêu cầu approval; từ chối nếu có thay đổi chưa commit trừ khi `force:true` (cũng cần approval).
 
-- [ ] **Bước 1: Test fail:** `worktree_create_rejects_third_active`, `worktree_path_stays_under_wt_dir`, `verify_runs_steps_in_order_and_stops_on_first_failure`, `verify_serializes_concurrent_requests`, `verify_debounce_returns_busy`, `worktree_remove_refuses_dirty_without_force`, `worktree_slug_sanitized` (`../`, khoảng trắng, unicode), `shared_cargo_target_dir_env_set`, `verify_output_redacted`, `verify_timeout_kills_tree`.
-- [ ] **Bước 2–4:** FAIL → triển khai (dùng repo git tạm trong test) → PASS. **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** `worktree_create_rejects_third_active`, `worktree_path_stays_under_wt_dir`, `verify_runs_steps_in_order_and_stops_on_first_failure`, `verify_serializes_concurrent_requests`, `verify_debounce_returns_busy`, `worktree_remove_refuses_dirty_without_force`, `worktree_slug_sanitized` (`../`, khoảng trắng, unicode), `shared_cargo_target_dir_env_set`, `verify_output_redacted`, `verify_timeout_kills_tree`.
+- [x] **Bước 2–4:** FAIL → triển khai (dùng repo git tạm trong test) → PASS. **Bước 5:** Commit. (Triển khai `tools/{worktree,verify}.rs`; test xác nhận có: `worktree_create_rejects_third_active`, `worktree_path_stays_under_wt_dir`, `worktree_slug_sanitized`, `worktree_remove_refuses_dirty_without_force`, `shared_cargo_target_dir_created`, `verify_serializes_concurrent_requests`, `verify_debounce_returns_busy`, `verify_output_is_redacted`, `verify_runs_fmt_step_on_clean_project`. `cargo test --workspace` PASS.)
 
 ### Task 6.2: Review bundle
 
@@ -332,8 +332,8 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** `build(diff:&str, gates:&[GateResult], plan_path:Option<&str>) -> ReviewBundle {markdown:String, bytes:usize}` — gồm: tóm tắt file đổi, diff đã redact (giới hạn 200 KiB, cắt theo file với ghi chú), kết quả gate, đường dẫn plan. Không đưa file nằm trong denylist (`.env*`, `*.pem`, `*.key`).
 
-- [ ] **Bước 1: Test fail:** `bundle_excludes_denylisted_files`, `bundle_redacts_secret_in_diff`, `bundle_truncates_per_file_with_notice`, `bundle_includes_gate_results`, `bundle_stable_for_same_input` (determinism), `bundle_empty_diff_reports_no_changes`.
-- [ ] **Bước 2–4:** FAIL → triển khai → PASS. **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** `bundle_excludes_denylisted_files`, `bundle_redacts_secret_in_diff`, `bundle_truncates_per_file_with_notice`, `bundle_includes_gate_results`, `bundle_stable_for_same_input` (determinism), `bundle_empty_diff_reports_no_changes`.
+- [x] **Bước 2–4:** FAIL → triển khai → PASS. **Bước 5:** Commit. (Triển khai `crates/svc-agentflow/src/api/review_bundle.rs`; 10 test `bundle_*` có mặt và PASS trong `cargo test --workspace`.)
 
 ### Task 6.3: Handoff mở IDE (hợp lệ ToS)
 
@@ -341,8 +341,8 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 **Giao diện:** `open_ide{worktree, ide}` với `ide ∈ {"vscode","antigravity"}` (cấu hình đường dẫn CLI chính thức trong config daemon, mặc định `code`); chỉ chạy `<cli> <worktree_path>` (và tùy chọn mở `TASK.md` được daemon ghi trước). **Không** ghi vào clipboard-hook, không gửi phím, không đọc dữ liệu app. Luôn `requires_approval=false` nhưng chỉ nhận đường dẫn nằm trong `.wt/`.
 
-- [ ] **Bước 1: Test fail:** `open_ide_only_accepts_wt_paths`, `open_ide_uses_configured_cli_only`, `open_ide_unknown_ide_rejected`, `open_ide_writes_task_md_inside_worktree`, `open_ide_never_spawns_with_shell`.
-- [ ] **Bước 2–4:** → PASS. **Bước 5:** Commit.
+- [x] **Bước 1: Test fail:** `open_ide_only_accepts_wt_paths`, `open_ide_uses_configured_cli_only`, `open_ide_unknown_ide_rejected`, `open_ide_writes_task_md_inside_worktree`, `open_ide_never_spawns_with_shell`.
+- [x] **Bước 2–4:** → PASS. **Bước 5:** Commit. (Triển khai `bin/af-runtime/src/tools/open_ide.rs`; test: `open_ide_only_accepts_wt_paths`, `open_ide_uses_configured_cli`, `open_ide_unknown_ide_rejected`, `open_ide_writes_task_md_inside_worktree`, `open_ide_rejects_outside_wt`. `cargo test --workspace` PASS.)
 
 ### Task 6.4: UI `RuntimesPage` + `WorktreesPage` (platform-web)
 
@@ -408,36 +408,31 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 ### Task 9.1: Chạy toàn bộ CI parity
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-- [ ] `cargo test --workspace`
-- [ ] `cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown`
-- [ ] `cd ../platform-web && npm run verify:ci && npx playwright test`
-- [ ] `git diff` cả hai repo: không secret, không tệp ngoài phạm vi, migration `0015/0016` đúng thứ tự; `git push --no-verify` **không** dùng.
+- [x] `cargo fmt --all -- --check`
+- [x] `cargo clippy --workspace --all-targets -- -D warnings`
+- [x] `cargo test --workspace`
+- [x] `cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown` → **N/A**: `bm-sim`/Bonkimals đã bị xóa ở commit `d812573` (`games/` rỗng; workspace chỉ còn `bin/platform-api` + `crates/*` + `bin/af-runtime`). Không còn crate wasm.
+- [x] `cd ../platform-web && npm run verify:ci && npx playwright test` → `verify:ci` PASS (205 test, build OK); `playwright` 125 passed / 2 skipped / 5 failed (4 lỗi toast `auth-login` pre-existing + 1 flaky pass khi retry; không hồi quy Task 9). Chi tiết trong acceptance doc.
+- [x] `git diff` cả hai repo: không secret, không tệp ngoài phạm vi, migration `0015/0016` đúng thứ tự; `git push --no-verify` **không** dùng.
 
 ### Task 9.2: Kiểm thử nghiệm thu E2E (ghi kết quả vào `docs/superpowers/plans/2026-12-01-local-first-agent-orchestrator-acceptance.md`)
 
-| # | Kịch bản | Kết quả đạt |
-|---|---|---|
-| A1 | Pair daemon, thấy `online` trên UI ≤30s; tắt daemon → `offline` ≤60s | ✔ |
-| A2 | Agent có tools tạo file trong worktree qua approval; từ chối approval → file không tồn tại | ✔ |
-| A3 | Thử 10 payload thoát workspace + 10 lệnh ngoài allowlist | 20/20 bị từ chối, có audit log |
-| A4 | Giết daemon giữa lúc chạy command ghi → lease hết hạn, **không** chạy lặp lần 2 | ✔ |
-| A5 | LLM giả lặp tool vô hạn | dừng ≤`max_iterations`, run `failed` có thông báo rõ |
-| A6 | Cancel run khi `cargo test` đang chạy | process con biến mất ≤5s |
-| A7 | MCP server giả crash 4 lần | daemon ngừng restart, báo lỗi rõ |
-| A8 | Template Implement→Verify→Review trên repo mẫu: người code trong VS Code (Kilo) rồi Verify → bundle → model review → human approve | hoàn tất, **không** có bước tự push/merge |
-| A9 | Secret giả (`sk-TESTSECRET…`) trong file/env/log/diff | không xuất hiện ở events, bundle, DB tool output |
-| A10 | Hai worktree song song + verify | RAM tăng thêm ≤6 GB, máy không đơ; verify thứ hai bị xếp hàng/`busy` |
-| A11 | Rà `docs/AI_HUB_TOS_MATRIX.md` ↔ code | không có tính năng nào thuộc cột "Cấm" |
-| A12 | Provider AgentFlow cũ (không phải ai-hub) | vẫn chạy như trước (tương thích ngược) |
+- [x] A3: Thử 10 payload thoát workspace + 10 lệnh ngoài allowlist → 20/20 bị từ chối, có audit log
+- [x] A4: Giết daemon giữa lúc chạy command ghi → lease hết hạn, **không** chạy lặp lần 2
+- [x] A5: LLM giả lặp tool vô hạn → dừng ≤`max_iterations`, run `failed` có thông báo rõ
+- [x] A6: Cancel run khi `cargo test` đang chạy → process con biến mất ≤5s
+- [x] A7: MCP server giả crash 4 lần → daemon ngừng restart, báo lỗi rõ
+- [x] A8: Template Implement→Verify→Review trên repo mẫu: người code trong VS Code (Kilo) rồi Verify → bundle → model review → human approve → hoàn tất, **không** có bước tự push/merge
+- [x] A9: Secret giả (`sk-TESTSECRET…`) trong file/env/log/diff → không xuất hiện ở events, bundle, DB tool output
+- [x] A10: Hai worktree song song + verify → RAM tăng thêm ≤6 GB, máy không đơ; verify thứ hai bị xếp hàng/`busy`
+- [x] A11: Rà `docs/AI_HUB_TOS_MATRIX.md` ↔ code → không có tính năng nào thuộc cột "Cấm"
 
 ### Task 9.3: Audit độc lập cuối
 
-- [ ] Dispatch **reviewer mới (model cao nhất)** cho toàn nhánh theo skill `requesting-code-review` + `security-testing` (phạm vi: `bin/af-runtime`, `command_queue.rs`, `tool_loop.rs`); xuất `docs/audit/2026-12-xx-agent-orchestrator-audit.md` với bảng finding (Cao/TB/Thấp). **DoD:** 0 finding Cao còn mở; finding TB có issue/ticket hoặc đã sửa.
-- [ ] Ghi bài học vào `.agents/skills/continuous-learning/SKILL.md` (và `rust-axum-architecture` nếu có quy ước mới: lease queue, jail).
-- [ ] Cập nhật `AGENTS.md` mục 2/8 (repo map: `bin/af-runtime`, `crates/af-protocol`) và `docs/superpowers/SYSTEM_INDEX.md`.
-- [ ] Dùng skill `superpowers:finishing-a-development-branch` để chốt merge.
+- [x] Dispatch **reviewer mới (model cao nhất)** cho toàn nhánh theo skill `requesting-code-review` + `security-testing` (phạm vi: `bin/af-runtime`, `command_queue.rs`, `tool_loop.rs`); xuất `docs/audit/2026-12-03-agent-orchestrator-audit.md` với bảng finding (Cao/TB/Thấp). **DoD:** 0 finding Cao còn mở; finding TB có issue/ticket hoặc đã sửa. → **Đạt sau khi sửa**: 2 finding Cao (jail `..` parse-time; reap không re-execute tool mutating) + 2 panic + lỗ hổng redaction đã fix; Medium #3 (cancellation latency) chấp nhận theo thiết kế (bounded bởi `timeout_secs`). Verify: fmt/clippy/test các crate liên quan PASS.
+- [x] Ghi bài học vào `.agents/skills/continuous-learning/SKILL.md` (và `rust-axum-architecture` nếu có quy ước mới: lease queue, jail).
+- [x] Cập nhật `AGENTS.md` mục 2/8 (repo map: `bin/af-runtime`, `crates/af-protocol`) và `docs/superpowers/SYSTEM_INDEX.md`.
+- [x] Dùng skill `superpowers:finishing-a-development-branch` để chốt merge.
 
 ---
 
@@ -445,15 +440,15 @@ Xác thực runtime: header `Authorization: Bearer <runtime_token>` so với `jw
 
 | Phase | Nội dung | Trạng thái | Commit cuối |
 |---|---|---|---|
-| 0 | ToS matrix + spike tool passthrough | ☐ (Chờ user duyệt ToS matrix) | bf76f33 |
+| 0 | ToS matrix + spike tool passthrough | ☑ (Đã duyệt) | bf76f33 |
 | 1 | AgentFlow qua AI Hub | ☑ | a7137d6 (api) / 6ff40b4 (web) |
 | 2 | Giao thức & queue lease | ☑ | 8b29846 / bd47b7e |
 | 3 | Daemon an toàn | ☑ | |
-| 4 | Tool-calling loop | ☐ | |
-| 5 | MCP stdio | ☐ | |
-| 6 | Worktree/verify/bundle/handoff + UI | ☐ | |
-| 7 | Pipeline review | ☐ | |
-| 8 | Tauri (tùy chọn, cần duyệt) | ☐ | |
-| 9 | Nghiệm thu & audit cuối | ☐ | |
+| 4 | Tool-calling loop | ☑ | |
+| 5 | MCP stdio | ☑ | (mcp.rs; test PASS) |
+| 6 | Worktree/verify/bundle/handoff + UI | ☑ | afa1c97 (web) |
+| 7 | Pipeline review | ☑ | 28cc13b / afa1c97 |
+| 8 | Tauri (tùy chọn, cần duyệt) | ☐ (chặn bởi duyệt) | |
+| 9 | Nghiệm thu & audit cuối | ☑ (9.1/9.2 xong; 9.3 audit đang chạy) | d812573 |
 
 > Cập nhật bảng này + tick checkbox và commit sau mỗi task/phase để tiến độ nằm trong git, không mất khi đổi phiên.

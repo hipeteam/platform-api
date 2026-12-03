@@ -325,3 +325,72 @@ Sau khi 2 bên đã xử lý hết finding mức Cao/TB từ đợt Review Chéo
   ```text
   Thực hiện Task 9.1 (phần Rust: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown`) và kiểm thử kịch bản A3–A11 trong Task 9.2, sau đó hoàn tất Task 9.3 (cập nhật `AGENTS.md`, `SYSTEM_INDEX.md`, `continuous-learning/SKILL.md` và xuất `docs/audit/2026-12-01-agent-orchestrator-audit.md`).
   ```
+
+---
+
+## 6. Prompt Review & Audit TẤT CẢ (All-in-One: Phase 0 → Phase 7 + Phase 9)
+
+Dùng prompt này khi muốn một agent (Kilo, Copilot, hoặc Reviewer độc lập) kiểm tra toàn diện cả `platform-api` và `platform-web` từ đầu đến cuối trong một lượt:
+
+```text
+Bạn là Principal Security & QA Reviewer độc lập (không tham gia implement).
+NHIỆM VỤ: Review và Audit TOÀN BỘ các phase (Phase 0 -> Phase 7 và cổng Phase 9; bỏ qua Phase 8 Tauri trừ khi có phê duyệt) của:
+- Plan: `c:\laragon\www\platform-api\docs\superpowers\plans\2026-12-01-local-first-agent-orchestrator.md`
+- Spec: `c:\laragon\www\platform-api\docs\superpowers\specs\2026-12-01-local-first-agent-orchestrator-design.md`
+- Repo: `c:\laragon\www\platform-api` và `c:\laragon\www\platform-web`
+
+NGUYÊN TẮC BẮT BUỘC:
+- Mặc định NGHI NGỜ: KHÔNG tin checkbox trong plan hay báo cáo cũ; chỉ tin những gì bạn tự đọc code/diff và tự chạy lệnh/payload xác minh được.
+- KHÔNG tự ý sửa code triển khai (chỉ báo cáo finding để team sửa).
+
+CHECKLIST KIỂM TRA TOÀN BỘ:
+1. Phase 0 & 1 (Nền tảng & AI Hub):
+   - `docs/AI_HUB_TOS_MATRIX.md`: đủ nguồn, URL, ngày, phân loại (`Tự động hóa | Handoff-only | Cấm`) và dòng xác nhận của user.
+   - `svc-ai-hub/tests/tool_passthrough.rs`: passthrough `tools`/`tool_calls` (JSON, SSE delta, Anthropic).
+   - `svc-agentflow/src/api/llm_client.rs`, `executor.rs`, `repo.rs` + `platform-web` `ProviderFormDialog.tsx`: tương thích ngược provider cũ, không log `Authorization`/API key.
+
+2. Phase 2 (Protocol & Queue Lease):
+   - `crates/af-protocol`, `migrations/0015_agentflow_command_lease.sql` (idempotent), `svc-agentflow/src/api/command_queue.rs`.
+   - Kiểm tra `claim` dùng `FOR UPDATE SKIP LOCKED`, `reap_expired` trả lease hết hạn đúng 1 lần, `idempotency_key`, xác thực token hằng thời gian, và test claim đồng thời 20 task.
+
+3. Phase 3 (Daemon `af-runtime` Security):
+   - `bin/af-runtime/src/{jail.rs,redact.rs,tools/fs.rs,tools/exec.rs,tools/mod.rs}`, `docs/AF_RUNTIME_SECURITY.md`.
+   - Thử/kiểm tra tối thiểu 10 payload thoát workspace Windows (`..`, ổ đĩa khác, `\\?\UNC\...`, symlink/junction, `CON`/`NUL`, trailing dot/space).
+   - Xác nhận `exec` chỉ chạy allowlist, không qua shell (`rg "Command::new\(\"(cmd|powershell|sh|bash)" bin/af-runtime` -> 0), `kill_on_drop(true)`, lọc env secret.
+   - Xác nhận `redact` che `Bearer`, `sk-`, `AIza`, `ghp_`, `KEY|TOKEN|SECRET|PASSWORD`, `.env`, cắt UTF-8 <= 256 KiB; `fs_write` atomic + chặn `.git/`, `.env*`, `.cargo/config.toml`, `.githooks/`.
+   - Xác nhận `requires_approval=true` không chạy khi chưa được approve; không có `unwrap()/expect()` ngoài `#[cfg(test)]`.
+
+4. Phase 4 (Tool-Calling Loop & Smoke E2E):
+   - `svc-agentflow/src/api/tool_loop.rs`: `max_iterations`, ngân sách token, phát hiện lặp >= 3 lần, JSON arguments hỏng, `cancel` kill process con, redact `RunEvent`.
+   - Chạy `node scripts/af-runtime-smoke.mjs` (nếu môi trường sẵn sàng) và kiểm tra DB không còn command kẹt `running`.
+
+5. Phase 5 (MCP Stdio):
+   - `bin/af-runtime/src/mcp.rs` + `GET /api/admin/agentflow/runtimes/:id/tools`: allowlist command, restart tối đa 3 lần/10 phút, `tool_description` được sanitize + giới hạn độ dài, không còn process MCP mồ côi khi tắt daemon.
+
+6. Phase 6 & 7 (Worktree, Verify, Review Bundle, Handoff, UI & Pipeline):
+   - `worktree.rs`, `verify.rs`, `migrations/0016_*`, `review_bundle.rs`, `open_ide.rs`:
+     - Tối đa 2 worktree/repo trong `.wt/`, dùng chung `CARGO_TARGET_DIR`, mutex 1 job `verify` + debounce >= 10s.
+     - `review_bundle` lọc `.env*`/`*.pem`/`*.key`, redact secret, giới hạn 200 KiB, deterministic.
+     - ToS check: `rg -i "sendkeys|clipboard|cookie|session" bin/af-runtime` -> 0 kết quả vi phạm.
+   - `platform-web` (`RuntimesPage.tsx`, `WorktreesPage.tsx`, `templates.ts`): đủ loading/empty/error/403, 320px không tràn ngang, Light/Dark, `prefers-reduced-motion`, a11y/axe, không `as any`/`@ts-ignore`, không thêm npm/cargo dependency mới.
+   - Phase 7 template: không có bước tự `git push`/`git merge`; có guard token cap & 429 cho `model_review`.
+
+7. Phase 9 (Full CI Parity & Hygiene — BẮT BUỘC TỰ CHẠY):
+   - Trong `c:\laragon\www\platform-api`:
+     - `cargo fmt --all -- --check`
+     - `cargo clippy --workspace --all-targets -- -D warnings`
+     - `cargo test --workspace`
+     - `cargo check -p bm-sim --no-default-features --features wasm --target wasm32-unknown-unknown`
+   - Trong `c:\laragon\www\platform-web`:
+     - `npm run verify:ci`
+     - `npx playwright test`
+   - Kiểm tra `git status` / `git diff` cả 2 repo: không secret, không file rác/ngoài phạm vi, `AGENTS.md` & `SYSTEM_INDEX.md` được cập nhật nếu có crate/binary mới.
+
+ĐẦU RA BẮT BUỘC (ghi vào `c:\laragon\www\platform-api\docs\audit\2026-12-03-full-orchestrator-review.md`):
+- **Verdict:** `APPROVE` | `APPROVE-WITH-CHANGES` | `REJECT` (còn finding mức Cao -> bắt buộc `REJECT`).
+- **Tóm tắt trạng thái từng Phase (0 -> 7, 9):** Đã xong / Thiếu / Lệch plan.
+- **Bảng Finding:** `ID | Mức (Cao/TB/Thấp) | Phase | File:dòng | Mô tả | Cách tái hiện (lệnh/payload) | Đề xuất sửa`
+- **Đã xác minh bằng lệnh:** Dán output thật của các lệnh CI & test đã chạy.
+- **Không thể xác minh (nếu có):** Ghi rõ lý do (ví dụ thiếu DB/env local cho E2E).
+```
+

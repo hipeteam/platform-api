@@ -74,7 +74,8 @@ pub async fn run_verify(cmd: &RuntimeCommand, ctx: &ToolCtx) -> ToolResult {
     }
 
     for (step, program, args) in &steps {
-        let (ok, output) = run_verify_step(&safe_worktree, program, args).await?;
+        let (ok, output) =
+            run_verify_step(&safe_worktree, program, args, VERIFY_TIMEOUT_SECS).await?;
         let tail = redact(&output);
         let (capped, _truncated) = cap(tail, ctx.max_output_bytes);
         if !ok {
@@ -103,15 +104,19 @@ async fn run_verify_step(
     worktree: &std::path::Path,
     program: &str,
     args: &[&str],
+    timeout_secs: u64,
 ) -> Result<(bool, String), ToolError> {
     let output = timeout(
-        Duration::from_secs(VERIFY_TIMEOUT_SECS),
+        Duration::from_secs(timeout_secs),
         Command::new(program)
             .args(args)
             .current_dir(worktree)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            // Ensure the child (cargo/npm) is killed if the step times out,
+            // otherwise it would be orphaned and keep running.
+            .kill_on_drop(true)
             .output(),
     )
     .await
@@ -315,6 +320,20 @@ path = "src/main.rs"
                 assert!(!tail.contains("Bearer"));
             }
             _ => panic!("expected Ok outcome"),
+        }
+    }
+
+    #[tokio::test]
+    async fn verify_timeout_kills_process() {
+        // A step that sleeps longer than the timeout must return a timeout error
+        // and (via kill_on_drop) not leave the child process running.
+        let temp = TempDir::new().unwrap();
+        let result = run_verify_step(temp.path(), "sleep", &["30"], 1).await;
+        match result {
+            Err(ToolError::Execution(message)) => {
+                assert!(message.contains("timed out"), "unexpected error: {message}");
+            }
+            other => panic!("expected timeout Execution error, got {other:?}"),
         }
     }
 
