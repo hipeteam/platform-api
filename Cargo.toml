@@ -52,7 +52,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 async-trait = "0.1"
 
 # Auth dependencies
-pbkdf2 = "0.12"
+pbkdf2 = "0.13"
 base64 = "0.22"
 subtle = "2.6"
 
