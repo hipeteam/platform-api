@@ -24,6 +24,7 @@ svc-agentflow = { path = "../../crates/svc-agentflow" }
 svc-love-lab = { path = "../../crates/svc-love-lab" }
 svc-versions = { path = "../../crates/svc-versions" }
 svc-assets = { path = "../../crates/svc-assets" }
+rail-rush = { path = "../../games/rail-rush" }
 axum = { workspace = true }
 tokio = { workspace = true }
 tower-http = { workspace = true, features = ["cors", "trace"] }
