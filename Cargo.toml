@@ -13,6 +13,7 @@ members = [
     "crates/svc-versions",
     "crates/svc-assets",
     "games/rail-rush",
+    "games/fortress-chaos",
     "bin/platform-api",
     "bin/af-runtime",
 ]

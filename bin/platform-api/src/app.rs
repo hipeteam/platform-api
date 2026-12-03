@@ -17,6 +17,7 @@ use axum::{
 use core_auth::{seed_admin_if_configured, AuthRouterState, AuthService, LoginRateLimiter};
 use core_common::EnvConfig;
 use core_db::{DbError, DbPool};
+use fortress_chaos::ws::FortressState;
 use rail_rush::realtime::RailRushState;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -236,6 +237,8 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
     );
     let rail_rush =
         rail_rush::realtime::router(Arc::new(RailRushState::new(state.auth_service.clone())));
+    let fortress_chaos =
+        fortress_chaos::ws::router(Arc::new(FortressState::new(state.auth_service.clone())));
     let _ = pool;
 
     let core_routes = Router::new()
@@ -252,6 +255,7 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         .merge(versions)
         .merge(assets)
         .merge(rail_rush)
+        .nest("/api/fortress-chaos", fortress_chaos)
         // Mounted as fallback so `core_auth`'s `/api/ai-hub/auth/me` (which checks cookies +
         // DB revocation) takes precedence without colliding with `svc_ai_hub::admin_router`.
         .fallback_service(ai_admin)
