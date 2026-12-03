@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+default-members = ["bin/platform-api"]
 members = [
     "crates/core-common",
     "crates/core-db",
