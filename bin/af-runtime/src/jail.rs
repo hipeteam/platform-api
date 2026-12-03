@@ -293,7 +293,16 @@ mod tests {
     fn rejects_absolute_other_drive() {
         let root = setup_test_jail();
 
-        let result = resolve(&root, "C:\\Windows\\System32");
+        // Absolute paths must be rejected on every platform. The concrete form
+        // differs: a Windows drive path is absolute only on Windows, while a
+        // POSIX absolute path is absolute only on Unix. Using the platform's own
+        // absolute form keeps this test meaningful on both CI targets.
+        let absolute = if cfg!(windows) {
+            "C:\\Windows\\System32"
+        } else {
+            "/etc/passwd"
+        };
+        let result = resolve(&root, absolute);
         assert!(matches!(result, Err(JailError::Escape(_))));
     }
 
