@@ -3,7 +3,9 @@
 //! Runs at 20 Hz (`dt = 0.05`). All gameplay (movement, tool use, track laying,
 //! train physics, overheat, win/loss) is deterministic and computed here.
 
-use crate::protocol::{ItemKind, MatchPhase, PlayerEntity, PlayerInput, RailRushSim, TileKind};
+use crate::protocol::{
+    GroundItem, ItemKind, MatchPhase, PlayerEntity, PlayerInput, RailRushSim, TileKind,
+};
 
 const PLAYER_RADIUS: f32 = 0.34;
 const PLAYER_SPEED: f32 = 4.5; // tiles per second
@@ -199,8 +201,11 @@ impl RailRushSim {
         }
         let target = (tx as usize, ty as usize);
         // Pick up a tool/item lying on the ground in front of the player.
-        let ground_pos = self.ground_items.iter().position(|(pos, _)| *pos == target);
-        let item = ground_pos.map(|pos| self.ground_items.remove(pos).1);
+        let ground_pos = self
+            .ground_items
+            .iter()
+            .position(|gi| gi.x == target.0 && gi.y == target.1);
+        let item = ground_pos.map(|pos| self.ground_items.remove(pos).kind);
         if let Some(item) = item {
             if let Some(p) = self.player_by_id_mut(id) {
                 p.held = Some(item);
@@ -231,19 +236,30 @@ impl RailRushSim {
             }
         };
         let tile_empty = self.tile_at(target.0, target.1) == Some(TileKind::Empty);
-        let ground_pos = self.ground_items.iter().position(|(p, _)| *p == target);
+        let ground_pos = self
+            .ground_items
+            .iter()
+            .position(|gi| gi.x == target.0 && gi.y == target.1);
         match ground_pos {
             Some(pos) => {
                 // Swap with whatever lies on the facing tile.
-                let ground = self.ground_items.remove(pos).1;
-                self.ground_items.push((target, held));
+                let ground = self.ground_items.remove(pos).kind;
+                self.ground_items.push(GroundItem {
+                    x: target.0,
+                    y: target.1,
+                    kind: held,
+                });
                 if let Some(p) = self.player_by_id_mut(id) {
                     p.held = Some(ground);
                 }
             }
             None => {
                 if tile_empty {
-                    self.ground_items.push((target, held));
+                    self.ground_items.push(GroundItem {
+                        x: target.0,
+                        y: target.1,
+                        kind: held,
+                    });
                     if let Some(p) = self.player_by_id_mut(id) {
                         p.held = None;
                     }
@@ -367,8 +383,11 @@ impl RailRushSim {
                         }
                         if new_hp == 0 {
                             self.set_tile(tx as usize, ty as usize, TileKind::Empty);
-                            self.ground_items
-                                .push(((tx as usize, ty as usize), ItemKind::Wood));
+                            self.ground_items.push(GroundItem {
+                                x: tx as usize,
+                                y: ty as usize,
+                                kind: ItemKind::Wood,
+                            });
                         } else {
                             self.set_tile(tx as usize, ty as usize, TileKind::Tree { hp: new_hp });
                         }
@@ -382,8 +401,11 @@ impl RailRushSim {
                         }
                         if new_hp == 0 {
                             self.set_tile(tx as usize, ty as usize, TileKind::Empty);
-                            self.ground_items
-                                .push(((tx as usize, ty as usize), ItemKind::Iron));
+                            self.ground_items.push(GroundItem {
+                                x: tx as usize,
+                                y: ty as usize,
+                                kind: ItemKind::Iron,
+                            });
                         } else {
                             self.set_tile(tx as usize, ty as usize, TileKind::Rock { hp: new_hp });
                         }
@@ -576,7 +598,7 @@ mod tests {
         assert!(sim
             .ground_items
             .iter()
-            .any(|(pos, kind)| *pos == (11, 8) && *kind == ItemKind::Wood));
+            .any(|gi| gi.x == 11 && gi.y == 8 && gi.kind == ItemKind::Wood));
     }
 
     #[test]
@@ -621,7 +643,7 @@ mod tests {
         assert!(sim
             .ground_items
             .iter()
-            .any(|(pos, kind)| *pos == (11, 8) && *kind == ItemKind::Iron));
+            .any(|gi| gi.x == 11 && gi.y == 8 && gi.kind == ItemKind::Iron));
     }
 
     #[test]

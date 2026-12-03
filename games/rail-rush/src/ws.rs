@@ -164,11 +164,13 @@ async fn handle_connection(
     state.room_manager.ensure_tick_loop(&room_code);
 
     // Add player to room sim.
+    let spawn_x = 9.5 + (room.sim.read().players.len() as f32) * 1.2;
+    let color_idx = (room.sim.read().players.len() as u8) % 6;
     let player = PlayerEntity::new(
         auth.user_id.clone(),
         auth.user_name.clone(),
-        (room_code.chars().next().unwrap_or('A') as u8) % 6,
-        9.5,
+        color_idx,
+        spawn_x.min(46.0),
         8.0,
     );
     state.room_manager.add_player(&room_code, player.clone());
@@ -257,8 +259,11 @@ async fn handle_connection(
                                 sim.inputs.clear();
                                 sim.tick = 0;
                                 sim.elapsed_secs = 0.0;
+                                *room.prev_tiles.write() = sim.tiles.clone();
                                 room.ready_states.write().clear();
                                 drop(sim);
+                                // Respawn the tick loop (it exits on match end).
+                                state.room_manager.ensure_tick_loop(&room_code);
                                 broadcast_room_state(&room, &state.room_manager, &room_code);
                             }
                             Err(_) => {}

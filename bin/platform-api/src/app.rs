@@ -234,9 +234,8 @@ pub fn build_app(state: Arc<PlatformAppState>) -> Router {
         svc_assets::router(svc_assets::AssetsState::new(state.auth_service.clone())),
         db_configured,
     );
-    let rail_rush = rail_rush::realtime::router(Arc::new(RailRushState::new(
-        state.auth_service.clone(),
-    )));
+    let rail_rush =
+        rail_rush::realtime::router(Arc::new(RailRushState::new(state.auth_service.clone())));
     let _ = pool;
 
     let core_routes = Router::new()

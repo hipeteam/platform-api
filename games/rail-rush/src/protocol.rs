@@ -135,13 +135,21 @@ impl TrainState {
     }
 }
 
+/// A ground item with a serializable position for WS snapshots.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroundItem {
+    pub x: usize,
+    pub y: usize,
+    pub kind: ItemKind,
+}
+
 /// The full deterministic game state of one room.
 #[derive(Debug, Clone, Serialize)]
 pub struct RailRushSim {
     pub width: usize,
     pub height: usize,
     pub tiles: Vec<TileKind>, // width * height
-    pub ground_items: Vec<((usize, usize), ItemKind)>,
+    pub ground_items: Vec<GroundItem>,
     pub players: Vec<PlayerEntity>,
     pub train: TrainState,
     pub inputs: HashMap<String, PlayerInput>, // latest input per connected player
@@ -220,7 +228,7 @@ pub enum ServerMsg {
         elapsed: f32,
         players: Vec<PlayerEntity>,
         train: TrainState,
-        ground_items: Vec<((usize, usize), ItemKind)>,
+        ground_items: Vec<GroundItem>,
         tile_diffs: Vec<(usize, usize, TileKind)>,
     },
     MatchEnd {

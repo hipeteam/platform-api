@@ -2,7 +2,9 @@
 //! Manages game rooms, each with its own server-authoritative sim and 20Hz tick loop.
 
 use crate::map_gen::{generate_map, MAP_HEIGHT, MAP_WIDTH};
-use crate::protocol::{MatchPhase, PlayerEntity, PlayerInput, RailRushSim, ServerMsg, TrainState};
+use crate::protocol::{
+    MatchPhase, PlayerEntity, PlayerInput, RailRushSim, ServerMsg, TileKind, TrainState,
+};
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +22,8 @@ const TICK_INTERVAL_MS: u64 = 50;
 pub struct Room {
     pub code: String,
     pub sim: RwLock<RailRushSim>,
+    /// Previous tile grid, used to compute tile diffs for snapshots.
+    pub prev_tiles: RwLock<Vec<TileKind>>,
     pub tx: broadcast::Sender<ServerMsg>,
     /// Player ready states (Lobby phase only).
     pub ready_states: RwLock<HashMap<String, bool>>,
@@ -48,7 +52,8 @@ impl RoomManager {
         let (tx, _) = broadcast::channel(64);
         let room = Arc::new(Room {
             code: code.clone(),
-            sim: RwLock::new(sim),
+            sim: RwLock::new(sim.clone()),
+            prev_tiles: RwLock::new(sim.tiles.clone()),
             tx,
             ready_states: RwLock::new(HashMap::new()),
             tick_spawned: AtomicBool::new(false),
@@ -151,7 +156,21 @@ impl RoomManager {
 
                 let tick_result = {
                     let mut sim = room.sim.write();
+                    let prev = room.prev_tiles.read().clone();
+
                     sim.step(0.05);
+
+                    // Compute tile diffs between previous and current tile grid.
+                    let mut tile_diffs: Vec<(usize, usize, TileKind)> = Vec::new();
+                    for (i, (prev_tile, cur_tile)) in prev.iter().zip(sim.tiles.iter()).enumerate()
+                    {
+                        if prev_tile != cur_tile {
+                            let x = i % sim.width;
+                            let y = i / sim.width;
+                            tile_diffs.push((x, y, *cur_tile));
+                        }
+                    }
+                    *room.prev_tiles.write() = sim.tiles.clone();
 
                     let snapshot = ServerMsg::Snapshot {
                         tick: sim.tick,
@@ -159,7 +178,7 @@ impl RoomManager {
                         players: sim.players.clone(),
                         train: sim.train.clone(),
                         ground_items: sim.ground_items.clone(),
-                        tile_diffs: Vec::new(),
+                        tile_diffs,
                     };
                     Some(snapshot)
                 };
@@ -197,6 +216,7 @@ impl RoomManager {
                 }
             }
             tracing::info!("Room {} tick loop ended", room.code);
+            room.tick_spawned.store(false, Ordering::SeqCst);
         });
     }
 
