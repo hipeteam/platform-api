@@ -667,6 +667,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fortress-chaos"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "core-auth",
+ "parking_lot",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1485,6 +1502,7 @@ dependencies = [
  "core-auth",
  "core-common",
  "core-db",
+ "fortress-chaos",
  "rail-rush",
  "serde",
  "serde_json",
